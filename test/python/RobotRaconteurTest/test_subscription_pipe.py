@@ -42,6 +42,16 @@ class _testobj2_impl:
         pass
 
 
+def _wait_for(cond, timeout=10):
+    # Poll instead of a fixed wait, so a slow or stalled runner does not fail the test
+    deadline = time.time() + timeout
+    while not cond():
+        if time.time() > deadline:
+            return False
+        time.sleep(0.01)
+    return True
+
+
 intra_server_flags = RR.RobotRaconteurNodeSetupFlags_ENABLE_INTRA_TRANSPORT \
     | RR.RobotRaconteurNodeSetupFlags_INTRA_TRANSPORT_START_SERVER \
     | RR.RobotRaconteurNodeSetupFlags_ENABLE_NODE_ANNOUNCE \
@@ -107,12 +117,7 @@ def test_pipe_subscription():
         pipe_sub.PipePacketReceived += packet_recv
         sub.GetDefaultClientWait(5)
 
-        for _ in range(10):
-            if pipe_sub.ActivePipeEndpointCount > 0:
-                break
-            time.sleep(0.01)
-        else:
-            assert False
+        assert _wait_for(lambda: pipe_sub.ActivePipeEndpointCount > 0)
 
         with pytest.raises(RR.InvalidOperationException):
             pipe_sub.ReceivePacket()
@@ -120,7 +125,7 @@ def test_pipe_subscription():
 
         server1.obj.testpipe1.SendPacket(1.0)
         server1.obj.testpipe1.SendPacket(2.0)
-        time.sleep(0.05)
+        assert _wait_for(lambda: pipe_sub.Available == 2)
         res, packet = pipe_sub.TryReceivePacket()
         assert res and packet == 1.0
         assert pipe_sub.ReceivePacket() == 2.0
@@ -133,32 +138,28 @@ def test_pipe_subscription():
         t = threading.Thread(target=delay_send)
         t.start()
 
-        res, val = pipe_sub.TryReceivePacketWait(1)
+        res, val = pipe_sub.TryReceivePacketWait(10)
         assert res and val == 3.0
-        pipe_sub.TryReceivePacketWait(1, True)
+        pipe_sub.TryReceivePacketWait(10, True)
         assert pipe_sub.Available == 1
-        res, val = pipe_sub.TryReceivePacketWait(1, True)
+        res, val = pipe_sub.TryReceivePacketWait(10, True)
         assert res and val == 4.0
         assert pipe_sub.Available == 1
         res, val = pipe_sub.TryReceivePacketWait(1)
         assert res and val == 4.0
 
         pipe_sub2 = sub.SubscribePipe("testpipe2")
-        time.sleep(0.1)
-        assert pipe_sub2.ActivePipeEndpointCount > 0
+        assert _wait_for(lambda: pipe_sub2.ActivePipeEndpointCount > 0)
         pipe_sub2.AsyncSendPacketAll(5.0)
         pipe_sub2.AsyncSendPacketAll(6.0)
 
-        time.sleep(0.05)
-
-        assert len(server1.obj.recv_packets) == 2
+        assert _wait_for(lambda: len(server1.obj.recv_packets) == 2)
 
         pipe_sub3 = sub.SubscribePipe("testpipe3", "*.subobj")
-        time.sleep(0.1)
-        assert pipe_sub3.ActivePipeEndpointCount > 0
+        assert _wait_for(lambda: pipe_sub3.ActivePipeEndpointCount > 0)
         server1.obj.subobj.testpipe3.SendPacket(7.0)
         server1.obj.subobj.testpipe3.SendPacket(8.0)
-        res, value = pipe_sub3.TryReceivePacketWait(1)
+        res, value = pipe_sub3.TryReceivePacketWait(10)
         assert res and value == 7.0
-        res, value = pipe_sub3.TryReceivePacketWait(1)
+        res, value = pipe_sub3.TryReceivePacketWait(10)
         assert res and value == 8.0
