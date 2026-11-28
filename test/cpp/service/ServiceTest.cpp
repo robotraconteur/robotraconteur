@@ -1294,15 +1294,23 @@ void RobotRaconteurTest_testroot::p1_packet_sent(uint32_t pnum, const RR_SHARED_
     if (err)
         return;
     boost::recursive_mutex::scoped_lock lock(p1_lock);
-    if (!packet_sent)
-        packetnum = pnum;
+    if (packet_sent)
+        return;
+    packetnum = pnum;
     packet_sent = true;
+    // The ack can be processed before this completion handler runs
+    if (p1_early_acks.count(pnum) != 0)
+        ack_recv = true;
+    p1_early_acks.clear();
 }
 
 void RobotRaconteurTest_testroot::p1_packet_ack_received(
     const RR_SHARED_PTR<PipeEndpoint<RR_INTRUSIVE_PTR<RRArray<double> > > > p, uint32_t packetnum)
 {
-    if (packetnum == this->packetnum)
+    boost::recursive_mutex::scoped_lock lock(p1_lock);
+    if (!packet_sent)
+        p1_early_acks.insert(packetnum);
+    else if (packetnum == this->packetnum)
         ack_recv = true;
 }
 
@@ -1351,6 +1359,7 @@ void RobotRaconteurTest_testroot::p2_packet_received_threadfunc(
 
 void RobotRaconteurTest_testroot::pipe_check_error()
 {
+    boost::recursive_mutex::scoped_lock lock(p1_lock);
     if (!ack_recv)
         throw std::exception();
 }

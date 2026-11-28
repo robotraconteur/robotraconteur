@@ -392,6 +392,8 @@ class RobotRaconteurTest_testroot : public virtual testroot,
     uint32_t packetnum;
     bool packet_sent;
     bool ack_recv;
+    // Acks processed before the first send's completion handler set packetnum
+    std::set<uint32_t> p1_early_acks;
 
     RR_SHARED_PTR<RobotRaconteur::Pipe<RR_INTRUSIVE_PTR<teststruct2> > > p2;
     boost::recursive_mutex p2_lock;
