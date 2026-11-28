@@ -290,6 +290,7 @@ class RobotRaconteurTest_testroot : public virtual testroot,
     void p1_connect_callback(RR_SHARED_PTR<PipeEndpoint<RR_INTRUSIVE_PTR<RRArray<double> > > > p);
     void p1_packet_received(RR_SHARED_PTR<PipeEndpoint<RR_INTRUSIVE_PTR<RRArray<double> > > > p);
     void p1_packet_received_threadfunc(RR_SHARED_PTR<PipeEndpoint<RR_INTRUSIVE_PTR<RRArray<double> > > > p);
+    void p1_packet_sent(uint32_t pnum, const RR_SHARED_PTR<RobotRaconteurException>& err);
     void p1_packet_ack_received(RR_SHARED_PTR<PipeEndpoint<RR_INTRUSIVE_PTR<RRArray<double> > > > p,
                                 uint32_t packetnum);
 

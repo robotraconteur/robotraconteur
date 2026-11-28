@@ -1277,10 +1277,9 @@ void RobotRaconteurTest_testroot::p1_packet_received_threadfunc(
             try
             {
                 RR_INTRUSIVE_PTR<RRArray<double> > dat = p->ReceivePacket();
-                uint32_t pnum = p->SendPacket(dat);
-                if (!packet_sent)
-                    packetnum = pnum;
-                packet_sent = true;
+                // Do not block a pool thread waiting for the send: its completion needs a free pool thread
+                p->AsyncSendPacket(dat, boost::bind(&RobotRaconteurTest_testroot::p1_packet_sent, shared_from_this(),
+                                                    RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2)));
             }
             catch (std::exception&)
             {}
@@ -1288,6 +1287,16 @@ void RobotRaconteurTest_testroot::p1_packet_received_threadfunc(
     }
     catch (std::exception&)
     {}
+}
+
+void RobotRaconteurTest_testroot::p1_packet_sent(uint32_t pnum, const RR_SHARED_PTR<RobotRaconteurException>& err)
+{
+    if (err)
+        return;
+    boost::recursive_mutex::scoped_lock lock(p1_lock);
+    if (!packet_sent)
+        packetnum = pnum;
+    packet_sent = true;
 }
 
 void RobotRaconteurTest_testroot::p1_packet_ack_received(
