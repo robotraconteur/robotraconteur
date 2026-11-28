@@ -1118,6 +1118,59 @@ TEST(ServiceTestHeartbeat, ListenOnlyClientStaysConnected)
     cfg.Shutdown();
 }
 
+TEST(ServiceTestPipe, PipeEchoBurstSmallThreadPool)
+{
+    // The test service echoes p1 packets from tasks it posts to the thread pool, one task per received packet. Each
+    // task blocked on the pipe lock or in a synchronous SendPacket, whose completion needs a free pool thread, so a
+    // burst of packets filled the pool with blocked tasks and the server deadlocked
+    if (std::getenv("ROBOTRACONTEUR_TEST_SERVER_URL"))
+        return; // external test server, its thread pool cannot be set
+
+    RR_SHARED_PTR<RobotRaconteurNode> snode = RR_MAKE_SHARED<RobotRaconteurNode>();
+    snode->Init();
+    snode->SetThreadPoolCount(4);
+    RR_SHARED_PTR<ServerNodeSetup> ssetup = RR_MAKE_SHARED<ServerNodeSetup>(
+        snode, ROBOTRACONTEUR_SERVICE_TYPES, "unit_pipe_echo_burst_test", 0,
+        RobotRaconteurNodeSetupFlags_SERVER_DEFAULT & ~RobotRaconteurNodeSetupFlags_LOCAL_TRANSPORT_START_SERVER);
+    RobotRaconteurTestServiceSupport s;
+    s.RegisterServices(ssetup->GetTcpTransport(), snode);
+    std::string url =
+        "rr+tcp://localhost:" + boost::lexical_cast<std::string>(ssetup->GetTcpTransport()->GetListenPort()) +
+        "?service=RobotRaconteurTestService";
+
+    RR_SHARED_PTR<RobotRaconteurNode> cnode = RR_MAKE_SHARED<RobotRaconteurNode>();
+    cnode->Init();
+    {
+        ClientNodeSetup csetup(cnode, ROBOTRACONTEUR_SERVICE_TYPES, "",
+                               RobotRaconteurNodeSetupFlags_CLIENT_DEFAULT &
+                                   ~RobotRaconteurNodeSetupFlags_LOCAL_TRANSPORT_START_SERVER);
+        RR_SHARED_PTR<com::robotraconteur::testing::TestService1::testroot> r;
+        ASSERT_NO_THROW(r = rr_cast<com::robotraconteur::testing::TestService1::testroot>(cnode->ConnectService(url)));
+        RR_SHARED_PTR<PipeEndpoint<RR_INTRUSIVE_PTR<RRArray<double> > > > e;
+        ASSERT_NO_THROW(e = r->get_p1()->Connect(-1));
+
+        const size_t n = 200;
+        for (size_t i = 0; i < n; i++)
+        {
+            EXPECT_NO_THROW(e->SendPacket(ScalarToRRArray(static_cast<double>(i))));
+        }
+        size_t received = 0;
+        RR_INTRUSIVE_PTR<RRArray<double> > d;
+        while (received < n && e->TryReceivePacketWait(d, 10000))
+        {
+            received++;
+        }
+        EXPECT_EQ(received, n) << "server stopped echoing p1 packets";
+        if (received < n)
+        {
+            // Free the blocked server tasks so the server can shut down
+            snode->SetThreadPoolCount(n + 4);
+        }
+        cnode->Shutdown();
+    }
+    ssetup.reset();
+}
+
 int main(int argc, char* argv[])
 {
     testing::InitGoogleTest(&argc, argv);
