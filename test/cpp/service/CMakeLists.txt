@@ -54,6 +54,8 @@ rr_service_test_add_test(special_request_single_entry SRC special_request_single
 
 rr_service_test_add_test(node_setup_connect_during_setup SRC node_setup_connect_during_setup_test.cpp)
 
+rr_service_test_add_test(transport_not_registered_connect SRC transport_not_registered_connect_test.cpp)
+
 rr_service_test_add_exe(server SRC test_server.cpp service_test_utils.cpp)
 
 rr_service_test_add_exe(findservicebytype SRC findservicebytype.cpp)

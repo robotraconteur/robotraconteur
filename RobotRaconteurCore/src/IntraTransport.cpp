@@ -559,6 +559,15 @@ void IntraTransport::LocalNodeServicesChanged() { SendNodeDiscovery(); }
 
 void IntraTransport::StartServer()
 {
+    if (TransportID == 0)
+    {
+        ROBOTRACONTEUR_LOG_WARNING_COMPONENT(
+            node, Transport, -1,
+            "IntraTransport server started before the transport was registered with the "
+            "node. Call RobotRaconteurNode::RegisterTransport() before starting the "
+            "server: client connections are refused until the transport is registered");
+    }
+
     GetNode()->NodeID();
     GetNode()->NodeName();
     is_server = true;

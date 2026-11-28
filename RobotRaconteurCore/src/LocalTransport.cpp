@@ -598,6 +598,15 @@ void LocalTransport::StartServerAsNodeName(boost::string_ref name, bool public_)
         return;
     }
 
+    if (TransportID == 0)
+    {
+        ROBOTRACONTEUR_LOG_WARNING_COMPONENT(
+            node, Transport, -1,
+            "LocalTransport server started before the transport was registered with the "
+            "node. Call RobotRaconteurNode::RegisterTransport() before starting the "
+            "server: client connections are refused until the transport is registered");
+    }
+
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT(node, Transport, -1,
                                        "LocalTransport starting server with NodeName \"" << name << "\"");
 
@@ -800,6 +809,15 @@ void LocalTransport::StartServerAsNodeID(const NodeID& nodeid1, bool public_)
                 throw;
         }
         return;
+    }
+
+    if (TransportID == 0)
+    {
+        ROBOTRACONTEUR_LOG_WARNING_COMPONENT(
+            node, Transport, -1,
+            "LocalTransport server started before the transport was registered with the "
+            "node. Call RobotRaconteurNode::RegisterTransport() before starting the "
+            "server: client connections are refused until the transport is registered");
     }
 
     const NodeID& nodeid = nodeid1;

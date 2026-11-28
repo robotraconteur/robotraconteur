@@ -2559,6 +2559,15 @@ void TcpTransport::StartServer(int32_t porte, bool localhost_only,
 
 void TcpTransport::StartServerUsingPortSharer()
 {
+    if (TransportID == 0)
+    {
+        ROBOTRACONTEUR_LOG_WARNING_COMPONENT(
+            node, Transport, -1,
+            "TcpTransport server started before the transport was registered with the "
+            "node. Call RobotRaconteurNode::RegisterTransport() before starting the "
+            "server: client connections are refused until the transport is registered");
+    }
+
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT(node, Transport, -1,
                                        "TcpTransport starting server using Robot Raconteur port sharer");
     boost::mutex::scoped_lock lock(port_sharer_client_lock);
@@ -2594,6 +2603,15 @@ bool TcpTransport::IsPortSharerRunning()
 void TcpTransport::StartServer(const std::vector<boost::asio::ip::tcp::endpoint>& listen_endpoints,
                                boost::function<bool(const boost::asio::ip::tcp::endpoint&)> accept_filter)
 {
+    if (TransportID == 0)
+    {
+        ROBOTRACONTEUR_LOG_WARNING_COMPONENT(
+            node, Transport, -1,
+            "TcpTransport server started before the transport was registered with the "
+            "node. Call RobotRaconteurNode::RegisterTransport() before starting the "
+            "server: client connections are refused until the transport is registered");
+    }
+
     boost::mutex::scoped_lock lock(acceptor_lock);
     if (!acceptors.empty())
     {
