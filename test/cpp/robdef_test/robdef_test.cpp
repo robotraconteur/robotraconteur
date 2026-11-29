@@ -841,3 +841,119 @@ TEST(RobDef, VerifyUniqueNamesStillChecked)
         EXPECT_TRUE(rejected) << invalid_defs[i];
     }
 }
+
+// Each of the following definitions has a chain of N types where every type uses the earlier types through
+// more than one path. Walking every path takes 2^N steps, so the verifier must visit each type once.
+
+TEST(RobDef, VerifyImplementsChainNotExponential)
+{
+    std::stringstream ss;
+    ss << "service example.implementschain\n\nstdver 0.10\n\n";
+    for (int i = 0; i < 40; i++)
+    {
+        ss << "object O" << i << "\n";
+        for (int j = 0; j < i; j++)
+        {
+            ss << "implements O" << j << "\n";
+        }
+        ss << "end\n\n";
+    }
+    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+    ASSERT_NO_THROW(def->FromString(ss.str()));
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+    defs.push_back(def);
+    EXPECT_NO_THROW(VerifyServiceDefinitions(defs));
+
+    // An inherited type that is not implemented directly is still rejected
+    RR_SHARED_PTR<ServiceDefinition> def2 = RR_MAKE_SHARED<ServiceDefinition>();
+    ASSERT_NO_THROW(def2->FromString("service example.implementsmissing\n\nstdver 0.10\n\n"
+                                     "object A\nend\n\nobject B\nimplements A\nend\n\n"
+                                     "object C\nimplements B\nend\n\nobject D\nimplements B\nimplements A\nend\n"));
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs2;
+    defs2.push_back(def2);
+    EXPECT_THROW(VerifyServiceDefinitions(defs2), ServiceDefinitionVerifyException);
+}
+
+TEST(RobDef, VerifyConstantStructChainNotExponential)
+{
+    std::stringstream ss;
+    ss << "service example.constantchain\n\nstdver 0.10\n\nconstant double c0 1.0\n";
+    ss << "constant S s0 {a: c0, b: c0}\n";
+    for (int i = 1; i < 40; i++)
+    {
+        ss << "constant S s" << i << " {a: s" << (i - 1) << ", b: s" << (i - 1) << "}\n";
+    }
+    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+    ASSERT_NO_THROW(def->FromString(ss.str()));
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+    defs.push_back(def);
+    EXPECT_NO_THROW(VerifyServiceDefinitions(defs));
+
+    // A recursive struct constant is still rejected
+    RR_SHARED_PTR<ServiceDefinition> def2 = RR_MAKE_SHARED<ServiceDefinition>();
+    ASSERT_NO_THROW(def2->FromString("service example.constantcycle\n\nstdver 0.10\n\nconstant double c0 1.0\n"
+                                     "constant S s0 {a: c0, b: s2}\nconstant S s1 {a: s0, b: s0}\n"
+                                     "constant S s2 {a: s1, b: s1}\nconstant S s3 {a: s2, b: s2}\n"));
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs2;
+    defs2.push_back(def2);
+    EXPECT_THROW(VerifyServiceDefinitions(defs2), ServiceDefinitionVerifyException);
+}
+
+static RR_SHARED_PTR<ServiceDefinition> RobDefTest_TypeChain(const std::string& keyword, int count)
+{
+    std::stringstream ss;
+    ss << "service example.typechain" << keyword << "\n\nstdver 0.10\n\n";
+    ss << keyword << " P0\nfield double a\nend\n\n";
+    for (int i = 1; i < count; i++)
+    {
+        ss << keyword << " P" << i << "\nfield P" << (i - 1) << " a\nfield P" << (i - 1) << " b\nend\n\n";
+    }
+    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+    def->FromString(ss.str());
+    return def;
+}
+
+TEST(RobDef, VerifyPodChainNotExponential)
+{
+    RR_SHARED_PTR<ServiceDefinition> def = RobDefTest_TypeChain("pod", 40);
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+    defs.push_back(def);
+    EXPECT_NO_THROW(VerifyServiceDefinitions(defs));
+
+    // The memoized size is the same as the size computed along every path
+    RR_SHARED_PTR<ServiceDefinition> def_small = RobDefTest_TypeChain("pod", 3);
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs_small;
+    defs_small.push_back(def_small);
+    size_t s0 = EstimatePodPackedElementSize(def_small->Pods.at(0), defs_small);
+    size_t s1 = EstimatePodPackedElementSize(def_small->Pods.at(1), defs_small);
+    size_t s2 = EstimatePodPackedElementSize(def_small->Pods.at(2), defs_small);
+    EXPECT_EQ(s0, 16u + 2u + 16u + 1u + 8u);
+    EXPECT_EQ(s1, 16u + 2u + 2u * (16u + 1u + 23u + s0));
+    EXPECT_EQ(s2, 16u + 2u + 2u * (16u + 1u + 23u + s1));
+
+    // The packed size of P39 is above 2^39 bytes: computed on 64-bit, an overflow error with a 32-bit size_t
+    if (sizeof(size_t) >= 8)
+    {
+        size_t s39 = 0;
+        EXPECT_NO_THROW(s39 = EstimatePodPackedElementSize(def->Pods.at(39), defs));
+        EXPECT_GT(s39, static_cast<size_t>(1) << 39);
+    }
+    else
+    {
+        EXPECT_THROW(EstimatePodPackedElementSize(def->Pods.at(39), defs), DataTypeException);
+    }
+}
+
+TEST(RobDef, VerifyNamedArrayChainNotExponential)
+{
+    // 30 types: the element count of P29 is 2^29, which fits a 32-bit size_t; walking every path takes 2^30 steps
+    RR_SHARED_PTR<ServiceDefinition> def = RobDefTest_TypeChain("namedarray", 30);
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+    defs.push_back(def);
+    EXPECT_NO_THROW(VerifyServiceDefinitions(defs));
+
+    boost::tuple<DataTypes, size_t> c;
+    EXPECT_NO_THROW(c = GetNamedArrayElementTypeAndCount(def->NamedArrays.at(29), defs));
+    EXPECT_EQ(c.get<0>(), DataTypes_double_t);
+    EXPECT_EQ(c.get<1>(), static_cast<size_t>(1) << 29);
+}

@@ -3501,7 +3501,7 @@ std::string VerifyConstant(boost::string_ref constant, const RR_SHARED_PTR<Servi
 
 void VerifyConstantStruct(const RR_SHARED_PTR<ConstantDefinition>& c, const RR_SHARED_PTR<ServiceDefinition>& def,
                           std::vector<RR_SHARED_PTR<ConstantDefinition> >& constants,
-                          std::vector<std::string> parent_types)
+                          std::vector<std::string> parent_types, std::set<std::string>* verified = NULL)
 {
     std::vector<ConstantDefinition_StructField> fields;
     fields = c->ValueToStructFields();
@@ -3521,9 +3521,11 @@ void VerifyConstantStruct(const RR_SHARED_PTR<ConstantDefinition>& c, const RR_S
             if (f->Name == e.ConstantRefName)
             {
                 found = true;
-                if (f->Type->Type == DataTypes_namedtype_t)
+                // A struct constant that was already verified is not walked again. Without this a constant
+                // that is referenced by several fields is walked once per path, 2^N times for a chain of N
+                if (f->Type->Type == DataTypes_namedtype_t && !(verified && verified->count(f->Name) != 0))
                 {
-                    VerifyConstantStruct(f, def, constants, parent_types);
+                    VerifyConstantStruct(f, def, constants, parent_types, verified);
                 }
                 break;
             }
@@ -3533,6 +3535,9 @@ void VerifyConstantStruct(const RR_SHARED_PTR<ConstantDefinition>& c, const RR_S
             throw ServiceDefinitionVerifyException(
                 "Error in constant " + c->Name + ": struct field " + e.ConstantRefName + " not found", c->ParseInfo);
     }
+
+    if (verified)
+        verified->insert(c->Name);
 }
 
 std::string VerifyConstant(const RR_SHARED_PTR<ConstantDefinition>& c, const RR_SHARED_PTR<ServiceDefinition>& def,
@@ -3544,7 +3549,8 @@ std::string VerifyConstant(const RR_SHARED_PTR<ConstantDefinition>& c, const RR_
 
     if (c->Type->Type == DataTypes_namedtype_t)
     {
-        VerifyConstantStruct(c, def, constants, std::vector<std::string>());
+        std::set<std::string> verified;
+        VerifyConstantStruct(c, def, constants, std::vector<std::string>(), &verified);
     }
 
     return c->Name;
@@ -4127,11 +4133,21 @@ rrimplements get_implements(const RR_SHARED_PTR<ServiceEntryDefinition>& obj,
                             const RR_SHARED_PTR<ServiceDefinition>& def,
                             const std::vector<RR_SHARED_PTR<ServiceDefinition> >& defs,
                             ServiceDefinitionParseInfo& parse_info, std::string rootobj = "",
-                            std::set<std::string> parent_objs = std::set<std::string>())
+                            std::set<std::string> parent_objs = std::set<std::string>(),
+                            std::map<std::string, rrimplements>* checked = NULL)
 {
     rrimplements out;
     out.obj = obj;
     out.name = def->Name + "." + obj->Name;
+
+    // An object that was already checked is not walked again. Without this an object that is implemented
+    // through several paths is walked once per path, 2^N times for a chain of N objects
+    if (checked)
+    {
+        std::map<std::string, rrimplements>::iterator e_checked = checked->find(out.name);
+        if (e_checked != checked->end())
+            return e_checked->second;
+    }
 
     if (rootobj.empty())
         rootobj = out.name;
@@ -4166,7 +4182,7 @@ rrimplements get_implements(const RR_SHARED_PTR<ServiceEntryDefinition>& obj,
                                                            def->Name + "." + obj2->Name + "\"",
                                                        parse_info);
 
-            rrimplements imp2 = get_implements(obj2, def, defs, parse_info, rootobj, parent_objs);
+            rrimplements imp2 = get_implements(obj2, def, defs, parse_info, rootobj, parent_objs, checked);
             out.implements.push_back(imp2);
         }
         else
@@ -4211,32 +4227,37 @@ rrimplements get_implements(const RR_SHARED_PTR<ServiceEntryDefinition>& obj,
                                                            def2->Name + "." + obj2->Name + "\"",
                                                        parse_info);
 
-            rrimplements imp2 = get_implements(obj2, def2, defs, parse_info, rootobj, parent_objs);
+            rrimplements imp2 = get_implements(obj2, def2, defs, parse_info, rootobj, parent_objs, checked);
             out.implements.push_back(RR_MOVE(imp2));
         }
+    }
+
+    std::set<std::string> implements_names;
+    BOOST_FOREACH (rrimplements& r3, out.implements)
+    {
+        implements_names.insert(r3.name);
     }
 
     BOOST_FOREACH (rrimplements& r, out.implements)
     {
         BOOST_FOREACH (rrimplements& r2, r.implements)
         {
-            bool found = false;
-            BOOST_FOREACH (rrimplements& r3, out.implements)
-            {
-                if (r2.name == r3.name)
-                {
-                    found = true;
-                    break;
-                }
-            }
-
-            if (!found)
+            if (implements_names.count(r2.name) == 0)
             {
                 throw ServiceDefinitionVerifyException(
                     "Object \"" + out.name + "\" does not implement inherited type \"" + r2.name + "\"", parse_info);
             }
         }
     }
+
+    // Callers only use the directly implemented objects, do not return the whole tree
+    BOOST_FOREACH (rrimplements& r, out.implements)
+    {
+        r.implements.clear();
+    }
+
+    if (checked)
+        checked->insert(std::make_pair(out.name, out));
 
     return out;
 }
@@ -4439,7 +4460,8 @@ bool CompareMember(const RR_SHARED_PTR<MemberDefinition>& m1, const RR_SHARED_PT
 
 void VerifyObject(const RR_SHARED_PTR<ServiceEntryDefinition>& obj, const RR_SHARED_PTR<ServiceDefinition>& def,
                   const std::vector<RR_SHARED_PTR<ServiceDefinition> >& defs,
-                  std::vector<ServiceDefinitionParseException>& warnings)
+                  std::vector<ServiceDefinitionParseException>& warnings,
+                  std::map<std::string, rrimplements>* checked_implements = NULL)
 {
     if (obj->EntryType != DataTypes_object_t)
         throw ServiceDefinitionVerifyException("Invalid EntryType \"" + obj->Name + "\"", obj->ParseInfo);
@@ -4488,7 +4510,7 @@ void VerifyObject(const RR_SHARED_PTR<ServiceEntryDefinition>& obj, const RR_SHA
         membernames.insert(RR_MOVE(membername));
     }
 
-    rrimplements r = get_implements(obj, def, defs, obj->ParseInfo);
+    rrimplements r = get_implements(obj, def, defs, obj->ParseInfo, "", std::set<std::string>(), checked_implements);
 
     BOOST_FOREACH (rrimplements& e, r.implements)
     {
@@ -4528,7 +4550,8 @@ static std::string ServiceEntryDefinition_RecursionCheckName(const RR_SHARED_PTR
 
 void VerifyStructure_check_recursion(const RR_SHARED_PTR<ServiceEntryDefinition>& strut,
                                      const std::vector<RR_SHARED_PTR<ServiceDefinition> >& defs,
-                                     std::set<std::string> names, DataTypes entry_type)
+                                     std::set<std::string> names, DataTypes entry_type,
+                                     std::set<RR_SHARED_PTR<ServiceEntryDefinition> >* checked = NULL)
 {
     if (strut->EntryType != entry_type && strut->EntryType != DataTypes_namedarray_t)
     {
@@ -4558,9 +4581,17 @@ void VerifyStructure_check_recursion(const RR_SHARED_PTR<ServiceEntryDefinition>
                                                        strut->ParseInfo);
             }
 
-            VerifyStructure_check_recursion(et_def, defs, names, entry_type);
+            // A pod that was already checked is not walked again. Without this a pod that is used by several
+            // fields is walked once per path, 2^N times for a chain of N pods
+            if (!(checked && checked->count(et_def) != 0))
+            {
+                VerifyStructure_check_recursion(et_def, defs, names, entry_type, checked);
+            }
         }
     }
+
+    if (checked)
+        checked->insert(strut);
 }
 
 void VerifyStructure_common(const RR_SHARED_PTR<ServiceEntryDefinition>& strut,
@@ -4691,7 +4722,8 @@ void VerifyStructure_common(const RR_SHARED_PTR<ServiceEntryDefinition>& strut,
     if (entry_type == DataTypes_pod_t)
     {
         std::set<std::string> n;
-        VerifyStructure_check_recursion(strut, all_defs, RR_MOVE(n), DataTypes_pod_t);
+        std::set<RR_SHARED_PTR<ServiceEntryDefinition> > checked;
+        VerifyStructure_check_recursion(strut, all_defs, RR_MOVE(n), DataTypes_pod_t, &checked);
     }
 
     if (entry_type == DataTypes_namedarray_t)
@@ -4798,6 +4830,8 @@ void VerifyImports(const RR_SHARED_PTR<ServiceDefinition>& def,
 ROBOTRACONTEUR_CORE_API void VerifyServiceDefinitions(const std::vector<RR_SHARED_PTR<ServiceDefinition> >& def,
                                                       std::vector<ServiceDefinitionParseException>& warnings)
 {
+    std::map<std::string, rrimplements> checked_implements;
+
     BOOST_FOREACH (const RR_SHARED_PTR<ServiceDefinition>& e, def)
     {
         e->CheckVersion();
@@ -4956,7 +4990,7 @@ ROBOTRACONTEUR_CORE_API void VerifyServiceDefinitions(const std::vector<RR_SHARE
         BOOST_FOREACH (RR_SHARED_PTR<ServiceEntryDefinition>& ee, e->Objects)
         {
 
-            VerifyObject(ee, e, importeddefs, warnings);
+            VerifyObject(ee, e, importeddefs, warnings, &checked_implements);
 
             std::string name = ee->Name;
             if (names.count(name) != 0)
@@ -5169,10 +5203,18 @@ static size_t EstimatePodPackedElementSize_Add(size_t s, size_t element_size, si
 static size_t EstimatePodPackedElementSize1(const RR_SHARED_PTR<ServiceEntryDefinition>& def,
                                             const std::vector<RR_SHARED_PTR<ServiceDefinition> >& other_defs,
                                             const RR_SHARED_PTR<RobotRaconteurNode>& node,
-                                            const RR_SHARED_PTR<RRObject>& client, std::set<std::string>& parent_pods)
+                                            const RR_SHARED_PTR<RRObject>& client, std::set<std::string>& parent_pods,
+                                            std::map<std::string, size_t>& pod_sizes)
 {
-    // Service definitions pulled from a service are not verified, so guard against recursive pods
+    // Guard against recursive pods
     std::string def_name = def->ResolveQualifiedName();
+
+    // The size of a pod is computed once. Without this a pod that is used by several fields is walked
+    // once per path, 2^N times for a chain of N pods
+    std::map<std::string, size_t>::iterator e_pod_size = pod_sizes.find(def_name);
+    if (e_pod_size != pod_sizes.end())
+        return e_pod_size->second;
+
     if (!parent_pods.insert(def_name).second)
     {
         throw ServiceDefinitionVerifyException("Recursive pod \"" + def_name + "\"");
@@ -5199,10 +5241,11 @@ static size_t EstimatePodPackedElementSize1(const RR_SHARED_PTR<ServiceEntryDefi
             s += ArrayBinaryWriter::GetStringByteCount8(nt->ResolveQualifiedName());
             size_t array_count = EstimatePodPackedElementSize_ArrayCount(p->Type);
             s = EstimatePodPackedElementSize_Add(
-                s, EstimatePodPackedElementSize1(nt, other_defs, node, client, parent_pods), array_count);
+                s, EstimatePodPackedElementSize1(nt, other_defs, node, client, parent_pods, pod_sizes), array_count);
         }
     }
     parent_pods.erase(def_name);
+    pod_sizes.insert(std::make_pair(def_name, s));
     return s;
 }
 
@@ -5211,12 +5254,14 @@ ROBOTRACONTEUR_CORE_API size_t EstimatePodPackedElementSize(
     const RR_SHARED_PTR<RobotRaconteurNode>& node, const RR_SHARED_PTR<RRObject>& client)
 {
     std::set<std::string> parent_pods;
-    return EstimatePodPackedElementSize1(def, other_defs, node, client, parent_pods);
+    std::map<std::string, size_t> pod_sizes;
+    return EstimatePodPackedElementSize1(def, other_defs, node, client, parent_pods, pod_sizes);
 }
 
 boost::tuple<DataTypes, size_t> GetNamedArrayElementTypeAndCount(
     const RR_SHARED_PTR<ServiceEntryDefinition>& def, const std::vector<RR_SHARED_PTR<ServiceDefinition> >& other_defs,
-    const RR_SHARED_PTR<RobotRaconteurNode>& node, const RR_SHARED_PTR<RRObject>& client, std::set<std::string> n)
+    const RR_SHARED_PTR<RobotRaconteurNode>& node, const RR_SHARED_PTR<RRObject>& client, std::set<std::string> n,
+    std::map<RR_SHARED_PTR<ServiceEntryDefinition>, boost::tuple<DataTypes, size_t> >* counted = NULL)
 {
     if (def->EntryType != DataTypes_namedarray_t)
     {
@@ -5306,7 +5351,20 @@ boost::tuple<DataTypes, size_t> GetNamedArrayElementTypeAndCount(
                 throw ServiceDefinitionException("Recursive namedarray detected in " + def->Name);
             }
 
-            boost::tuple<DataTypes, size_t> v = GetNamedArrayElementTypeAndCount(et_def, other_defs, node, client, n);
+            // The count of a namedarray is computed once. Without this a namedarray that is used by several
+            // fields is walked once per path, 2^N times for a chain of N namedarrays
+            boost::tuple<DataTypes, size_t> v;
+            std::map<RR_SHARED_PTR<ServiceEntryDefinition>, boost::tuple<DataTypes, size_t> >::iterator e_counted;
+            if (counted && (e_counted = counted->find(et_def)) != counted->end())
+            {
+                v = e_counted->second;
+            }
+            else
+            {
+                v = GetNamedArrayElementTypeAndCount(et_def, other_defs, node, client, n, counted);
+                if (counted)
+                    counted->insert(std::make_pair(et_def, v));
+            }
             if (element_type == DataTypes_void_t)
             {
                 element_type = v.get<0>();
@@ -5338,6 +5396,7 @@ ROBOTRACONTEUR_CORE_API boost::tuple<DataTypes, size_t> GetNamedArrayElementType
     const RR_SHARED_PTR<RobotRaconteurNode>& node, const RR_SHARED_PTR<RRObject>& client)
 {
     std::set<std::string> n;
-    return GetNamedArrayElementTypeAndCount(def, other_defs, node, client, RR_MOVE(n));
+    std::map<RR_SHARED_PTR<ServiceEntryDefinition>, boost::tuple<DataTypes, size_t> > counted;
+    return GetNamedArrayElementTypeAndCount(def, other_defs, node, client, RR_MOVE(n), &counted);
 }
 } // namespace RobotRaconteur
