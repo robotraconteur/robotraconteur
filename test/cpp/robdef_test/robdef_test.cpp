@@ -569,3 +569,42 @@ TEST(RobDef, EnumImplicitValueOverflow)
         def2->FromString("service example.enumoverflow\n\nstdver 0.10\n\nenum E\na = 2147483646,\nb\nend\n"));
     EXPECT_EQ(def2->Enums.at(0)->Values.at(1).Value, 2147483647);
 }
+
+TEST(RobDef, NamedArrayElementCountNotZero)
+{
+    // A zero length field gave the namedarray an element count of zero
+    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+    ASSERT_NO_THROW(
+        def->FromString("service example.namedarrayzero\n\nstdver 0.10\n\nnamedarray N\nfield double[0] a\nend\n"));
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+    defs.push_back(def);
+    EXPECT_THROW(GetNamedArrayElementTypeAndCount(def->NamedArrays.at(0), defs), ServiceDefinitionException);
+    EXPECT_THROW(VerifyServiceDefinitions(defs), ServiceDefinitionVerifyException);
+
+    // 65536^4 elements wrapped to an element count of zero
+    RR_SHARED_PTR<ServiceDefinition> def2 = RR_MAKE_SHARED<ServiceDefinition>();
+    ASSERT_NO_THROW(def2->FromString("service example.namedarraywrap\n\nstdver 0.10\n\n"
+                                     "namedarray N1\nfield double[65536] a\nend\n"
+                                     "namedarray N2\nfield N1[65536] a\nend\n"
+                                     "namedarray N3\nfield N2[65536] a\nend\n"
+                                     "namedarray N4\nfield N3[65536] a\nend\n"));
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs2;
+    defs2.push_back(def2);
+    if (sizeof(size_t) == 8)
+    {
+        boost::tuple<DataTypes, size_t> c3 = GetNamedArrayElementTypeAndCount(def2->NamedArrays.at(2), defs2);
+        EXPECT_EQ(c3.get<1>(), static_cast<size_t>(1) << 48);
+    }
+    EXPECT_THROW(GetNamedArrayElementTypeAndCount(def2->NamedArrays.at(3), defs2), ServiceDefinitionException);
+    EXPECT_THROW(VerifyServiceDefinitions(defs2), ServiceDefinitionVerifyException);
+
+    // Ordinary namedarrays are unchanged
+    RR_SHARED_PTR<ServiceDefinition> def3 = RR_MAKE_SHARED<ServiceDefinition>();
+    ASSERT_NO_THROW(def3->FromString("service example.validnamedarray\n\nstdver 0.10\n\n"
+                                     "namedarray V\nfield double x\nfield double[3] y\nend\n"
+                                     "namedarray T\nfield V[2] v\nfield V w\nfield double s\nend\n"));
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs3;
+    defs3.push_back(def3);
+    EXPECT_NO_THROW(VerifyServiceDefinitions(defs3));
+    EXPECT_EQ(GetNamedArrayElementTypeAndCount(def3->NamedArrays.at(1), defs3).get<1>(), 13u);
+}

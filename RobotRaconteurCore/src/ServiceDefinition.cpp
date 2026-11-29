@@ -5228,8 +5228,25 @@ boost::tuple<DataTypes, size_t> GetNamedArrayElementTypeAndCount(
 
         if (p->Type->ArrayType != DataTypes_ArrayTypes_none)
         {
-            field_element_count =
-                boost::numeric_cast<size_t>(boost::accumulate(p->Type->ArrayLength, 1, std::multiplies<int32_t>()));
+            // A zero length field would give the namedarray an element count of zero, which the users of the
+            // count divide by. Multiply in size_t and check for overflow
+            if (p->Type->ArrayLength.empty())
+            {
+                throw ServiceDefinitionException("namedarray must not contain empty arrays: " + def->Name);
+            }
+            BOOST_FOREACH (int32_t l, p->Type->ArrayLength)
+            {
+                if (l <= 0)
+                {
+                    throw ServiceDefinitionException("namedarray must not contain empty arrays: " + def->Name);
+                }
+                size_t l1 = boost::numeric_cast<size_t>(l);
+                if (field_element_count > std::numeric_limits<size_t>::max() / l1)
+                {
+                    throw ServiceDefinitionException("namedarray too large: " + def->Name);
+                }
+                field_element_count *= l1;
+            }
         }
 
         if (IsTypeNumeric(p->Type->Type))
@@ -5244,6 +5261,10 @@ boost::tuple<DataTypes, size_t> GetNamedArrayElementTypeAndCount(
                     throw ServiceDefinitionException("namedarray must contain same numeric type: " + def->Name);
             }
 
+            if (field_element_count > std::numeric_limits<size_t>::max() - element_count)
+            {
+                throw ServiceDefinitionException("namedarray too large: " + def->Name);
+            }
             element_count += field_element_count;
         }
         else if (p->Type->Type == DataTypes_namedtype_t)
@@ -5271,6 +5292,11 @@ boost::tuple<DataTypes, size_t> GetNamedArrayElementTypeAndCount(
                     throw ServiceDefinitionException("namedarray must contain same numeric type: " + def->Name);
             }
 
+            if (v.get<1>() == 0 ||
+                field_element_count > (std::numeric_limits<size_t>::max() - element_count) / v.get<1>())
+            {
+                throw ServiceDefinitionException("namedarray too large: " + def->Name);
+            }
             element_count += field_element_count * v.get<1>();
         }
         else
