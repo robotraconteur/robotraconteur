@@ -1305,6 +1305,7 @@ void ASIOStreamBaseTransport::EndReceiveMessage5(const boost::system::error_code
 
             size_t bufs_read = 0;
             mutable_buffers continue_bufs;
+            size_t async_recv_pos_start = async_recv_pos;
 
             AsyncMessageReader::return_type ret = AsyncMessageReader::ReadReturn_continue_buffers;
 
@@ -1496,7 +1497,14 @@ void ASIOStreamBaseTransport::EndReceiveMessage5(const boost::system::error_code
 
             if (recvbuf_pos != recvbuf_end)
             {
-                // Still some data in the buffer, process it
+                // Still some data in the buffer, process it. If the reader consumed nothing, offering the same
+                // data again would loop forever without reading from the stream
+                if (async_recv_pos == async_recv_pos_start)
+                {
+                    ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(node, Transport, GetLocalEndpoint(),
+                                                       "Received message protocol error: reader made no progress");
+                    throw ProtocolException("Received message protocol error");
+                }
                 size_t l1 = recvbuf_end - recvbuf_pos;
                 size_t l2 = recvbuf_len - recvbuf_pos;
                 if (l2 < 128)
