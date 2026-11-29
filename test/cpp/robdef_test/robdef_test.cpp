@@ -690,3 +690,100 @@ TEST(RobDef, MemberCommaListsLong)
     EXPECT_TRUE(RobDefTest_ParseMember(params_ss.str(), NULL, &param_count));
     EXPECT_EQ(param_count, 3000u);
 }
+
+TEST(RobDef, MemberParseInfoKeptAndTypeLineIsTypeText)
+{
+    // Members passed their own ParseInfo to the format helper, which cleared it with Reset() before copying it back,
+    // so every member and member type had line number 0 and no service name, and member errors had no location
+    std::stringstream ss;
+    ss << "service example.memberinfo\n" // 1
+       << "\n"                           // 2
+       << "stdver 0.10\n"                // 3
+       << "\n"                           // 4
+       << "object O\n"                   // 5
+       << "property double p\n"          // 6
+       << "function double f(";          // 7
+    for (int i = 0; i < 2000; i++)
+    {
+        ss << (i ? ", " : "") << "double a" << i;
+    }
+    ss << ")\nend\n";
+    std::string def_text = ss.str();
+    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+    ASSERT_NO_THROW(def->FromString(def_text));
+    RR_SHARED_PTR<MemberDefinition> p = def->Objects.at(0)->Members.at(0);
+    EXPECT_EQ(p->ParseInfo.LineNumber, 6);
+    EXPECT_EQ(p->ParseInfo.ServiceName, "example.memberinfo");
+    EXPECT_EQ(p->ParseInfo.Line, "property double p");
+
+    RR_SHARED_PTR<FunctionDefinition> f =
+        RR_DYNAMIC_POINTER_CAST<FunctionDefinition>(def->Objects.at(0)->Members.at(1));
+    ASSERT_TRUE(f);
+    EXPECT_EQ(f->ParseInfo.LineNumber, 7);
+    EXPECT_EQ(f->ReturnType->ParseInfo.LineNumber, 7);
+    EXPECT_EQ(f->ReturnType->ParseInfo.ServiceName, "example.memberinfo");
+    ASSERT_EQ(f->Parameters.size(), 2000u);
+    EXPECT_EQ(f->Parameters[1999]->ParseInfo.LineNumber, 7);
+    EXPECT_EQ(f->Parameters[1999]->ParseInfo.ServiceName, "example.memberinfo");
+
+    // Each parameter type keeps its own text, not a copy of the member line, so the memory used stays linear in the
+    // number of parameters
+    EXPECT_EQ(f->Parameters[0]->ParseInfo.Line, "double a0");
+    EXPECT_EQ(f->Parameters[1999]->ParseInfo.Line, "double a1999");
+    size_t line_total = 0;
+    for (size_t i = 0; i < f->Parameters.size(); i++)
+    {
+        line_total += f->Parameters[i]->ParseInfo.Line.size();
+    }
+    EXPECT_LT(line_total, def_text.size());
+
+    // Verify errors for members and member types report the service name and line
+    const char* verify_cases[][2] = {
+        {"object O\nproperty double p\nproperty double get_x\nend\n",
+         "Verify error on line 7 in example.memberverify: Name \"get_x\" is reserved or invalid"},
+        {"object O\nproperty double p\nfunction void f(double a, Unknown b)\nend\n",
+         "Verify error on line 7 in example.memberverify: could not resolve named type \"Unknown\""},
+    };
+    for (size_t i = 0; i < 2; i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def2 = RR_MAKE_SHARED<ServiceDefinition>();
+        ASSERT_NO_THROW(
+            def2->FromString(std::string("service example.memberverify\n\nstdver 0.10\n\n") + verify_cases[i][0]));
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs2;
+        defs2.push_back(def2);
+        try
+        {
+            VerifyServiceDefinitions(defs2);
+            ADD_FAILURE() << "Expected ServiceDefinitionVerifyException: " << verify_cases[i][0];
+        }
+        catch (ServiceDefinitionVerifyException& e)
+        {
+            EXPECT_EQ(std::string(e.what()), verify_cases[i][1]);
+        }
+    }
+
+    // Member format errors report the service name and line (an event with a return type)
+    RR_SHARED_PTR<ServiceDefinition> def3 = RR_MAKE_SHARED<ServiceDefinition>();
+    try
+    {
+        def3->FromString("service example.eventformat\n\nstdver 0.10\n\nobject O\nevent double e(double a)\nend\n");
+        ADD_FAILURE() << "Expected ServiceDefinitionParseException";
+    }
+    catch (ServiceDefinitionParseException& e)
+    {
+        EXPECT_EQ(e.ParseInfo.LineNumber, 6);
+        EXPECT_EQ(e.ParseInfo.ServiceName, "example.eventformat");
+    }
+
+    // A type parsed on its own reports its own text
+    TypeDefinition t;
+    try
+    {
+        t.FromString("double[x a");
+        ADD_FAILURE() << "Expected ServiceDefinitionParseException";
+    }
+    catch (ServiceDefinitionParseException& e)
+    {
+        EXPECT_EQ(std::string(e.what()), "Parse error in \"double[x a\": Could not parse type \"double[x a\"");
+    }
+}

@@ -1470,8 +1470,11 @@ static void MemberDefinition_FromStringFormat_common(MemberDefinition_ParseResul
         throw ServiceDefinitionParseException("Format Error", parse_info);
     }
 
+    // Callers pass the member's own ParseInfo as parse_info, which Reset() clears. Copy it first, or every member
+    // and its types lose their line number and service name
+    ServiceDefinitionParseInfo parse_info1 = parse_info;
     def->Reset();
-    def->ParseInfo = parse_info;
+    def->ParseInfo = RR_MOVE(parse_info1);
     def->Name = parse_res.Name;
 }
 
@@ -1599,7 +1602,8 @@ static void MemberDefinition_FromStringFormat3(boost::string_ref s1, boost::stri
 
     if (parse_res.DataType || !parse_res.Parameters)
         throw ServiceDefinitionParseException("Format error for " + member_types.at(0) + " definition \"" +
-                                              boost::trim_copy(s1.to_string()) + "\"");
+                                                  boost::trim_copy(s1.to_string()) + "\"",
+                                              parse_info);
 
     MemberDefinition_ParamatersFromStrings(*parse_res.Parameters, params, def, parse_info);
 
@@ -2166,8 +2170,10 @@ void TypeDefinition::FromString(boost::string_ref s, const ServiceDefinitionPars
         ParseInfo = *parse_info;
     }
 
-    if (ParseInfo.Line.empty())
-        ParseInfo.Line = s.to_string();
+    // Keep only the text of this type, not the line of the member it belongs to. Every parameter of a function
+    // is a TypeDefinition, so copying the member line made the memory used quadratic in the number of parameters.
+    // Errors inside a service definition are reported with the service name and line number, not with Line.
+    ParseInfo.Line = s.to_string();
 
     static boost::regex r("^[ "
                           "\\t]*([a-zA-Z][\\w\\.]*)(?:(\\[\\])|\\[(([0-9]+)|([0-9]+)\\-|(\\*)|([0-9]+)\\,|([0-9\\,]+))"
