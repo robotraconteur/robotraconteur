@@ -4805,12 +4805,10 @@ void TcpTransportConnection::do_starttls5_1(
     {
         ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(node, Transport, m_LocalEndpoint,
                                            "Client failed creating connection after activating TLS: " << err->what());
-        try
-        {
-            Close();
-        }
-        catch (std::exception&)
-        {}
+        // Called with streamop_lock held, which Close() locks. Close from the thread pool.
+        RobotRaconteurNode::TryPostToThreadPool(
+            node, boost::bind(&TcpTransportConnection::Close,
+                              RR_STATIC_POINTER_CAST<TcpTransportConnection>(shared_from_this())));
         RobotRaconteurNode::TryPostToThreadPool(node, boost::bind(callback, err), true);
         return;
     }
