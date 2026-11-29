@@ -180,3 +180,6 @@ endif()
 
 rr_test_add_executable(robotraconteur_stream_empty_message_test SRC stream_empty_message_test.cpp DEPS
                        RobotRaconteurCore GTest::Main)
+
+rr_test_add_executable(robotraconteur_tcp_accept_filter_test SRC tcp_accept_filter_test.cpp DEPS RobotRaconteurCore
+                       GTest::Main)

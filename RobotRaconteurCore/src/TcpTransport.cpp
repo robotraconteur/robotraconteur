@@ -3130,24 +3130,25 @@ void TcpTransport::handle_accept(const RR_SHARED_PTR<TcpTransport>& parent,
     {
         socket->set_option(boost::asio::ip::tcp::socket::linger(true, 5));
 
-        if (acceptor->accept_filter)
+        if (acceptor->accept_filter && !acceptor->accept_filter(socket->remote_endpoint()))
         {
-            if (!acceptor->accept_filter(socket->remote_endpoint()))
-            {
-                ROBOTRACONTEUR_LOG_INFO_COMPONENT(parent->node, Transport, -1,
-                                                  "Connection from endpoint " << socket->remote_endpoint()
-                                                                              << " filtered by user");
-                socket->close();
-                return;
-            }
+            ROBOTRACONTEUR_LOG_INFO_COMPONENT(parent->node, Transport, -1,
+                                              "Connection from endpoint " << socket->remote_endpoint()
+                                                                          << " filtered by user");
+            // Close only this socket; the accept below must still be started for the next connection
+            boost::system::error_code ec;
+            socket->close(ec);
         }
-
-        RR_SHARED_PTR<detail::TcpAcceptor> a = RR_MAKE_SHARED<detail::TcpAcceptor>(parent, "", 0);
-        boost::function<void(RR_SHARED_PTR<boost::asio::ip::tcp::socket>, const RR_SHARED_PTR<ITransportConnection>&,
-                             const RR_SHARED_PTR<RobotRaconteurException>&)>
-            h = boost::bind(&TcpTransport_connected_callback2, parent, RR_BOOST_PLACEHOLDERS(_1),
-                            RR_BOOST_PLACEHOLDERS(_2), RR_BOOST_PLACEHOLDERS(_3));
-        a->AcceptSocket(socket, h);
+        else
+        {
+            RR_SHARED_PTR<detail::TcpAcceptor> a = RR_MAKE_SHARED<detail::TcpAcceptor>(parent, "", 0);
+            boost::function<void(RR_SHARED_PTR<boost::asio::ip::tcp::socket>,
+                                 const RR_SHARED_PTR<ITransportConnection>&,
+                                 const RR_SHARED_PTR<RobotRaconteurException>&)>
+                h = boost::bind(&TcpTransport_connected_callback2, parent, RR_BOOST_PLACEHOLDERS(_1),
+                                RR_BOOST_PLACEHOLDERS(_2), RR_BOOST_PLACEHOLDERS(_3));
+            a->AcceptSocket(socket, h);
+        }
     }
     catch (std::exception& exp)
     {
