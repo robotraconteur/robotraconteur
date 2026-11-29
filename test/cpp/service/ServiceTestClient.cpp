@@ -1073,7 +1073,14 @@ void ServiceTestClient::TestWires()
         },
         500);
 
-    EXPECT_FALSE(!w1_called || !w2_called || !w3_called);
+    // The callbacks run on the transport threads and may lag the in values; poll instead of reading them once
+    boost::posix_time::ptime deadline =
+        boost::posix_time::microsec_clock::universal_time() + boost::posix_time::seconds(30);
+    while (!(w1_called && w2_called && w3_called) && boost::posix_time::microsec_clock::universal_time() < deadline)
+    {
+        boost::this_thread::sleep(boost::posix_time::milliseconds(10));
+    }
+    EXPECT_TRUE(w1_called && w2_called && w3_called);
 
     w1->SetInValueLifespan(1);
     boost::this_thread::sleep(boost::posix_time::milliseconds(5));

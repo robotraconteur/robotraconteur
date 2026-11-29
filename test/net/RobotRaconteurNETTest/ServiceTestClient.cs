@@ -805,9 +805,27 @@ public class ServiceTestClient
         throw new Exception("This is a test");
     }
 
-    bool w1_called;
-    bool w2_called;
-    bool w3_called;
+    // Set from the wire callback thread
+    volatile bool w1_called;
+    volatile bool w2_called;
+    volatile bool w3_called;
+
+    // True when the wires have echoed the last values sent. Does not assert, so it can be polled
+    bool WireValuesEchoed(Wire<double[]>.WireConnection w1, Wire<teststruct2>.WireConnection w2,
+                          Wire<MultiDimArray>.WireConnection w3)
+    {
+        try
+        {
+            return w1_called && w2_called && w3_called &&
+                   w1.InValue.SequenceEqual(TestVectors.Get<double>("ts1.client.d1")) &&
+                   w2.InValue.mydat.SequenceEqual(TestVectors.Get<double>("ts1.client.d2")) &&
+                   ((int[])w3.InValue.Array_).SequenceEqual(TestVectors.Get<int>("ts1.client.i3"));
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
 
     public void TestWires()
     {
@@ -826,6 +844,9 @@ public class ServiceTestClient
         w3.WireValueChanged += w3_changed;
 
         RetryUntilTimeout(delegate() {
+            // A failed attempt can leave the 1 ms lifespan set below
+            w1.InValueLifespan = 10000;
+
             w1.OutValue = new double[] { 0 };
 
             teststruct2 s1 = new teststruct2();
@@ -844,7 +865,12 @@ public class ServiceTestClient
                 new MultiDimArray(TestVectors.Get<uint>("ts1.client.i3.dims"), TestVectors.Get<int>("ts1.client.i3"));
             w3.OutValue = a2;
 
-            Thread.Sleep(500);
+            // Wait for the echo. A fixed 500 ms wait was too short on slow runners
+            DateTime deadline = DateTime.Now + TimeSpan.FromSeconds(30);
+            while (!WireValuesEchoed(w1, w2, w3) && DateTime.Now < deadline)
+            {
+                Thread.Sleep(10);
+            }
 
             double[] in1 = w1.InValue;
             ca<double>(in1, TestVectors.Get<double>("ts1.client.d1"));
