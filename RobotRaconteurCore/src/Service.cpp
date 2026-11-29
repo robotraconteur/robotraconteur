@@ -560,6 +560,12 @@ void ServiceSkel::CallGeneratorNext(const RR_INTRUSIVE_PTR<MessageEntry>& m, con
             throw InvalidOperationException("Invalid generator");
         }
         gen = e->second;
+        // Check the owner before touching the generator: another client must not refresh it or schedule it for
+        // destruction
+        if (gen->GetEndpoint() != ep->GetLocalEndpoint())
+        {
+            throw InvalidOperationException("Invalid generator");
+        }
         gen->last_access_time = detail::GeneratorServer_AccessTime();
         if (m->Error != MessageErrorType_None)
         {
@@ -570,10 +576,6 @@ void ServiceSkel::CallGeneratorNext(const RR_INTRUSIVE_PTR<MessageEntry>& m, con
         }
     }
 
-    if (gen->GetEndpoint() != ep->GetLocalEndpoint())
-    {
-        throw InvalidOperationException("Invalid generator");
-    }
     gen->CallNext(m);
 }
 
