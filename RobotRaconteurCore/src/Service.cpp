@@ -1148,8 +1148,14 @@ RR_SHARED_PTR<ServiceSkel> ServerContext::GetObjectSkel(MessageStringRef service
                     }
 
                     skel1 = GetServiceDef()->CreateSkel(obj1->RRType(), ppath, obj1, shared_from_this());
-                    boost::mutex::scoped_lock lock2(skel->objectlock_lock);
-                    RR_SHARED_PTR<ServerContext_ObjectLock> lock = skel->objectlock.lock();
+                    // Release the parent's objectlock_lock before AddSkel, which takes the object lock's skels_lock:
+                    // ReleaseLock takes them in the opposite order. If the lock is released in between,
+                    // the new skel only refers to an unlocked object lock, which IsLocked() treats as unlocked
+                    RR_SHARED_PTR<ServerContext_ObjectLock> lock;
+                    {
+                        boost::mutex::scoped_lock lock2(skel->objectlock_lock);
+                        lock = skel->objectlock.lock();
+                    }
                     if (lock)
                     {
                         lock->AddSkel(skel1);
