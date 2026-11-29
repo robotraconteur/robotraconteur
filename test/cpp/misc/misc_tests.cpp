@@ -2517,3 +2517,34 @@ TEST(RobotRaconteurMisc, BroadcastDownsamplerMaxDownsample)
     EXPECT_TRUE(BroadcastDownsamplerPredicates::Wire(d, 6));
     EXPECT_TRUE(BroadcastDownsamplerPredicates::Pipe(d, 6));
 }
+
+// An error reply without a string errorname/errorstring (from a buggy or hostile peer) must still give an exception.
+// MessageEntryToException threw instead, and ClientContext only logged that, so the async request handler was never
+// called.
+TEST(RobotRaconteurMisc, MessageEntryToExceptionMalformedErrorReply)
+{
+    RR_INTRUSIVE_PTR<MessageEntry> no_name = CreateMessageEntry(MessageEntryType_FunctionCallRes, "f");
+    no_name->Error = MessageErrorType_RemoteError;
+    no_name->AddElement("errorstring", stringToRRArray("only a string"));
+
+    RR_INTRUSIVE_PTR<MessageEntry> wrong_type = CreateMessageEntry(MessageEntryType_FunctionCallRes, "f");
+    wrong_type->Error = MessageErrorType_InvalidOperation;
+    wrong_type->AddElement("errorname", ScalarToRRArray<int32_t>(5));
+    wrong_type->AddElement("errorsubname", ScalarToRRArray<int32_t>(6));
+
+    RR_INTRUSIVE_PTR<MessageEntry> empty = CreateMessageEntry(MessageEntryType_FunctionCallRes, "f");
+    empty->Error = MessageErrorType_ConnectionError;
+
+    RR_INTRUSIVE_PTR<MessageEntry> entries[] = {no_name, wrong_type, empty};
+    for (size_t i = 0; i < 3; i++)
+    {
+        RR_SHARED_PTR<RobotRaconteurException> e;
+        EXPECT_NO_THROW(e = RobotRaconteurExceptionUtil::MessageEntryToException(entries[i])) << "entry " << i;
+        ASSERT_TRUE(e) << "entry " << i;
+        EXPECT_EQ(e->ErrorCode, entries[i]->Error) << "entry " << i;
+        EXPECT_THROW(RobotRaconteurExceptionUtil::ThrowMessageEntryException(entries[i]), RobotRaconteurException)
+            << "entry " << i;
+    }
+    RR_SHARED_PTR<RobotRaconteurException> e = RobotRaconteurExceptionUtil::MessageEntryToException(no_name);
+    EXPECT_EQ(e->Message, "only a string");
+}
