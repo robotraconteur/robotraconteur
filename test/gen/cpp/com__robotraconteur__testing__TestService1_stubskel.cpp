@@ -1700,6 +1700,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackScalar<double >(me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -1749,6 +1750,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackArray<double >(me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -1798,6 +1800,7 @@ rr_ret=RobotRaconteur::VerifyRRArrayLength(RobotRaconteur::MessageElement_Unpack
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -1847,6 +1850,7 @@ rr_ret=RobotRaconteur::VerifyRRArrayLength(RobotRaconteur::MessageElement_Unpack
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -1896,6 +1900,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackMultiDimArray<double >(RRGetNodeWeak
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -1945,6 +1950,7 @@ rr_ret=RobotRaconteur::VerifyRRMultiDimArrayLength<2>(RobotRaconteur::MessageEle
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -1994,6 +2000,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackScalar<float >(me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -2043,6 +2050,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackArray<float >(me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -2092,6 +2100,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackScalar<int8_t >(me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -2141,6 +2150,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackArray<int8_t >(me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -2190,6 +2200,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackScalar<uint8_t >(me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -2239,6 +2250,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackArray<uint8_t >(me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -2288,6 +2300,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackMultiDimArray<uint8_t >(RRGetNodeWea
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -2337,6 +2350,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackScalar<int16_t >(me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -2386,6 +2400,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackArray<int16_t >(me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -2435,6 +2450,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackScalar<uint16_t >(me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -2484,6 +2500,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackArray<uint16_t >(me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -2533,6 +2550,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackScalar<int32_t >(me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -2582,6 +2600,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackArray<int32_t >(me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -2631,6 +2650,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackArray<int32_t >(me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -2680,6 +2700,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackScalar<uint32_t >(me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -2729,6 +2750,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackArray<uint32_t >(me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -2778,6 +2800,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackScalar<int64_t >(me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -2827,6 +2850,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackArray<int64_t >(me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -2876,6 +2900,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackScalar<uint64_t >(me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -2925,6 +2950,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackArray<uint64_t >(me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -2974,6 +3000,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackString(me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -3023,6 +3050,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackStructure<teststruct1 >(RRGetNodeWea
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -3072,6 +3100,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackStructure<teststruct2 >(RRGetNodeWea
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -3121,6 +3150,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackMap<int32_t,RobotRaconteur::RRArray<
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -3170,6 +3200,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackMap<std::string,RobotRaconteur::RRAr
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -3219,6 +3250,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackMap<int32_t,RobotRaconteur::RRArray<
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -3268,6 +3300,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackMap<std::string,RobotRaconteur::RRAr
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -3317,6 +3350,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackMap<int32_t,RobotRaconteur::RRMultiD
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -3366,6 +3400,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackMap<std::string,RobotRaconteur::RRMu
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -3415,6 +3450,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackMap<int32_t,RobotRaconteur::RRArray<
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -3464,6 +3500,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackMap<std::string,RobotRaconteur::RRAr
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -3513,6 +3550,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackMap<int32_t,teststruct2  >(RRGetNode
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -3562,6 +3600,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackMap<std::string,teststruct2  >(RRGet
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -3611,6 +3650,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackStructure<com::robotraconteur::testi
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -3660,6 +3700,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackList<RobotRaconteur::RRArray<double 
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -3709,6 +3750,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackList<RobotRaconteur::RRArray<double 
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -3758,6 +3800,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackList<RobotRaconteur::RRMultiDimArray
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -3807,6 +3850,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackList<RobotRaconteur::RRArray<char>  
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -3856,6 +3900,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackList<teststruct2  >(RRGetNodeWeak(),
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -3905,6 +3950,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackVarValue(RRGetNodeWeak(),me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -3954,6 +4000,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackMap<int32_t,RobotRaconteur::RRValue 
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -4003,6 +4050,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackVarValue(RRGetNodeWeak(),me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -4052,6 +4100,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackVarValue(RRGetNodeWeak(),me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -4101,6 +4150,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackVarValue(RRGetNodeWeak(),me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -4150,6 +4200,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackVarValue(RRGetNodeWeak(),me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -4199,6 +4250,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackVarValue(RRGetNodeWeak(),me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -4248,6 +4300,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackVarValue(RRGetNodeWeak(),me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -4297,6 +4350,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackVarValue(RRGetNodeWeak(),me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -4346,6 +4400,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackScalar<double >(me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -4395,6 +4450,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackStructure<teststruct1 >(RRGetNodeWea
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -4489,6 +4545,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackScalar<double >(me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -4519,6 +4576,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackScalar<int32_t >(me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -4835,6 +4893,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackArray<double >(me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -4884,6 +4943,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackMultiDimArray<double >(RRGetNodeWeak
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -4933,6 +4993,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackString(me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -4982,6 +5043,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackScalar<int32_t >(me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -5138,6 +5200,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackString(me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -5187,6 +5250,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackScalar<int32_t >(me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -5236,6 +5300,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackString(me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -5386,6 +5451,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackString(me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -5435,6 +5501,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackString(me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -5484,6 +5551,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackScalar<double >(me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
@@ -5535,6 +5603,7 @@ rr_ret=RobotRaconteur::MessageElement_UnpackScalar<double >(me);
 catch (std::exception& err2)
 {
 RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, RobotRaconteur::MessageErrorType_DataTypeError);
+return;
 }
 handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());
 }
