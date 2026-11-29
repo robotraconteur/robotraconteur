@@ -415,6 +415,10 @@ class ROBOTRACONTEUR_CORE_API TcpTransport : public Transport, public RR_ENABLE_
     /**
      * @brief Set the maximum number of concurrent connections
      *
+     * Every accepted incoming connection counts from the moment it is accepted until it is closed, including
+     * connections that have not completed the handshake. Incoming connections over the limit are closed
+     * immediately. Outgoing client connections are not counted.
+     *
      * Default: 0 for unlimited
      *
      * @param count The number of connections
