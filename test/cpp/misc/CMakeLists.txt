@@ -77,6 +77,21 @@ endif()
 if(NOT WIN32)
     find_package(OpenSSL REQUIRED)
     rr_test_add_executable(
+        robotraconteur_websocket_handler_nesting_test
+        SRC
+        websocket_handler_nesting_test.cpp
+        DEPS
+        RobotRaconteurCore
+        OpenSSL::Crypto
+        GTest::Main)
+    target_include_directories(robotraconteur_websocket_handler_nesting_test
+                               PRIVATE ${CMAKE_SOURCE_DIR}/RobotRaconteurCore/src)
+    target_compile_definitions(robotraconteur_websocket_handler_nesting_test PRIVATE ROBOTRACONTEUR_USE_OPENSSL)
+endif()
+
+if(NOT WIN32)
+    find_package(OpenSSL REQUIRED)
+    rr_test_add_executable(
         robotraconteur_websocket_client_short_write_test
         SRC
         websocket_client_short_write_test.cpp
