@@ -3281,25 +3281,15 @@ void EnumDefinition::FromString(boost::string_ref s, const ServiceDefinitionPars
 }
 bool EnumDefinition::VerifyValues() const
 {
-    if (Values.size() <= 1)
+    // Names and values must be unique
+    std::set<int32_t> values;
+    std::set<std::string> names;
+    BOOST_FOREACH (const EnumDefinitionValue& e, Values)
     {
-        return true;
-    }
-
-    std::vector<EnumDefinitionValue>::const_iterator e = Values.begin();
-    std::vector<EnumDefinitionValue>::const_iterator e_end = Values.end() - 1;
-
-    std::vector<EnumDefinitionValue>::const_iterator e2_end = Values.end();
-    for (; e != e_end; e++)
-    {
-        std::vector<EnumDefinitionValue>::const_iterator e2 = e + 1;
-        for (; e2 != e2_end; e2++)
-        {
-            if (e->Value == e2->Value)
-                return false;
-            if (e->Name == e2->Name)
-                return false;
-        }
+        if (!values.insert(e.Value).second)
+            return false;
+        if (!names.insert(e.Name).second)
+            return false;
     }
 
     return true;
@@ -3733,13 +3723,12 @@ void VerifyReturnType(const RR_SHARED_PTR<TypeDefinition>& t, const RR_SHARED_PT
 void VerifyParameters(const std::vector<RR_SHARED_PTR<TypeDefinition> >& p, const RR_SHARED_PTR<ServiceDefinition>& def,
                       const std::vector<RR_SHARED_PTR<ServiceDefinition> >& defs)
 {
-    std::vector<std::string*> names;
+    std::set<std::string> names;
     BOOST_FOREACH (const RR_SHARED_PTR<TypeDefinition>& t, p)
     {
         VerifyType(t, def, defs);
-        if (boost::range::find(names | boost::adaptors::indirected, t->Name) != boost::adaptors::indirect(names).end())
+        if (!names.insert(t->Name).second)
             throw ServiceDefinitionVerifyException("Parameters must have unique names", t->ParseInfo);
-        names.push_back(&t->Name);
     }
 }
 
@@ -4457,7 +4446,7 @@ void VerifyObject(const RR_SHARED_PTR<ServiceEntryDefinition>& obj, const RR_SHA
 
     VerifyName(obj->Name, def, obj->ParseInfo);
 
-    std::vector<std::string> membernames;
+    std::set<std::string> membernames;
 
     BOOST_FOREACH (std::string& e, obj->Options)
     {
@@ -4466,11 +4455,11 @@ void VerifyObject(const RR_SHARED_PTR<ServiceEntryDefinition>& obj, const RR_SHA
         if (s1.at(0) == "constant")
         {
             std::string membername = VerifyConstant(e, def, obj->ParseInfo);
-            if (boost::range::find(membernames, membername) != membernames.end())
+            if (membernames.count(membername) != 0)
                 throw ServiceDefinitionVerifyException("Object \"" + obj->Name +
                                                            "\" contains multiple members named \"" + membername + "\"",
                                                        obj->ParseInfo);
-            membernames.push_back(membername);
+            membernames.insert(membername);
         }
     }
 
@@ -4483,20 +4472,20 @@ void VerifyObject(const RR_SHARED_PTR<ServiceEntryDefinition>& obj, const RR_SHA
     BOOST_FOREACH (const RR_SHARED_PTR<ConstantDefinition>& e, obj->Constants)
     {
         std::string membername = VerifyConstant(e, def, obj->Constants);
-        if (boost::range::find(membernames, membername) != membernames.end())
+        if (membernames.count(membername) != 0)
             throw ServiceDefinitionVerifyException(
                 "Object \"" + obj->Name + "\" contains multiple members named \"" + membername + "\"", obj->ParseInfo);
-        membernames.push_back(membername);
+        membernames.insert(membername);
     }
 
     BOOST_FOREACH (const RR_SHARED_PTR<MemberDefinition>& e, obj->Members)
     {
 
         std::string membername = VerifyMember(e, def, defs, warnings);
-        if (boost::range::find(membernames, membername) != membernames.end())
+        if (membernames.count(membername) != 0)
             throw ServiceDefinitionVerifyException(
                 "Object \"" + obj->Name + "\" contains multiple members named \"" + membername + "\"", obj->ParseInfo);
-        membernames.push_back(RR_MOVE(membername));
+        membernames.insert(RR_MOVE(membername));
     }
 
     rrimplements r = get_implements(obj, def, defs, obj->ParseInfo);
@@ -4584,7 +4573,7 @@ void VerifyStructure_common(const RR_SHARED_PTR<ServiceEntryDefinition>& strut,
         throw ServiceDefinitionVerifyException("Invalid EntryType in \"" + strut->Name + "\"", strut->ParseInfo);
 
     VerifyName(strut->Name, def, strut->ParseInfo);
-    std::vector<std::string> membernames;
+    std::set<std::string> membernames;
 
     BOOST_FOREACH (std::string& e, strut->Options)
     {
@@ -4593,22 +4582,22 @@ void VerifyStructure_common(const RR_SHARED_PTR<ServiceEntryDefinition>& strut,
         if (s1.at(0) == "constant")
         {
             std::string membername = VerifyConstant(e, def, strut->ParseInfo);
-            if (boost::range::find(membernames, membername) != membernames.end())
+            if (membernames.count(membername) != 0)
                 throw ServiceDefinitionVerifyException("Structure \"" + strut->Name +
                                                            "\" contains multiple members named \"" + membername + "\"",
                                                        strut->ParseInfo);
-            membernames.push_back(RR_MOVE(membername));
+            membernames.insert(RR_MOVE(membername));
         }
     }
 
     BOOST_FOREACH (const RR_SHARED_PTR<ConstantDefinition>& e, strut->Constants)
     {
         std::string membername = VerifyConstant(e, def, strut->Constants);
-        if (boost::range::find(membernames, membername) != membernames.end())
+        if (membernames.count(membername) != 0)
             throw ServiceDefinitionVerifyException("Struct \"" + strut->Name + "\" contains multiple members named \"" +
                                                        membername + "\"",
                                                    strut->ParseInfo);
-        membernames.push_back(membername);
+        membernames.insert(membername);
     }
 
     BOOST_FOREACH (RR_SHARED_PTR<MemberDefinition>& e, strut->Members)
@@ -4692,11 +4681,11 @@ void VerifyStructure_common(const RR_SHARED_PTR<ServiceEntryDefinition>& strut,
             std::set<std::string> n;
         }
 
-        if (boost::range::find(membernames, membername) != membernames.end())
+        if (membernames.count(membername) != 0)
             throw ServiceDefinitionVerifyException("Structure \"" + strut->Name +
                                                        "\" contains multiple members named \"" + membername + "\"",
                                                    e->ParseInfo);
-        membernames.push_back(membername);
+        membernames.insert(membername);
     }
 
     if (entry_type == DataTypes_pod_t)
@@ -4822,7 +4811,7 @@ ROBOTRACONTEUR_CORE_API void VerifyServiceDefinitions(const std::vector<RR_SHARE
 
         VerifyImports(e, def);
 
-        std::vector<std::string> names;
+        std::set<std::string> names;
         BOOST_FOREACH (std::string& ee, e->Options)
         {
             std::vector<std::string> s1;
@@ -4830,11 +4819,11 @@ ROBOTRACONTEUR_CORE_API void VerifyServiceDefinitions(const std::vector<RR_SHARE
             if (s1.at(0) == "constant")
             {
                 std::string name = VerifyConstant(ee, e, e->ParseInfo);
-                if (boost::range::find(names, name) != names.end())
+                if (names.count(name) != 0)
                     throw ServiceDefinitionVerifyException("Service definition \"" + e->Name +
                                                                "\" contains multiple high level names \"" + name + "\"",
                                                            e->ParseInfo);
-                names.push_back(name);
+                names.insert(name);
             }
         }
 
@@ -4847,22 +4836,22 @@ ROBOTRACONTEUR_CORE_API void VerifyServiceDefinitions(const std::vector<RR_SHARE
         BOOST_FOREACH (const RR_SHARED_PTR<ConstantDefinition>& ee, e->Constants)
         {
             std::string name = VerifyConstant(ee, e, e->Constants);
-            if (boost::range::find(names, name) != names.end())
+            if (names.count(name) != 0)
                 throw ServiceDefinitionVerifyException("Service definition \"" + e->Name +
                                                            "\" contains multiple high level names \"" + name + "\"",
                                                        ee->ParseInfo);
-            names.push_back(name);
+            names.insert(name);
         }
 
         BOOST_FOREACH (const RR_SHARED_PTR<ExceptionDefinition>& ee, e->Exceptions)
         {
             VerifyName(ee->Name, e, e->ParseInfo);
             std::string name = ee->Name;
-            if (boost::range::find(names, name) != names.end())
+            if (names.count(name) != 0)
                 throw ServiceDefinitionVerifyException("Service definition \"" + e->Name +
                                                            "\" contains multiple high level names \"" + name + "\"",
                                                        e->ParseInfo);
-            names.push_back(name);
+            names.insert(name);
         }
 
         std::vector<RR_SHARED_PTR<ServiceDefinition> > importeddefs;
@@ -4900,12 +4889,12 @@ ROBOTRACONTEUR_CORE_API void VerifyServiceDefinitions(const std::vector<RR_SHARE
         BOOST_FOREACH (RR_SHARED_PTR<UsingDefinition>& ee, e->Using)
         {
             std::string name = ee->UnqualifiedName;
-            if (boost::range::find(names, name) != names.end())
+            if (names.count(name) != 0)
                 throw ServiceDefinitionVerifyException("Service definition \"" + e->Name +
                                                            "\" contains multiple high level names \"" + name + "\"",
                                                        ee->ParseInfo);
             VerifyUsing(*ee, e, importeddefs);
-            names.push_back(name);
+            names.insert(name);
         }
 
         if (!e->Enums.empty())
@@ -4918,11 +4907,11 @@ ROBOTRACONTEUR_CORE_API void VerifyServiceDefinitions(const std::vector<RR_SHARE
         {
             VerifyEnum(*ee, e);
             std::string name = ee->Name;
-            if (boost::range::find(names, name) != names.end())
+            if (names.count(name) != 0)
                 throw ServiceDefinitionVerifyException("Service definition \"" + e->Name +
                                                            "\" contains multiple high level names \"" + name + "\"",
                                                        ee->ParseInfo);
-            names.push_back(name);
+            names.insert(name);
         }
 
         BOOST_FOREACH (const RR_SHARED_PTR<ServiceEntryDefinition>& ee, e->Structures)
@@ -4931,11 +4920,11 @@ ROBOTRACONTEUR_CORE_API void VerifyServiceDefinitions(const std::vector<RR_SHARE
             VerifyStructure(ee, e, importeddefs, def, warnings);
 
             std::string name = ee->Name;
-            if (boost::range::find(names, name) != names.end())
+            if (names.count(name) != 0)
                 throw ServiceDefinitionVerifyException("Service definition \"" + e->Name +
                                                            "\" contains multiple high level names \"" + name + "\"",
                                                        ee->ParseInfo);
-            names.push_back(name);
+            names.insert(name);
         }
 
         BOOST_FOREACH (const RR_SHARED_PTR<ServiceEntryDefinition>& ee, e->Pods)
@@ -4944,11 +4933,11 @@ ROBOTRACONTEUR_CORE_API void VerifyServiceDefinitions(const std::vector<RR_SHARE
             VerifyPod(ee, e, importeddefs, def, warnings);
 
             std::string name = ee->Name;
-            if (boost::range::find(names, name) != names.end())
+            if (names.count(name) != 0)
                 throw ServiceDefinitionVerifyException("Service definition \"" + e->Name +
                                                            "\" contains multiple high level names \"" + name + "\"",
                                                        ee->ParseInfo);
-            names.push_back(name);
+            names.insert(name);
         }
 
         BOOST_FOREACH (const RR_SHARED_PTR<ServiceEntryDefinition>& ee, e->NamedArrays)
@@ -4957,11 +4946,11 @@ ROBOTRACONTEUR_CORE_API void VerifyServiceDefinitions(const std::vector<RR_SHARE
             VerifyNamedArray(ee, e, importeddefs, def, warnings);
 
             std::string name = ee->Name;
-            if (boost::range::find(names, name) != names.end())
+            if (names.count(name) != 0)
                 throw ServiceDefinitionVerifyException("Service definition \"" + e->Name +
                                                            "\" contains multiple high level names \"" + name + "\"",
                                                        ee->ParseInfo);
-            names.push_back(RR_MOVE(name));
+            names.insert(RR_MOVE(name));
         }
 
         BOOST_FOREACH (RR_SHARED_PTR<ServiceEntryDefinition>& ee, e->Objects)
@@ -4970,11 +4959,11 @@ ROBOTRACONTEUR_CORE_API void VerifyServiceDefinitions(const std::vector<RR_SHARE
             VerifyObject(ee, e, importeddefs, warnings);
 
             std::string name = ee->Name;
-            if (boost::range::find(names, name) != names.end())
+            if (names.count(name) != 0)
                 throw ServiceDefinitionVerifyException("Service definition \"" + e->Name +
                                                            "\" contains multiple high level names \"" + name + "\"",
                                                        ee->ParseInfo);
-            names.push_back(name);
+            names.insert(name);
         }
     }
 }

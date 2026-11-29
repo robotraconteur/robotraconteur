@@ -787,3 +787,57 @@ TEST(RobDef, MemberParseInfoKeptAndTypeLineIsTypeText)
         EXPECT_EQ(std::string(e.what()), "Parse error in \"double[x a\": Could not parse type \"double[x a\"");
     }
 }
+
+TEST(RobDef, VerifyUniqueNamesLargeDefinition)
+{
+    // The uniqueness checks compared every name with every other name
+    std::stringstream ss;
+    ss << "service example.uniquenames\n\nstdver 0.10\n\nenum E\n";
+    for (int i = 0; i < 200000; i++)
+    {
+        ss << "v" << i << " = " << i << ",\n";
+    }
+    ss << "vlast = -1\nend\n\nobject O\n";
+    for (int i = 0; i < 100000; i++)
+    {
+        ss << "property double p" << i << "\n";
+    }
+    ss << "end\n";
+    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+    ASSERT_NO_THROW(def->FromString(ss.str()));
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+    defs.push_back(def);
+    EXPECT_NO_THROW(VerifyServiceDefinitions(defs));
+}
+
+TEST(RobDef, VerifyUniqueNamesStillChecked)
+{
+    const char* invalid_defs[] = {
+        "enum E\na = 1,\nb = 2,\na = 3\nend\n",
+        "enum E\na = 1,\nb = 2,\nc = 1\nend\n",
+        "object O\nproperty double a\nproperty double b\nfunction void a()\nend\n",
+        "object O\nfunction void f(double a, int32 b, double a)\nend\n",
+        "object O\nconstant double a 1\nproperty double b\nproperty double a\nend\n",
+        "struct S\nfield double a\nfield double b\nfield double a\nend\n",
+        "constant double a 1\nstruct a\nfield double b\nend\n",
+        "struct S\nfield double b\nend\nobject S\nend\n",
+        "exception E\nenum E\na = 1\nend\n",
+    };
+    for (size_t i = 0; i < sizeof(invalid_defs) / sizeof(invalid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        bool rejected = false;
+        try
+        {
+            def->FromString(std::string("service example.duplicatenames\n\nstdver 0.10\n\n") + invalid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }
+        catch (ServiceDefinitionException&)
+        {
+            rejected = true;
+        }
+        EXPECT_TRUE(rejected) << invalid_defs[i];
+    }
+}
