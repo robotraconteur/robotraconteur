@@ -1300,50 +1300,80 @@ class MemberDefinition_ParseResults
     boost::optional<std::vector<std::string> > Modifiers;
 };
 
-template <typename T>
-static bool MemberDefinition_ParseCommaList(const boost::regex& r, boost::string_ref s, std::vector<T>& res)
+static const char* MemberDefinition_SkipBlanks(const char* pos, const char* end)
 {
-    static boost::regex r_empty("^[ \\t]*$");
-    if (boost::regex_match(s.begin(), s.end(), r_empty))
-    {
-        return true;
-    }
+    while (pos != end && (*pos == ' ' || *pos == '\t'))
+        ++pos;
+    return pos;
+}
 
-    ref_match r_match;
-    if (!boost::regex_match(s.begin(), s.end(), r_match, r))
-    {
-        return false;
-    }
+// Parse a comma separated list one element at a time. r_element matches one element, with its leading blanks,
+// at the start of the remaining text. The list used to be parsed by a regex that matched the first element and
+// the whole remaining text, and then recursed on the remaining text: quadratic in the length of the list, and
+// one stack frame per element.
+//
+// params_format true: blanks are allowed around the commas and at the end, a comma must be followed by an element
+// params_format false: blanks are allowed before an element and before a comma, and a trailing comma is accepted
+template <typename T>
+static bool MemberDefinition_ParseCommaList(const boost::regex& r_element, boost::string_ref s, std::vector<T>& res,
+                                            bool params_format)
+{
+    const char* pos = s.begin();
+    const char* end = s.end();
 
-    res.push_back(r_match[1]);
-    if (r_match[2].matched)
+    while (true)
     {
-        if (!MemberDefinition_ParseCommaList(r, to_ref(r_match[2]), res))
+        if (MemberDefinition_SkipBlanks(pos, end) == end)
+        {
+            return true;
+        }
+
+        ref_match r_match;
+        if (!boost::regex_search(pos, end, r_match, r_element, boost::match_continuous))
         {
             return false;
         }
-    }
 
-    return true;
+        res.push_back(r_match[1]);
+        pos = r_match[0].second;
+
+        if (params_format)
+        {
+            pos = MemberDefinition_SkipBlanks(pos, end);
+            if (pos == end)
+                return true;
+            if (*pos != ',')
+                return false;
+            pos = MemberDefinition_SkipBlanks(pos + 1, end);
+            if (pos == end)
+                return false;
+        }
+        else
+        {
+            if (pos == end)
+                return true;
+            pos = MemberDefinition_SkipBlanks(pos, end);
+            if (pos == end || *pos != ',')
+                return false;
+            ++pos;
+        }
+    }
 }
 
 template <typename T>
 static bool MemberDefinition_ParseParameters(boost::string_ref s, std::vector<T>& res)
 {
-    static boost::regex r_params("^[ \\t]*(" RR_TYPE_REGEX
-                                 "(?:\\[[0-9\\,\\*\\-]*\\])?(?:\\{\\w{1,16}\\})?[ \\t]+\\w+)(?:[ \\t]*,[ \\t]*([ "
-                                 "-~\\t]*\\w[ -~\\t]*))?[ \\t]*$");
+    static boost::regex r_param("[ \\t]*(" RR_TYPE_REGEX "(?:\\[[0-9\\,\\*\\-]*\\])?(?:\\{\\w{1,16}\\})?[ \\t]+\\w+)");
 
-    return MemberDefinition_ParseCommaList(r_params, s, res);
+    return MemberDefinition_ParseCommaList(r_param, s, res, true);
 }
 
 template <typename T>
 static bool MemberDefinition_ParseModifiers(boost::string_ref s, std::vector<T>& res)
 {
-    static boost::regex r_modifiers("^[ \\t]*(" RR_NAME_REGEX
-                                    "(?:\\([\\w\\-\\+\\., \\t]*\\))?)(?:[ \\t]*,([ -~\\t]*))?$");
+    static boost::regex r_modifier_element("[ \\t]*(" RR_NAME_REGEX "(?:\\([\\w\\-\\+\\., \\t]*\\))?)");
 
-    if (!MemberDefinition_ParseCommaList(r_modifiers, s, res))
+    if (!MemberDefinition_ParseCommaList(r_modifier_element, s, res, false))
     {
         return false;
     }

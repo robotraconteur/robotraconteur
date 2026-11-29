@@ -608,3 +608,85 @@ TEST(RobDef, NamedArrayElementCountNotZero)
     EXPECT_NO_THROW(VerifyServiceDefinitions(defs3));
     EXPECT_EQ(GetNamedArrayElementTypeAndCount(def3->NamedArrays.at(1), defs3).get<1>(), 13u);
 }
+
+static bool RobDefTest_ParseMember(const std::string& member, std::vector<std::string>* modifiers = NULL,
+                                   size_t* param_count = NULL)
+{
+    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+    try
+    {
+        def->FromString("service example.commalist\n\nstdver 0.10\n\nobject O\n" + member + "\nend\n");
+    }
+    catch (ServiceDefinitionParseException&)
+    {
+        return false;
+    }
+    RR_SHARED_PTR<MemberDefinition> m = def->Objects.at(0)->Members.at(0);
+    if (modifiers)
+        *modifiers = m->Modifiers;
+    RR_SHARED_PTR<FunctionDefinition> f = RR_DYNAMIC_POINTER_CAST<FunctionDefinition>(m);
+    if (param_count && f)
+        *param_count = f->Parameters.size();
+    return true;
+}
+
+TEST(RobDef, MemberCommaLists)
+{
+    // The accepted forms of parameter and modifier lists
+    size_t param_count = 100;
+    EXPECT_TRUE(RobDefTest_ParseMember("function void f()", NULL, &param_count));
+    EXPECT_EQ(param_count, 0u);
+    EXPECT_TRUE(RobDefTest_ParseMember("function void f(  )", NULL, &param_count));
+    EXPECT_EQ(param_count, 0u);
+    EXPECT_TRUE(
+        RobDefTest_ParseMember("function void f( double a ,double[3,3] b,  varvalue{string} c )", NULL, &param_count));
+    EXPECT_EQ(param_count, 3u);
+    EXPECT_FALSE(RobDefTest_ParseMember("function void f(double a,)"));
+    EXPECT_FALSE(RobDefTest_ParseMember("function void f(double a, )"));
+    EXPECT_FALSE(RobDefTest_ParseMember("function void f(,double a)"));
+    EXPECT_FALSE(RobDefTest_ParseMember("function void f(double a,,double b)"));
+    EXPECT_FALSE(RobDefTest_ParseMember("function void f(double a double b)"));
+    EXPECT_FALSE(RobDefTest_ParseMember("function void f(double a;)"));
+
+    std::vector<std::string> modifiers;
+    EXPECT_TRUE(RobDefTest_ParseMember("property double p [readonly]", &modifiers));
+    ASSERT_EQ(modifiers.size(), 1u);
+    EXPECT_EQ(modifiers[0], "readonly");
+    EXPECT_TRUE(RobDefTest_ParseMember("property double p [ readonly ,urgent(1, 2), nolock,]", &modifiers));
+    ASSERT_EQ(modifiers.size(), 3u);
+    EXPECT_EQ(modifiers[0], "readonly");
+    EXPECT_EQ(modifiers[1], "urgent(1, 2)");
+    EXPECT_EQ(modifiers[2], "nolock");
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [readonly ]"));
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [,readonly]"));
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [readonly,,nolock]"));
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [readonly nolock]"));
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [readonly_]"));
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p []"));
+}
+
+TEST(RobDef, MemberCommaListsLong)
+{
+    // Long lists used to take one stack frame and one pass over the remaining text per element
+    std::stringstream modifiers_ss;
+    modifiers_ss << "property double p [";
+    for (int i = 0; i < 400000; i++)
+    {
+        modifiers_ss << (i ? "," : "") << "a";
+    }
+    modifiers_ss << "]";
+    std::vector<std::string> modifiers;
+    EXPECT_TRUE(RobDefTest_ParseMember(modifiers_ss.str(), &modifiers));
+    EXPECT_EQ(modifiers.size(), 400000u);
+
+    std::stringstream params_ss;
+    params_ss << "function void f(";
+    for (int i = 0; i < 3000; i++)
+    {
+        params_ss << (i ? ", " : "") << "double a" << i;
+    }
+    params_ss << ")";
+    size_t param_count = 0;
+    EXPECT_TRUE(RobDefTest_ParseMember(params_ss.str(), NULL, &param_count));
+    EXPECT_EQ(param_count, 3000u);
+}
