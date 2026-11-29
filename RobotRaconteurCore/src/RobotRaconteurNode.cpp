@@ -295,8 +295,10 @@ uint32_t RobotRaconteurNode::RegisterTransport(const RR_SHARED_PTR<Transport>& t
 {
     {
         boost::unique_lock<boost::shared_mutex> lock(transports_lock);
+        // TransportID 0 means "not registered", so it is never assigned. Restart above the IDs of the transports
+        // registered at startup if the counter wraps
         if (transport_count >= std::numeric_limits<uint32_t>::max())
-            transport_count = 0;
+            transport_count = 1000;
         else
             transport_count++;
         transport->TransportID = transport_count;
@@ -1202,6 +1204,19 @@ RR_INTRUSIVE_PTR<Message> RobotRaconteurNode::SpecialRequest(const RR_INTRUSIVE_
         }
         break;
         case MessageEntryType_ConnectClient: {
+            if (transportid == 0)
+            {
+                // The transport accepted the connection before it was registered with the node. A ServerEndpoint
+                // without a transport could never send a reply, so refuse the connection and let the client retry
+                ROBOTRACONTEUR_LOG_DEBUG_COMPONENT_PATH(
+                    weak_this, Node, m->header->ReceiverEndpoint, e->ServicePath, e->MemberName,
+                    "Refusing client connection: transport not registered with node")
+                eret->AddElement("errorname", stringToRRArray("RobotRaconteur.ConnectionError"));
+                eret->AddElement("errorstring", stringToRRArray("Transport not registered with node"));
+                eret->Error = MessageErrorType_ConnectionError;
+                break;
+            }
+
             boost::string_ref name = e->ServicePath.str();
 
             try
@@ -1328,6 +1343,19 @@ RR_INTRUSIVE_PTR<Message> RobotRaconteurNode::SpecialRequest(const RR_INTRUSIVE_
         break;
 
         case MessageEntryType_ConnectClientCombined: {
+            if (transportid == 0)
+            {
+                // The transport accepted the connection before it was registered with the node. A ServerEndpoint
+                // without a transport could never send a reply, so refuse the connection and let the client retry
+                ROBOTRACONTEUR_LOG_DEBUG_COMPONENT_PATH(
+                    weak_this, Node, m->header->ReceiverEndpoint, e->ServicePath, e->MemberName,
+                    "Refusing client connection: transport not registered with node")
+                eret->AddElement("errorname", stringToRRArray("RobotRaconteur.ConnectionError"));
+                eret->AddElement("errorstring", stringToRRArray("Transport not registered with node"));
+                eret->Error = MessageErrorType_ConnectionError;
+                break;
+            }
+
             boost::string_ref name = e->ServicePath.str();
 
             RR_SHARED_PTR<ServerContext> c;

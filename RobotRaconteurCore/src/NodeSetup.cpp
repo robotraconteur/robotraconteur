@@ -72,6 +72,9 @@ void RobotRaconteurNodeSetup::DoSetup(const RR_SHARED_PTR<RobotRaconteurNode>& n
     if (config->GetOptionOrDefaultAsBool("local-enable"))
     {
         local_transport = RR_MAKE_SHARED<LocalTransport>(node);
+        // Register the transport before starting its server. A client that connects before the transport is
+        // registered gets a server endpoint without a valid transport ID, and never receives a reply to its requests
+        node->RegisterTransport(local_transport);
         if (config->GetOptionOrDefaultAsBool("local-start-server"))
         {
             bool public_server = config->GetOptionOrDefaultAsBool("local-server-public");
@@ -121,8 +124,6 @@ void RobotRaconteurNodeSetup::DoSetup(const RR_SHARED_PTR<RobotRaconteurNode>& n
         {
             local_transport->SetMaxMessageSize(100 * 1024 * 1024);
         }
-
-        node->RegisterTransport(local_transport);
     }
 
     if (!node_id.empty())
@@ -162,6 +163,9 @@ void RobotRaconteurNodeSetup::DoSetup(const RR_SHARED_PTR<RobotRaconteurNode>& n
     if (config->GetOptionOrDefaultAsBool("tcp-enable"))
     {
         tcp_transport = RR_MAKE_SHARED<TcpTransport>(node);
+        // Register the transport before starting its server. A client that connects before the transport is
+        // registered gets a server endpoint without a valid transport ID, and never receives a reply to its requests
+        node->RegisterTransport(tcp_transport);
         if (config->GetOptionOrDefaultAsBool("tcp-start-server-sharer"))
         {
             tcp_transport->StartServerUsingPortSharer();
@@ -291,8 +295,6 @@ void RobotRaconteurNodeSetup::DoSetup(const RR_SHARED_PTR<RobotRaconteurNode>& n
                 }
             }
         }
-
-        node->RegisterTransport(tcp_transport);
     }
 
     if (config->GetOptionOrDefaultAsBool("hardware-enable"))
@@ -320,6 +322,9 @@ void RobotRaconteurNodeSetup::DoSetup(const RR_SHARED_PTR<RobotRaconteurNode>& n
     if (config->GetOptionOrDefaultAsBool("intra-enable"))
     {
         intra_transport = RR_MAKE_SHARED<IntraTransport>(node);
+        // Register the transport before starting its server. A client that connects before the transport is
+        // registered gets a server endpoint without a valid transport ID, and never receives a reply to its requests
+        node->RegisterTransport(intra_transport);
         if (config->GetOptionOrDefaultAsBool("intra-start-server"))
         {
             intra_transport->StartServer();
@@ -328,8 +333,6 @@ void RobotRaconteurNodeSetup::DoSetup(const RR_SHARED_PTR<RobotRaconteurNode>& n
         {
             intra_transport->StartClient();
         }
-
-        node->RegisterTransport(intra_transport);
     }
 
     if (config->GetOptionOrDefaultAsBool("disable-timeouts"))
