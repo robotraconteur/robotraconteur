@@ -2481,3 +2481,39 @@ TEST(RobotRaconteurMisc, ShallowCopyMessageHeaderPriority)
     EXPECT_EQ(m2->header->MessageID, 3);
     EXPECT_EQ(m2->header->Priority, 7);
 }
+
+namespace
+{
+// Calls the protected downsampler predicates without a ServerContext
+class BroadcastDownsamplerPredicates : public BroadcastDownsampler
+{
+  public:
+    static bool Wire(const RR_SHARED_PTR<BroadcastDownsampler>& d, uint32_t ep)
+    {
+        return wire_predicate(d, RR_SHARED_PTR<WireBroadcasterBase>(), ep);
+    }
+    static bool Pipe(const RR_SHARED_PTR<BroadcastDownsampler>& d, uint32_t ep)
+    {
+        return pipe_predicate(d, RR_SHARED_PTR<PipeBroadcasterBase>(), ep, 0);
+    }
+};
+} // namespace
+
+// A downsample of UINT32_MAX made the uint32 period (downsample + 1) wrap to 0, so the predicates divided by zero
+// and crashed the service. Services commonly forward a client-written uint32 to SetClientDownsample
+TEST(RobotRaconteurMisc, BroadcastDownsamplerMaxDownsample)
+{
+    RR_SHARED_PTR<BroadcastDownsampler> d = RR_MAKE_SHARED<BroadcastDownsampler>();
+    d->SetClientDownsample(5, std::numeric_limits<uint32_t>::max());
+
+    // Step 0 is sent, then nothing for the next 2^32 - 1 steps
+    EXPECT_TRUE(BroadcastDownsamplerPredicates::Wire(d, 5));
+    EXPECT_TRUE(BroadcastDownsamplerPredicates::Pipe(d, 5));
+    d->BeginStep();
+    EXPECT_FALSE(BroadcastDownsamplerPredicates::Wire(d, 5));
+    EXPECT_FALSE(BroadcastDownsamplerPredicates::Pipe(d, 5));
+
+    // Other clients use the default downsample of 0, so every step is sent
+    EXPECT_TRUE(BroadcastDownsamplerPredicates::Wire(d, 6));
+    EXPECT_TRUE(BroadcastDownsamplerPredicates::Pipe(d, 6));
+}
