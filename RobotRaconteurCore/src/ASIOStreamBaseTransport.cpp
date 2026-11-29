@@ -1149,6 +1149,13 @@ void ASIOStreamBaseTransport::EndReceiveMessage3(const RR_INTRUSIVE_PTR<Message>
 
             tlastrecv.store(GetNode()->NowNodeTime());
         }
+        else
+        {
+            // Ignore a message with no entries, but keep receiving
+            ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(node, Transport, GetLocalEndpoint(),
+                                               "Received message with no entries, ignoring");
+            EndReceiveMessage4();
+        }
     }
     catch (std::exception& exp)
     {

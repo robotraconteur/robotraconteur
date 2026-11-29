@@ -177,3 +177,6 @@ if(NOT BUILD_SHARED_LIBS AND "${CMAKE_SYSTEM}" MATCHES "Linux" AND NOT ANDROID)
         GTest::Main)
     target_include_directories(robotraconteur_tls_cert_load_test PRIVATE ${CMAKE_SOURCE_DIR}/RobotRaconteurCore/src)
 endif()
+
+rr_test_add_executable(robotraconteur_stream_empty_message_test SRC stream_empty_message_test.cpp DEPS
+                       RobotRaconteurCore GTest::Main)
