@@ -741,7 +741,7 @@ void WireClientBase::AsyncConnect_internal(
             connection.reset();
             ROBOTRACONTEUR_LOG_DEBUG_COMPONENT_PATH(node, Member, endpoint, service_path, m_MemberName,
                                                     "Wire connect failed: " << e.what());
-            throw e;
+            throw;
         }
     }
 }
@@ -1499,7 +1499,5 @@ void WireBroadcasterBase::SetOutValueLifespan(int32_t millis)
     boost::mutex::scoped_lock lock(connected_wires_lock);
     out_value_lifespan = millis;
 }
-
-void SetOutValueLifespan(int32_t millis);
 
 } // namespace RobotRaconteur

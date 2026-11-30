@@ -671,7 +671,7 @@ void PipeClientBase::PipePacketReceived(const RR_INTRUSIVE_PTR<MessageEntry>& m,
                 {
                     ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(node, Member, endpoint, service_path, m_MemberName,
                                                             "Sending packet ack for " << pnum << " pipe endpoint index "
-                                                                                      << me);
+                                                                                      << index);
 
                     ack.push_back(CreateMessageElement(index, ScalarToRRArray(boost::numeric_cast<uint32_t>(pnum))));
                 }
@@ -1042,7 +1042,7 @@ void PipeServerBase::PipePacketReceived(const RR_INTRUSIVE_PTR<MessageEntry>& m,
                 {
                     ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(node, Member, e, service_path, m_MemberName,
                                                             "Sending packet ack for " << pnum << " pipe endpoint index "
-                                                                                      << me);
+                                                                                      << index);
 
                     ack.push_back(CreateMessageElement(index, ScalarToRRArray(boost::numeric_cast<uint32_t>(pnum))));
                 }
@@ -1294,7 +1294,11 @@ RR_INTRUSIVE_PTR<MessageEntry> PipeServerBase::PipeCommand(const RR_INTRUSIVE_PT
                 BOOST_FOREACH (pipe_endpoint_server_id ee, pipeendpoints | boost::adaptors::map_keys)
                 {
                     if (ee.endpoint == e && ee.index >= index)
+                    {
+                        if (ee.index == std::numeric_limits<int32_t>::max())
+                            throw InvalidArgumentException("Pipe endpoint index out of range");
                         index = ee.index + 1;
+                    }
                 }
 
                 if (index == -1)
