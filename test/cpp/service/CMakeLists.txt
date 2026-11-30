@@ -60,6 +60,8 @@ rr_service_test_add_test(released_skel_async_reply SRC released_skel_async_reply
 
 rr_service_test_add_test(services_lock_callback SRC services_lock_callback_test.cpp)
 
+rr_service_test_add_test(subscription_retry_after_giveup SRC subscription_retry_after_giveup_test.cpp)
+
 rr_service_test_add_exe(server SRC test_server.cpp service_test_utils.cpp)
 
 rr_service_test_add_exe(findservicebytype SRC findservicebytype.cpp)

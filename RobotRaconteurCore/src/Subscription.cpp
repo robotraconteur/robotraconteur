@@ -1083,6 +1083,23 @@ void ServiceSubscription::NodeUpdated(RR_SHARED_PTR<detail::Discovery_nodestorag
                     t2->Start(c2, backoff);
                 }
             }
+            else if (c2->gave_up.data())
+            {
+                // ConnectRetry gave up after too many errors. The node sent new service info, so start over
+                c2->gave_up.data() = false;
+                c2->error_count.data() = 0;
+                c2->connecting.data() = true;
+                RR_SHARED_PTR<detail::ServiceSubscription_retrytimer> t2 =
+                    RR_MAKE_SHARED<detail::ServiceSubscription_retrytimer>(shared_from_this());
+                c2->retry_timer = t2;
+
+                uint32_t backoff = n->GetRandomInt<uint32_t>(100, 600);
+                ROBOTRACONTEUR_LOG_TRACE_COMPONENT(node, Subscription, -1,
+                                                   "ServiceSubscription restarting connect to service named \""
+                                                       << info.Name << "\" on node " << info.NodeID.ToString()
+                                                       << " after giving up");
+                t2->Start(c2, backoff);
+            }
         }
     }
 }
@@ -1219,8 +1236,9 @@ void ServiceSubscription::ConnectRetry(const RR_SHARED_PTR<detail::ServiceSubscr
                                                << c2->service_name << "\" on node " << c2->nodeid.ToString()
                                                << " with error count " << c2->error_count
                                                << " aborting retry due to too many errors");
-        // Too many errors, give up
+        // Too many errors, give up until the node sends new service info
         c2->connecting.data() = false;
+        c2->gave_up.data() = true;
         return;
     }
     c2->error_count++;

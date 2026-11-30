@@ -325,6 +325,7 @@ emsdk
 lwebsocket
 DHAVE
 embind
+giveup
 asfortranarray
 rrnamedarray
 ISFORTRAN
