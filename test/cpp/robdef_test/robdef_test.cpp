@@ -524,3 +524,36 @@ TEST(RobDef, LineContinuationLineNumbers)
         EXPECT_EQ(e.ParseInfo.LineNumber, 14);
     }
 }
+
+TEST(RobDef, RecursionCheckUsesQualifiedNames)
+{
+    // A pod or namedarray that contains a type with the same name from another service definition is not
+    // recursive
+    RR_SHARED_PTR<ServiceDefinition> def1 = RR_MAKE_SHARED<ServiceDefinition>();
+    ASSERT_NO_THROW(def1->FromString("service example.samename1\n\nstdver 0.10\n\n"
+                                     "pod A\nfield double x\nend\n\n"
+                                     "namedarray V\nfield double x\nfield double y\nend\n"));
+    RR_SHARED_PTR<ServiceDefinition> def2 = RR_MAKE_SHARED<ServiceDefinition>();
+    ASSERT_NO_THROW(def2->FromString("service example.samename2\n\nstdver 0.10\n\nimport example.samename1\n\n"
+                                     "pod A\nfield example.samename1.A a\nend\n\n"
+                                     "namedarray V\nfield example.samename1.V v\nfield double z\nend\n"));
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+    defs.push_back(def1);
+    defs.push_back(def2);
+    EXPECT_NO_THROW(VerifyServiceDefinitions(defs));
+    EXPECT_EQ(GetNamedArrayElementTypeAndCount(def2->NamedArrays.at(0), defs).get<1>(), 3u);
+
+    // Recursion is still detected
+    RR_SHARED_PTR<ServiceDefinition> def3 = RR_MAKE_SHARED<ServiceDefinition>();
+    ASSERT_NO_THROW(def3->FromString("service example.samename3\n\nstdver 0.10\n\n"
+                                     "pod A\nfield B b\nend\n\npod B\nfield A a\nend\n"));
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs3;
+    defs3.push_back(def3);
+    EXPECT_THROW(VerifyServiceDefinitions(defs3), ServiceDefinitionVerifyException);
+    RR_SHARED_PTR<ServiceDefinition> def4 = RR_MAKE_SHARED<ServiceDefinition>();
+    ASSERT_NO_THROW(def4->FromString("service example.samename4\n\nstdver 0.10\n\n"
+                                     "namedarray V\nfield W w\nend\n\nnamedarray W\nfield V v\nend\n"));
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs4;
+    defs4.push_back(def4);
+    EXPECT_THROW(VerifyServiceDefinitions(defs4), ServiceDefinitionVerifyException);
+}
