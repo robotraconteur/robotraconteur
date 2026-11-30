@@ -2298,3 +2298,43 @@ int main(int argc, char* argv[])
 
     return ret;
 }
+
+static void ConnectorShutdownIgnoreHandler(const RR_SHARED_PTR<RRObject>& obj,
+                                           const RR_SHARED_PTR<RobotRaconteurException>& err)
+{
+    RR_UNUSED(obj);
+    RR_UNUSED(err);
+}
+
+// When the URL host resolves to several addresses (localhost -> ::1 and 127.0.0.1), the TCP
+// connector stays alive on its 5 ms candidate backoff timer after the winning connect has reset connect_timer. A node
+// Shutdown() in that window calls TcpConnector::TransportClosed, which must not dereference the reset timer.
+// Shut client nodes down at delays spread over the backoff window. Single-address hosts never open the window.
+TEST(RobotRaconteurMisc, TcpConnectorShutdownDuringCandidateBackoff)
+{
+    RR_SHARED_PTR<RobotRaconteurNode> server = RR_MAKE_SHARED<RobotRaconteurNode>();
+    server->Init();
+    server->SetNodeName("connector_backoff_server");
+    RR_SHARED_PTR<TcpTransport> server_tcp = RR_MAKE_SHARED<TcpTransport>(server);
+    server->RegisterTransport(server_tcp);
+    server_tcp->StartServer(0);
+    int32_t port = server_tcp->GetListenPort();
+    ASSERT_GT(port, 0);
+    std::string url = "rr+tcp://localhost:" + boost::lexical_cast<std::string>(port) +
+                      "/?nodename=connector_backoff_server&service=RobotRaconteurServiceIndex";
+
+    for (int i = 0; i < 60; i++)
+    {
+        RR_SHARED_PTR<RobotRaconteurNode> client = RR_MAKE_SHARED<RobotRaconteurNode>();
+        client->Init();
+        RR_SHARED_PTR<TcpTransport> client_tcp = RR_MAKE_SHARED<TcpTransport>(client);
+        client->RegisterTransport(client_tcp);
+        client->AsyncConnectService(
+            url, "", RR_INTRUSIVE_PTR<RRMap<std::string, RRValue> >(), RR_NULL_FN, "",
+            boost::bind(&ConnectorShutdownIgnoreHandler, RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2)), 5000);
+        // 0 to 5.9 ms in 100 us steps
+        boost::this_thread::sleep(boost::posix_time::microseconds(100 * i));
+        client->Shutdown();
+    }
+    server->Shutdown();
+}
