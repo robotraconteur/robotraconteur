@@ -126,6 +126,9 @@ rr_test_add_executable(robotraconteur_wall_timer_clock_offset_test SRC wall_time
                        RobotRaconteurCore GTest::Main)
 rr_test_add_executable(robotraconteur_rrarray_empty_test SRC rrarray_empty_test.cpp DEPS RobotRaconteurCore GTest::Main)
 
+rr_test_add_executable(robotraconteur_pod_field_array_at_test SRC pod_field_array_at_test.cpp DEPS RobotRaconteurCore
+                       GTest::Main)
+
 # Deletes the shared /tmp fallback user run dir, so it must not run alongside other tests
 rr_test_add_executable(
     robotraconteur_tmp_user_run_dir_test
