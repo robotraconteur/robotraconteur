@@ -1119,7 +1119,7 @@ class websocket_stream : private boost::noncopyable
     {
         size_t count = boost::asio::buffer_size(buffer);
 
-        // Clip data at 16 KB
+        // Clip data at 64 KB (the largest 16-bit frame length)
         if (count > std::numeric_limits<uint16_t>::max())
         {
             count = std::numeric_limits<uint16_t>::max();

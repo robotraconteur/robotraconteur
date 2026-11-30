@@ -1684,7 +1684,7 @@ void TcpWSSWebSocketConnector::Connect(
             ws_url = boost::replace_first_copy(this->url, "rrs+wss", "wss");
         }
         if (url_res.host == "")
-            throw ConnectionException("Invalid host for usb transport");
+            throw ConnectionException("Invalid host for websocket transport");
 
         RR_SHARED_PTR<detail::websocket_tcp_connector> socket_connector =
             RR_MAKE_SHARED<detail::websocket_tcp_connector>(
