@@ -1955,19 +1955,24 @@ void WrappedWireUnicastReceiver::Init(const RR_SHARED_PTR<WrappedWireServer>& se
 void WrappedWireUnicastReceiver::WrappedConnectionConnected(const RR_SHARED_PTR<WireConnectionBase>& connection)
 {
     RR_SHARED_PTR<WrappedWireConnection> connection1 = RR_DYNAMIC_POINTER_CAST<WrappedWireConnection>(connection);
-    boost::mutex::scoped_lock lock(this_lock);
-    if (active_connection)
+    RR_SHARED_PTR<WrappedWireConnection> old_connection;
+    {
+        boost::mutex::scoped_lock lock(this_lock);
+        old_connection.swap(active_connection);
+        active_connection = connection1;
+    }
+    connection1->SetWireUnicastReceiver(RR_DYNAMIC_POINTER_CAST<WrappedWireUnicastReceiver>(shared_from_this()));
+    // Close the previous connection without this_lock: Close() waits for the close to complete, and every client's
+    // peek and poke on this receiver takes this_lock
+    if (old_connection)
     {
         try
         {
-            active_connection->Close();
+            old_connection->Close();
         }
         catch (std::exception&)
         {}
-        active_connection.reset();
     }
-    active_connection = connection1;
-    connection1->SetWireUnicastReceiver(RR_DYNAMIC_POINTER_CAST<WrappedWireUnicastReceiver>(shared_from_this()));
 }
 
 RR_INTRUSIVE_PTR<RRValue> WrappedWireUnicastReceiver::do_PeekInValue(const uint32_t& ep) { return ClientPeekInValue(); }
