@@ -400,7 +400,7 @@ AsyncMessageWriterImpl::return_type AsyncMessageWriterImpl::Write(size_t write_q
         }
         case Message_done: {
             if (distance_from_limit() != 0)
-                throw ProtocolException("Message did write all data");
+                throw ProtocolException("Message did not write all data");
             prepare_continue(work_bufs, work_bufs_used, write_bufs);
             if (boost::asio::buffer_size(write_bufs) > 0)
             {
