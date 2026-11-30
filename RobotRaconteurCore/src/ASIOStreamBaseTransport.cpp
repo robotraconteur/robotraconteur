@@ -2548,6 +2548,8 @@ void ASIOStreamBaseTransport::StreamOpMessageReceived(const RR_INTRUSIVE_PTR<Mes
         if (streamop_waiting)
         {
             streamop_waiting = false;
+            // Close() takes streamop_lock: a close requested by the callback runs after the lock is released
+            bool close_transport = false;
 
             const MessageStringPtr& command = mm->MemberName;
 
@@ -2582,7 +2584,7 @@ void ASIOStreamBaseTransport::StreamOpMessageReceived(const RR_INTRUSIVE_PTR<Mes
                                                        "Error in StreamOp \"" << m->entries.at(0)->MemberName
                                                                               << "\" handler: " << exp.what()
                                                                               << ", closing transport connection");
-                    Close();
+                    close_transport = true;
                 }
             }
             streamop_callback.clear();
@@ -2607,6 +2609,12 @@ void ASIOStreamBaseTransport::StreamOpMessageReceived(const RR_INTRUSIVE_PTR<Mes
                 {
                     detail::InvokeHandlerWithException(node, d.get<2>(), exp);
                 }
+            }
+
+            if (close_transport)
+            {
+                lock.unlock();
+                Close();
             }
         }
     }
