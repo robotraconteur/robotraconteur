@@ -340,6 +340,19 @@ bool LibUsbDeviceManager::InitUpdateDevices()
             static_cast<libusb_hotplug_flag>(0), LIBUSB_HOTPLUG_MATCH_ANY, LIBUSB_HOTPLUG_MATCH_ANY,
             LIBUSB_HOTPLUG_MATCH_ANY, &LibUsbDeviceManager::OnUsbHotplugEvent, this, &hotplug_cb_handle);
 
+        // An event thread that ended after a libusb failure has finished or is about to; it can't be replaced
+        // while joinable
+        if (usb_thread.joinable())
+        {
+            if (usb_thread.get_id() == boost::this_thread::get_id())
+            {
+                usb_thread.detach();
+            }
+            else
+            {
+                usb_thread.join();
+            }
+        }
         running = true;
         usb_thread = boost::thread(boost::bind(&LibUsbDeviceManager::UsbThread,
                                                RR_STATIC_POINTER_CAST<LibUsbDeviceManager>(shared_from_this())));
@@ -597,7 +610,8 @@ void LibUsbDeviceManager::UsbThread()
         int rv = f->libusb_handle_events(context.get());
         if (rv < 0)
         {
-            if (rv != LIBUSB_ERROR_TIMEOUT)
+            // A signal during poll is transient
+            if (rv != LIBUSB_ERROR_TIMEOUT && rv != LIBUSB_ERROR_INTERRUPTED)
             {
                 {
                     boost::mutex::scoped_lock lock(this_lock);
@@ -609,6 +623,17 @@ void LibUsbDeviceManager::UsbThread()
 
                     devices.clear();
 
+                    // Reset the shared context and the running flag too, not only this thread's copy, so the next
+                    // InitUpdateDevices creates a new context and event thread
+                    {
+                        boost::mutex::scoped_lock lock2(manager_transfer_lock);
+                        running = false;
+                    }
+                    if (hotplug_cb_handle != 0)
+                    {
+                        f->libusb_hotplug_deregister_callback(context.get(), hotplug_cb_handle);
+                    }
+                    this->context.reset();
                     context.reset();
                     hotplug_cb_handle = 0;
                     try
@@ -811,9 +836,21 @@ void LibUsbDeviceManager::Shutdown()
         {
             f->libusb_hotplug_deregister_callback(context.get(), hotplug_cb_handle);
         }
-        usb_thread.join();
-        context.reset();
     }
+    // Join the event thread even if it already ended after a libusb failure (running is then false): a joinable
+    // boost::thread must not be destroyed
+    if (usb_thread.joinable())
+    {
+        if (usb_thread.get_id() == boost::this_thread::get_id())
+        {
+            usb_thread.detach();
+        }
+        else
+        {
+            usb_thread.join();
+        }
+    }
+    context.reset();
 }
 
 // End LibUsbDeviceManager
