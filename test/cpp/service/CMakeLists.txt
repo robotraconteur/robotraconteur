@@ -56,6 +56,8 @@ rr_service_test_add_test(node_setup_connect_during_setup SRC node_setup_connect_
 
 rr_service_test_add_test(transport_not_registered_connect SRC transport_not_registered_connect_test.cpp)
 
+rr_service_test_add_test(released_skel_async_reply SRC released_skel_async_reply_test.cpp)
+
 rr_service_test_add_exe(server SRC test_server.cpp service_test_utils.cpp)
 
 rr_service_test_add_exe(findservicebytype SRC findservicebytype.cpp)

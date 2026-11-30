@@ -184,6 +184,13 @@ GeneratorServerBase::GeneratorServerBase(boost::string_ref name, int32_t index, 
 
 uint32_t GeneratorServerBase::GetEndpoint() { return ep->GetLocalEndpoint(); }
 
+namespace detail
+{
+// Service.cpp
+void ServiceSkel_SendObjectReleasedReply(MessageEntryType res_type, const RR_INTRUSIVE_PTR<MessageEntry>& m,
+                                         const RR_SHARED_PTR<ServerEndpoint>& ep);
+} // namespace detail
+
 void GeneratorServerBase::EndAsyncCallNext(const RR_WEAK_PTR<ServiceSkel>& skel,
                                            const RR_INTRUSIVE_PTR<MessageElement>& ret,
                                            const RR_SHARED_PTR<RobotRaconteurException>& err, int32_t index,
@@ -192,7 +199,10 @@ void GeneratorServerBase::EndAsyncCallNext(const RR_WEAK_PTR<ServiceSkel>& skel,
 {
     RR_SHARED_PTR<ServiceSkel> skel1 = skel.lock();
     if (!skel1)
+    {
+        detail::ServiceSkel_SendObjectReleasedReply(MessageEntryType_GeneratorNextRes, m, ep);
         return;
+    }
 
     try
     {

@@ -192,6 +192,36 @@ void ServiceSkel::ObjRefChanged(boost::string_ref name)
     GetContext()->ReplaceObject(path);
 }
 
+namespace detail
+{
+// The service released the object while an async member handler was pending. Reply with an error instead of
+// dropping the reply, or the client waits for its request timeout (forever with RR_TIMEOUT_INFINITE)
+void ServiceSkel_SendObjectReleasedReply(MessageEntryType res_type, const RR_INTRUSIVE_PTR<MessageEntry>& m,
+                                         const RR_SHARED_PTR<ServerEndpoint>& ep)
+{
+    if (!m || !ep)
+        return;
+    RR_SHARED_PTR<ServerContext> context = ep->service;
+    if (!context)
+        return;
+    try
+    {
+        RR_INTRUSIVE_PTR<MessageEntry> ret = CreateMessageEntry(res_type, m->MemberName);
+        ret->RequestID = m->RequestID;
+        ret->ServicePath = m->ServicePath;
+        ObjectNotFoundException err("Service object released");
+        RobotRaconteurExceptionUtil::ExceptionToMessageEntry(err, ret);
+        boost::function<void(const RR_SHARED_PTR<RobotRaconteurException>&)> h =
+            boost::bind(&rr_context_emptyhandler, RR_BOOST_PLACEHOLDERS(_1));
+        context->AsyncSendMessage(ret, ep, h);
+    }
+    catch (std::exception& exp)
+    {
+        RobotRaconteurNode::TryHandleException(context->GetNode(), &exp);
+    }
+}
+} // namespace detail
+
 void ServiceSkel::EndAsyncCallGetProperty(RR_WEAK_PTR<ServiceSkel> skel, const RR_INTRUSIVE_PTR<MessageElement>& value,
                                           const RR_SHARED_PTR<RobotRaconteurException>& err,
                                           const RR_INTRUSIVE_PTR<MessageEntry>& m,
@@ -199,7 +229,10 @@ void ServiceSkel::EndAsyncCallGetProperty(RR_WEAK_PTR<ServiceSkel> skel, const R
 {
     RR_SHARED_PTR<ServiceSkel> skel1 = skel.lock();
     if (!skel1)
+    {
+        detail::ServiceSkel_SendObjectReleasedReply(MessageEntryType_PropertyGetRes, m, ep);
         return;
+    }
 
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(skel1->node, Service, ep->GetLocalEndpoint(), skel1->m_ServicePath,
                                             m->MemberName, "Begin EndAsyncCallGetProperty");
@@ -246,7 +279,10 @@ void ServiceSkel::EndAsyncCallSetProperty(RR_WEAK_PTR<ServiceSkel> skel,
 {
     RR_SHARED_PTR<ServiceSkel> skel1 = skel.lock();
     if (!skel1)
+    {
+        detail::ServiceSkel_SendObjectReleasedReply(MessageEntryType_PropertySetRes, m, ep);
         return;
+    }
 
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(skel1->node, Service, ep->GetLocalEndpoint(), skel1->m_ServicePath,
                                             m->MemberName, "Begin EndAsyncCallSetProperty");
@@ -285,7 +321,10 @@ void ServiceSkel::EndAsyncCallFunction(RR_WEAK_PTR<ServiceSkel> skel, const RR_I
 {
     RR_SHARED_PTR<ServiceSkel> skel1 = skel.lock();
     if (!skel1)
+    {
+        detail::ServiceSkel_SendObjectReleasedReply(MessageEntryType_FunctionCallRes, m, ep);
         return;
+    }
 
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(skel1->node, Service, ep->GetLocalEndpoint(), skel1->m_ServicePath,
                                             m->MemberName, "Begin EndAsyncCallFunction");
