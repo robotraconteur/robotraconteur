@@ -107,6 +107,7 @@ ASIOStreamBaseTransport::ASIOStreamBaseTransport(const RR_SHARED_PTR<RobotRacont
     active_capabilities_message2_basic = 0;
     active_capabilities_message4_basic = 0;
     active_capabilities_message4_stringtable = 0;
+    create_connection_complete = false;
 }
 
 void ASIOStreamBaseTransport::AsyncAttachStream(
@@ -2397,6 +2398,14 @@ RR_INTRUSIVE_PTR<MessageEntry> ASIOStreamBaseTransport::ProcessStreamOpRequest(
         {}
         else if (command == "CreateConnection")
         {
+            // The negotiated capabilities are applied only once the node check below succeeds
+            bool caps_negotiated = false;
+            bool caps_message4 = false;
+            bool caps_string_table4 = false;
+            uint32_t caps_message2_basic = 0;
+            uint32_t caps_message4_basic = 0;
+            std::vector<uint32_t> caps_string_table_flags;
+
             RR_INTRUSIVE_PTR<MessageElement> elem_caps;
             if (request->TryFindElement("capabilities", elem_caps))
             {
@@ -2446,25 +2455,23 @@ RR_INTRUSIVE_PTR<MessageEntry> ASIOStreamBaseTransport::ProcessStreamOpRequest(
                 {
                     message2_basic_caps |= TransportCapabilityCode_MESSAGE2_BASIC_PAGE;
                     ret_caps.push_back(message2_basic_caps);
-                    active_capabilities_message2_basic = message2_basic_caps;
+                    caps_message2_basic = message2_basic_caps;
+                    caps_negotiated = true;
                 }
 
                 if ((message4_basic_caps & TransportCapabilityCode_MESSAGE4_BASIC_ENABLE) && !disable_message4)
                 {
-                    send_version4.store(true);
+                    caps_message4 = true;
                     message4_basic_caps |= TransportCapabilityCode_MESSAGE4_BASIC_PAGE;
                     ret_caps.push_back(message4_basic_caps);
-                    active_capabilities_message4_basic = message4_basic_caps;
+                    caps_message4_basic = message4_basic_caps;
                     if ((message4_string_caps & TransportCapabilityCode_MESSAGE4_STRINGTABLE_ENABLE) &&
                         !disable_string_table)
                     {
                         message4_string_caps |= TransportCapabilityCode_MESSAGE4_STRINGTABLE_PAGE;
-                        std::vector<uint32_t> string_table_flags;
-                        string_table_flags.push_back(message4_string_caps);
-                        string_table4->SetTableFlags(RR_MOVE(string_table_flags));
+                        caps_string_table_flags.push_back(message4_string_caps);
                         ret_caps.push_back(message4_string_caps);
-                        active_capabilities_message4_stringtable = message4_string_caps;
-                        use_string_table4.store(true);
+                        caps_string_table4 = true;
                     }
                 }
 
@@ -2477,23 +2484,54 @@ RR_INTRUSIVE_PTR<MessageEntry> ASIOStreamBaseTransport::ProcessStreamOpRequest(
             }
 
             boost::unique_lock<boost::shared_mutex> lock(RemoteNodeID_lock);
+            if (create_connection_complete)
+            {
+                lock.unlock();
+                ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(node, Transport, GetLocalEndpoint(),
+                                                   "CreateConnection received on an established connection");
+                throw ProtocolException("Connection already created");
+            }
+
+            bool node_found = false;
             if (RemoteNodeID.IsAnyNode() || RemoteNodeID == header->SenderNodeID)
             {
                 if (header->ReceiverNodeID.IsAnyNode() &&
                     (header->ReceiverNodeName == "" || header->ReceiverNodeName == GetNode()->NodeName()))
                 {
-                    RemoteNodeID = header->SenderNodeID;
-                    return mmret;
+                    node_found = true;
                 }
 
                 if (header->ReceiverNodeID == GetNode()->NodeID())
                 {
                     if (header->ReceiverNodeName == "" || header->ReceiverNodeName == GetNode()->NodeName())
                     {
-                        RemoteNodeID = header->SenderNodeID;
-                        return mmret;
+                        node_found = true;
                     }
                 }
+            }
+
+            if (node_found)
+            {
+                RemoteNodeID = header->SenderNodeID;
+                create_connection_complete = true;
+                lock.unlock();
+
+                if (caps_negotiated)
+                {
+                    active_capabilities_message2_basic = caps_message2_basic;
+                    if (caps_message4)
+                    {
+                        send_version4.store(true);
+                        active_capabilities_message4_basic = caps_message4_basic;
+                    }
+                    if (caps_string_table4)
+                    {
+                        active_capabilities_message4_stringtable = caps_string_table_flags.at(0);
+                        string_table4->SetTableFlags(RR_MOVE(caps_string_table_flags));
+                        use_string_table4.store(true);
+                    }
+                }
+                return mmret;
             }
 
             lock.unlock();
