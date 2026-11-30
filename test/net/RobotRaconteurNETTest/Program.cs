@@ -135,6 +135,32 @@ class Program
             return;
         }
 
+        if (command == "subscription_manager_remove_no_close")
+        {
+            using (var setup = new ClientNodeSetup())
+            {
+                var details = new ServiceSubscriptionManagerDetails();
+                details.Name = "sub1";
+                details.ConnectionMethod = ServiceSubscriptionManager_CONNECTION_METHOD.CONNECTION_METHOD_URL;
+                details.Urls = new string[] { "rr+tcp://localhost:1/?service=missing" };
+                details.UrlUsername = "";
+                details.Enabled = false;
+                var manager = new ServiceSubscriptionManager(new ServiceSubscriptionManagerDetails[] { details });
+                var s1 = manager.GetSubscription("sub1");
+                RRAssert.IsTrue(s1 != null);
+                // The removed subscription is no longer managed, even when it is left open
+                manager.RemoveSubscription("sub1", false);
+                manager.AddSubscription(details);
+                var s2 = manager.GetSubscription("sub1");
+                RRAssert.IsTrue(s2 != null);
+                RRAssert.IsTrue(!Object.ReferenceEquals(s1, s2));
+                s1.Close();
+                manager.Close();
+            }
+            Console.WriteLine("Test completed");
+            return;
+        }
+
         if (command == "subscription_connect_failed_throw")
         {
             using (var setup = new ClientNodeSetup())

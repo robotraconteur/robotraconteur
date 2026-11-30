@@ -1682,10 +1682,7 @@ public class ServiceSubscriptionManager
         lock (this)
         {
             _subscription_manager.RemoveSubscription(name, close);
-            if (close)
-            {
-                _subscriptions.Remove(name);
-            }
+            _subscriptions.Remove(name);
         }
     }
 
