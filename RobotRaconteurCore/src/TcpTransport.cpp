@@ -2198,6 +2198,8 @@ void TcpTransport::Close()
             RR_SHARED_PTR<TcpTransportConnection> tt = RR_DYNAMIC_POINTER_CAST<TcpTransportConnection>(e);
             if (!tt->IsClosed())
             {
+                // PeriodicCleanupTask and CloseTransportConnection change this list under TransportConnections_lock
+                boost::mutex::scoped_lock lock(TransportConnections_lock);
                 closing_TransportConnections.push_back(tt);
             }
         }
@@ -2219,13 +2221,19 @@ void TcpTransport::Close()
     catch (std::exception&)
     {}
 
+    std::vector<RR_WEAK_PTR<ITransportConnection> > closing;
+    {
+        boost::mutex::scoped_lock lock(TransportConnections_lock);
+        boost::copy(closing_TransportConnections, std::back_inserter(closing));
+    }
+
     boost::posix_time::ptime t1 = boost::posix_time::microsec_clock::universal_time();
     boost::posix_time::ptime t2 = t1;
 
     while ((t2 - t1).total_milliseconds() < 500)
     {
         bool stillopen = false;
-        BOOST_FOREACH (RR_WEAK_PTR<ITransportConnection>& e, closing_TransportConnections)
+        BOOST_FOREACH (RR_WEAK_PTR<ITransportConnection>& e, closing)
         {
             try
             {
@@ -2248,7 +2256,7 @@ void TcpTransport::Close()
         t2 = boost::posix_time::microsec_clock::universal_time();
     }
 
-    BOOST_FOREACH (RR_WEAK_PTR<ITransportConnection>& e, closing_TransportConnections)
+    BOOST_FOREACH (RR_WEAK_PTR<ITransportConnection>& e, closing)
     {
         try
         {
@@ -2568,7 +2576,10 @@ void TcpTransport::PeriodicCleanupTask()
             }
         }
         catch (std::exception&)
-        {}
+        {
+            // Skip the entry, or the loop would retry it forever
+            e++;
+        }
     }
 
     for (std::list<RR_WEAK_PTR<ITransportConnection> >::iterator e = closing_TransportConnections.begin();
