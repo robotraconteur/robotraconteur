@@ -2461,10 +2461,8 @@ void WireSubscription_connection::ClientConnected2(const RR_SHARED_PTR<WireConne
             {}
             return;
         }
-    }
-
-    {
-        boost::mutex::scoped_lock lock(p->this_lock);
+        // Store the connection in the same locked section as the closed check, so that a Close after it finds the
+        // connection and closes it
         this->connection = connection;
     }
 
@@ -3042,10 +3040,8 @@ void PipeSubscription_connection::ClientConnected2(const RR_SHARED_PTR<PipeEndpo
             {}
             return;
         }
-    }
-
-    {
-        boost::mutex::scoped_lock lock(p->this_lock);
+        // Store the connection in the same locked section as the closed check, so that a Close after it finds the
+        // connection and closes it
         this->connection = connection;
     }
 
