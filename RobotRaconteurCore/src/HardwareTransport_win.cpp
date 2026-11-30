@@ -276,6 +276,8 @@ std::list<UsbDeviceManager_detected_device> WinUsbDeviceManager::GetDetectedDevi
         UsbDeviceManager_detected_device d;
         d.path = std::wstring(detailData->DevicePath);
         d.interface_ = 0;
+        // Not read on Windows: the default Robot Raconteur vendor code
+        d.rr_desc_vendor_code = 0xBA;
 
         devices.push_back(d);
     }

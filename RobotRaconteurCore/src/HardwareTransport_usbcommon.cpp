@@ -802,7 +802,9 @@ void UsbDevice_Initialize::ReadRRDescriptor(
     boost::shared_array<uint8_t> buf(new uint8_t[8192]);
 
     boost::asio::mutable_buffer buf3(buf.get(), 8);
-    AsyncControlTransfer(VendorInterfaceRequest, 0xBA, 0, (descriptor_index << 8) | interface_number, buf3,
+    // Use the vendor code the device advertised in its descriptor; 0xBA is the Robot Raconteur default
+    uint8_t vendor_code = detected_device.rr_desc_vendor_code != 0 ? detected_device.rr_desc_vendor_code : 0xBA;
+    AsyncControlTransfer(VendorInterfaceRequest, vendor_code, 0, (descriptor_index << 8) | interface_number, buf3,
                          boost::bind(&UsbDevice_Initialize::ReadRRDescriptor1, shared_from_this(),
                                      RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2), interface_number,
                                      descriptor_index, buf, boost::protect(RR_MOVE(handler)), dev_h),
