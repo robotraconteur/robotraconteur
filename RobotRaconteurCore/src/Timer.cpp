@@ -163,7 +163,14 @@ void WallTimer::timer_handler2(const boost::system::error_code& ec,
                 last_time += period;
             }
 
-            timer->expires_at(last_time + period);
+            // The deadline timer runs on the wall clock, which can differ from node time after a wall clock step.
+            // Arm it with the time left in node time instead of an absolute node time
+            boost::posix_time::time_duration remaining = (last_time + period) - n->NowNodeTime();
+            if (remaining.is_negative())
+            {
+                remaining = boost::posix_time::time_duration(0, 0, 0, 0);
+            }
+            timer->expires_from_now(remaining);
             RobotRaconteurNode::asio_async_wait(
                 node, timer,
                 boost::bind(&WallTimer::timer_handler2, shared_from_this(), boost::asio::placeholders::error, timer));
@@ -213,7 +220,8 @@ void WallTimer::Start()
     timer = RR_SHARED_PTR<boost::asio::deadline_timer>(
         new boost::asio::deadline_timer(n->GetThreadPool()->get_io_context()));
 
-    timer->expires_at(last_time + period);
+    // Relative expiry: the deadline timer runs on the wall clock, not node time
+    timer->expires_from_now(period);
     if (!RobotRaconteurNode::asio_async_wait(
             node, timer,
             boost::bind(&WallTimer::timer_handler2, shared_from_this(), boost::asio::placeholders::error, timer)))
