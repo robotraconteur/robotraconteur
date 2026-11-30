@@ -1029,7 +1029,7 @@ void TcpAcceptor::AcceptSocket2(const boost::system::error_code& ec, size_t n,
                                               "TcpTransport accepted socket invalid HTTP websocket header "
                                                   << TcpTransport_socket_remote_endpoint(socket) << " to "
                                                   << TcpTransport_socket_local_endpoint(socket));
-            std::string response2_1 = "HTTP/1.1 404 File Not Found\r\n";
+            std::string response2_1 = "HTTP/1.1 404 File Not Found\r\n\r\n";
             RR_SHARED_PTR<std::string> response2 = RR_MAKE_SHARED<std::string>(response2_1);
             BOOST_AUTO(response2_buf, boost::asio::buffer(response2->c_str(), response2->size()));
             {
