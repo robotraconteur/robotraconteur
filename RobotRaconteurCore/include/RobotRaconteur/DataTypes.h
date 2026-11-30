@@ -590,7 +590,7 @@ class RRArray : public RRBaseArray
 
     RR_OVIRTUAL void* void_ptr() RR_OVERRIDE { return data(); }
 
-    T* operator->() const { return data; }
+    T* operator->() const { return data_; }
 
     RR_OVIRTUAL size_t size() RR_OVERRIDE { return element_count; }
 
@@ -689,7 +689,7 @@ class RRArray : public RRBaseArray
     const_reference back() const { return data_[element_count - 1]; }
 
     /** @brief checks whether the container is empty */
-    bool empty() { return false; }
+    bool empty() { return element_count == 0; }
     /** @brief returns the maximum possible number of elements */
     size_type max_size() { return element_count; }
 
