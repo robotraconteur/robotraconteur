@@ -249,6 +249,15 @@ void ASIOStreamBaseTransport::AsyncAttachStream1(
 // Maximum number of messages waiting in send_queue
 static const size_t ASIOStreamBaseTransport_max_send_queue = 16384;
 
+// A reply to a protocol request (StreamOp, EndpointCheckCapability)
+static bool ASIOStreamBaseTransport_is_protocol_reply(const RR_INTRUSIVE_PTR<Message>& m)
+{
+    if (m->entries.size() != 1)
+        return false;
+    uint16_t t = m->entries[0]->EntryType;
+    return t == MessageEntryType_StreamOpRet || t == MessageEntryType_EndpointCheckCapabilityRet;
+}
+
 void ASIOStreamBaseTransport::AsyncSendMessage(
     const RR_INTRUSIVE_PTR<Message>& m,
     const boost::function<void(const RR_SHARED_PTR<RobotRaconteurException>&)>& callback)
@@ -326,6 +335,26 @@ void ASIOStreamBaseTransport::AsyncSendMessage(
         // if in queue to prevent packet flooding.
 
         bool replaced = false;
+
+        // A peer has at most one protocol request outstanding: it waits for the reply before sending the next. If
+        // the reply to an earlier one has not even started to be written, the peer sent another without reading,
+        // and each such request would queue one more reply for as long as it keeps sending. Close the connection.
+        if (ASIOStreamBaseTransport_is_protocol_reply(m))
+        {
+            for (std::list<message_queue_entry>::iterator ee = send_queue.begin(); ee != send_queue.end(); ++ee)
+            {
+                if (ASIOStreamBaseTransport_is_protocol_reply(ee->message))
+                {
+                    lock.unlock();
+                    ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(
+                        node, Transport, GetLocalEndpoint(),
+                        "Protocol request received while the reply to an earlier one is still queued, closing");
+                    RobotRaconteurNode::TryPostToThreadPool(
+                        node, boost::bind(&ASIOStreamBaseTransport::Close, shared_from_this()));
+                    throw ProtocolException("Protocol request received before the previous reply was read");
+                }
+            }
+        }
 
         for (std::list<message_queue_entry>::iterator ee = send_queue.begin(); ee != send_queue.end();)
         {
