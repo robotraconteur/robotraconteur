@@ -1029,7 +1029,7 @@ void LibUsbDevice_Claim::AsyncControlTransferNoLock(
         dev_h2 = device_handle;
     }
 
-    if (!device_handle)
+    if (!dev_h2)
     {
         RobotRaconteurNode::TryPostToThreadPool(node, boost::bind(handler, boost::asio::error::broken_pipe, 0), true);
         return;

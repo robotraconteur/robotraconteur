@@ -1553,6 +1553,14 @@ void UsbDevice_Claim::EndRead2(size_t bytes_transferred, const boost::shared_arr
     if (bytes_transferred == 0)
         return;
 
+    // A packet must hold at least the subpacket header (len, flags, id)
+    if (bytes_transferred < sizeof(subpacket_header))
+    {
+        RobotRaconteurNode::TryPostToThreadPool(
+            node, boost::bind(&UsbDevice_Claim::DeviceError, shared_from_this(), boost::asio::error::fault), true);
+        return;
+    }
+
     boost::asio::mutable_buffer b(buf.get(), bytes_transferred);
 
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-cstyle-cast)
@@ -1949,13 +1957,12 @@ void UsbDevice::DeviceInitialized(const RR_SHARED_PTR<UsbDevice_Settings>& setti
 
 void UsbDevice::DeviceClaimed(const RR_SHARED_PTR<UsbDevice_Claim>& claim, UsbDeviceStatus status)
 {
-    RR_UNUSED(claim);
     boost::mutex::scoped_lock lock(this_lock);
 
     RR_SHARED_PTR<UsbDevice_Claim> c = this->claim.lock();
     if (!c)
     {
-        this->claim = c;
+        this->claim = claim;
         this->status = status;
     }
 }
