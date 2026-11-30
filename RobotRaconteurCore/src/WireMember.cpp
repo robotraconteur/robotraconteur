@@ -615,7 +615,11 @@ void WireClientBase::WirePacketReceived(const RR_INTRUSIVE_PTR<MessageEntry>& m,
                 c = connection;
                 connection.reset();
             }
-            c->RemoteClose();
+            // The wire may not be connected, or may already be closed locally
+            if (c)
+            {
+                c->RemoteClose();
+            }
         }
         catch (std::exception& exp)
         {
