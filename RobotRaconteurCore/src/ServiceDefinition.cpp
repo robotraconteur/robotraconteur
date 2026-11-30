@@ -458,7 +458,7 @@ void ServiceDefinition::ToStream(std::ostream& o) const
 
     BOOST_FOREACH (const std::string& option, Options)
     {
-        o << "option " << option << "\n"; // replace_all_copy((*option),"\"", "\"\"") + "\n";
+        o << "option " << option << "\n";
     }
 
     if (!Options.empty())
@@ -482,8 +482,7 @@ void ServiceDefinition::ToStream(std::ostream& o) const
 
     BOOST_FOREACH (const RR_SHARED_PTR<ExceptionDefinition>& exception, Exceptions)
     {
-        o << ServiceDefinition_DocStringLines(exception->DocString, "") << exception->ToString()
-          << "\n"; // replace_all_copy((*option),"\"", "\"\"") + "\n";
+        o << ServiceDefinition_DocStringLines(exception->DocString, "") << exception->ToString() << "\n";
     }
 
     if (!Exceptions.empty())

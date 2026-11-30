@@ -795,9 +795,6 @@ void LibUsbDeviceManager::transfer_complete(libusb_transfer* transfer)
 void LibUsbDeviceManager::DrawDownRequests(const RR_SHARED_PTR<libusb_device_handle>& h,
                                            boost::function<void()> handler)
 {
-    // TODO: draw down requests
-    // GetNode()->GetThreadPool()->Post(handler);
-
     boost::mutex::scoped_lock lock(manager_transfer_lock);
 
     if (closing_device_handles.find(h.get()) != closing_device_handles.end())

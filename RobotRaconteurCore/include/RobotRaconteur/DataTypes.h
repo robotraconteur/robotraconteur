@@ -1231,7 +1231,7 @@ static T RRArrayToScalar(const RR_INTRUSIVE_PTR<RRArray<T> >& value)
 /**
  * @brief Convert an RRArray\<U> to a std::vector<Y>
  *
- * This function creates a copy of the data in an alloctade RRArray<T>
+ * This function creates a copy of the data in an allocated RRArray<T>
  *
  * boost::numeric_cast<Y>() is used to convert between numeric types
  *
