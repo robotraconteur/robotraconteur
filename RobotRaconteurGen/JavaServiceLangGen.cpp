@@ -628,13 +628,13 @@ std::string JavaServiceLangGen::str_unpack_message_element(const std::string& va
             if (t->Type == DataTypes_uint8_t || t->Type == DataTypes_uint16_t || t->Type == DataTypes_uint32_t ||
                 t->Type == DataTypes_uint64_t)
             {
-                structunpackstring = "MessageElementUtil.<" + tt.java_type + tt.java_arr_type +
-                                     "s>castDataAndDispose(" + varname + ").get(0)";
+                structunpackstring = "DataTypeUtil.verifyArrayLength(MessageElementUtil.<" + tt.java_type +
+                                     tt.java_arr_type + "s>castDataAndDispose(" + varname + "), 1, false).get(0)";
             }
             else
             {
-                structunpackstring = "(MessageElementUtil.<" + tt.java_type + tt.java_arr_type +
-                                     "[]>castDataAndDispose(" + varname + "))[0]";
+                structunpackstring = "(DataTypeUtil.verifyArrayLength(MessageElementUtil.<" + tt.java_type +
+                                     tt.java_arr_type + "[]>castDataAndDispose(" + varname + "), 1, false))[0]";
             }
             break;
         }
@@ -666,7 +666,9 @@ std::string JavaServiceLangGen::str_unpack_message_element(const std::string& va
             break;
         case DataTypes_enum_t:
             structunpackstring =
-                "" + tt.java_type + ".intToEnum((MessageElementUtil.<int[]>castDataAndDispose(" + varname + ")[0]))";
+                "" + tt.java_type +
+                ".intToEnum((DataTypeUtil.verifyArrayLength(MessageElementUtil.<int[]>castDataAndDispose(" + varname +
+                "), 1, false)[0]))";
             break;
         case DataTypes_pod_t:
             switch (t->ArrayType)

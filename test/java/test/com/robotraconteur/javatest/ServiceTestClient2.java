@@ -21,6 +21,7 @@ public class ServiceTestClient2
         testNamedArrayStubLength();
         testMemoryReadReplyLength();
         testNodeIDEquality();
+        testScalarUnpackCount();
 
         connectService(url);
 
@@ -304,6 +305,61 @@ public class ServiceTestClient2
         RRAssert.isTrue(c1.hashCode() == c2.hashCode());
         RRAssert.isTrue(!c1.equals(null));
         RRAssert.isTrue(!c1.equals("x"));
+    }
+
+    // Generated code must reject a scalar sent as an array with other than one element (C++ and C# do)
+    public static void testScalarUnpackCount()
+    {
+        testroot3_skel skel = new testroot3_skel(new testroot3_impl());
+        int[][] bad = new int[][] {new int[0], new int[] {1, 2}};
+        for (int[] v : bad)
+        {
+            boolean err = false;
+            MessageElement m = new MessageElement("value", v);
+            try
+            {
+                skel.callSetProperty("unknown_modifier", m);
+            }
+            catch (DataTypeException e)
+            {
+                err = true;
+            }
+            finally
+            {
+                m.delete();
+            }
+            RRAssert.isTrue(err);
+        }
+        MessageElement m1 = new MessageElement("value", new int[] {1});
+        try
+        {
+            skel.callSetProperty("unknown_modifier", m1);
+        }
+        finally
+        {
+            m1.delete();
+        }
+
+        // Scalar pod sent as a pod array of two
+        testpod1 p1 = new testpod1();
+        ServiceTest2_pod.fill_testpod1(p1, 85932659);
+        testpod1 p2 = new testpod1();
+        ServiceTest2_pod.fill_testpod1(p2, 2);
+        MessageElement mp = MessageElementUtil.<testpod1>packPodArray("value", new testpod1[] {p1, p2});
+        boolean err_pod = false;
+        try
+        {
+            skel.callSetProperty("testpod1_prop", mp);
+        }
+        catch (DataTypeException e)
+        {
+            err_pod = true;
+        }
+        finally
+        {
+            mp.delete();
+        }
+        RRAssert.isTrue(err_pod);
     }
 
     private testroot3 r;

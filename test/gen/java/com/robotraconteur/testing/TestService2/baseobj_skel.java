@@ -28,7 +28,7 @@ public class baseobj_skel extends ServiceSkel {
     public void callSetProperty(String membername, MessageElement m) {
     if(membername.equals( "d1"))
     {
-    obj.set_d1((MessageElementUtil.<double[]>castDataAndDispose(m))[0]);
+    obj.set_d1((DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(m), 1, false))[0]);
     return;
     }
     if(membername.equals( "d2"))
@@ -41,8 +41,8 @@ public class baseobj_skel extends ServiceSkel {
     public MessageElement callFunction(String rr_membername, vectorptr_messageelement rr_m) {
     if(rr_membername.equals( "func3"))
     {
-    double d1=(MessageElementUtil.<double[]>castDataAndDispose(vectorptr_messageelement_util.findElement(rr_m,"d1")))[0];
-    double d2=(MessageElementUtil.<double[]>castDataAndDispose(vectorptr_messageelement_util.findElement(rr_m,"d2")))[0];
+    double d1=(DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(vectorptr_messageelement_util.findElement(rr_m,"d1")), 1, false))[0];
+    double d2=(DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(vectorptr_messageelement_util.findElement(rr_m,"d2")), 1, false))[0];
     double rr_ret=obj.func3(d1, d2);
     return MessageElementUtil.<double[]>packArray("return",new double[] {rr_ret});
     }
