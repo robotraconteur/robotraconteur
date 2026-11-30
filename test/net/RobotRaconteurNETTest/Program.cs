@@ -158,6 +158,29 @@ class Program
             return;
         }
 
+        if (command == "subscription_manager_default_details")
+        {
+            using (var setup = new ClientNodeSetup())
+            {
+                // UrlUsername, UrlCredentials, ServiceTypes and Filter are left at their defaults (null)
+                var details = new ServiceSubscriptionManagerDetails();
+                details.Name = "sub1";
+                details.ConnectionMethod = ServiceSubscriptionManager_CONNECTION_METHOD.CONNECTION_METHOD_URL;
+                details.Urls = new string[] { "rr+tcp://localhost:1/?service=missing" };
+                details.Enabled = false;
+                var manager = new ServiceSubscriptionManager(new ServiceSubscriptionManagerDetails[] { details });
+                RRAssert.IsTrue(manager.GetSubscription("sub1") != null);
+                var details2 = new ServiceSubscriptionManagerDetails();
+                details2.Name = "sub2";
+                details2.Enabled = false;
+                manager.AddSubscription(details2);
+                RRAssert.IsTrue(manager.GetSubscription("sub2") != null);
+                manager.Close();
+            }
+            Console.WriteLine("Test completed");
+            return;
+        }
+
         if (command == "servicefactory_servicedef_parse_error")
         {
             // The definition was stored before it was parsed, so after a parse error the next call returned the

@@ -119,6 +119,9 @@ rrconfiguretest(test_net_async_connect_listener_stub "${RR_NET_TEST_CMD}" "test_
 rrconfiguretest(test_net_servicefactory_servicedef_parse_error "${RR_NET_TEST_CMD}" "test_prog" ARGS
                 "${RR_NET_TEST_CMD_ARGS} servicefactory_servicedef_parse_error")
 
+rrconfiguretest(test_net_subscription_manager_default_details "${RR_NET_TEST_CMD}" "test_prog" ARGS
+                "${RR_NET_TEST_CMD_ARGS} subscription_manager_default_details")
+
 rrconfiguretest(test_net_varvalue_bool_complex "${RR_NET_TEST_CMD}" "test_prog" ARGS
                 "${RR_NET_TEST_CMD_ARGS} varvalue_bool_complex")
 

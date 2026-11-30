@@ -23,6 +23,7 @@ public class ServiceTestClient2
         testNodeIDEquality();
         testScalarUnpackCount();
         testServiceFactoryServiceDefParseError();
+        testSubscriptionManagerDefaultDetails();
 
         connectService(url);
 
@@ -437,6 +438,21 @@ public class ServiceTestClient2
         ServiceDefinition d1 = f2.serviceDef();
         RRAssert.isTrue(d1.getName().equals("com.robotraconteur.testing.TestService1"));
         RRAssert.isTrue(f2.serviceDef() == d1);
+    }
+
+    // Details with UrlUsername and the other optional fields left null must be accepted
+    public static void testSubscriptionManagerDefaultDetails()
+    {
+        ServiceSubscriptionManagerDetails details = new ServiceSubscriptionManagerDetails();
+        details.Name = "sub1";
+        details.ConnectionMethod =
+            ServiceSubscriptionManager_CONNECTION_METHOD.ServiceSubscriptionManager_CONNECTION_METHOD_URL;
+        details.Urls = new String[] {"rr+tcp://localhost:1/?service=missing"};
+        details.Enabled = false;
+        ServiceSubscriptionManager manager =
+            new ServiceSubscriptionManager(new ServiceSubscriptionManagerDetails[] {details});
+        RRAssert.isTrue(manager.getSubscription("sub1") != null);
+        manager.close();
     }
 
     private testroot3 r;

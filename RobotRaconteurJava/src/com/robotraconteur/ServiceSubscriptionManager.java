@@ -20,7 +20,7 @@ public class ServiceSubscriptionManager
                 details2.getUrls().add(s);
             }
         }
-        details2.setUrlUsername(details.UrlUsername);
+        details2.setUrlUsername(details.UrlUsername != null ? details.UrlUsername : "");
         if (details.UrlCredentials != null)
         {
             details2.setUrlCredentials((MessageElementData)RobotRaconteurNode.s().packMapType(

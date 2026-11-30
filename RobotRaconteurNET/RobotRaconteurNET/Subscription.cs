@@ -1621,7 +1621,7 @@ public class ServiceSubscriptionManager
                 details2.Urls.Add(s);
             }
         }
-        details2.UrlUsername = details.UrlUsername;
+        details2.UrlUsername = details.UrlUsername ?? "";
         if (details.UrlCredentials != null)
         {
             details2.UrlCredentials =
