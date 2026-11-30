@@ -456,7 +456,7 @@ void UsbDevice_Initialize::InitializeDevice1(uint32_t attempt, boost::function<v
     if (res2 != Open)
     {
         lock.unlock();
-        InitializeDevice_err(handler, res);
+        InitializeDevice_err(handler, res2);
         return;
     }
 
