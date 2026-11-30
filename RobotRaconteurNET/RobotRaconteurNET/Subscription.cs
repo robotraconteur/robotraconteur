@@ -408,6 +408,21 @@ public class ServiceSubscription
             }
             else
             {
+                if (id != 0)
+                {
+                    // The inner stub already has a stub that was not created here (AsyncGetDefaultClient,
+                    // FindObjRef). Use it: a second stub would take over the inner stub's director and events.
+                    lock (RRObjectHeap.objects)
+                    {
+                        RRObjectHeap.objects.TryGetValue(id, out stub);
+                    }
+                    if (stub is ServiceStub)
+                    {
+                        client_stubs.Add(id, stub);
+                        return stub;
+                    }
+                }
+
                 ServiceFactory f;
 
                 f = RobotRaconteurNode.s.GetServiceType(innerstub.RR_objecttype.GetServiceDefinition().Name);

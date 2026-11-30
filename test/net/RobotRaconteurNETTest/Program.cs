@@ -135,6 +135,39 @@ class Program
             return;
         }
 
+        if (command == "subscription_async_default_client")
+        {
+            using (var setup = new ServerNodeSetup("com.robotraconteur.testing.TestService2", 0,
+                                                   RobotRaconteurNodeSetupFlags.ENABLE_TCP_TRANSPORT |
+                                                       RobotRaconteurNodeSetupFlags.TCP_TRANSPORT_START_SERVER))
+            {
+                var port = setup.TcpTransport.GetListenPort();
+                RobotRaconteurTestServiceSupport2 sup = new RobotRaconteurTestServiceSupport2();
+                sup.RegisterServices(setup.TcpTransport);
+                string url = "rr+tcp://localhost:" + port.ToString() + "/?service=RobotRaconteurTestService2";
+
+                // The stub returned by AsyncGetDefaultClient must be the one the subscription hands out later
+                var subscription = RobotRaconteurNode.s.SubscribeService(url);
+                var c1 = subscription.AsyncGetDefaultClient(10000).Result;
+                var c2 = subscription.GetDefaultClient();
+                RRAssert.IsTrue(Object.ReferenceEquals(c1, c2));
+                foreach (var c3 in subscription.GetConnectedClients().Values)
+                {
+                    RRAssert.IsTrue(Object.ReferenceEquals(c1, c3));
+                }
+
+                // A sub object already returned by an objref must not get a second stub from a sub object
+                // subscription
+                var o4 = ((com.robotraconteur.testing.TestService3.testroot3)c2).get_o4();
+                var so = subscription.SubscribeSubObject("*.o4");
+                var o4b = so.GetDefaultClientWait(10000);
+                RRAssert.IsTrue(Object.ReferenceEquals(o4, o4b));
+                subscription.Close();
+            }
+            Console.WriteLine("Test completed");
+            return;
+        }
+
         if (command == "varvalue_bool_complex")
         {
             var b = new bool[] { true, false, true };

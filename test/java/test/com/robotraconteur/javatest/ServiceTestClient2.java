@@ -55,6 +55,8 @@ public class ServiceTestClient2
         testWireSubscriptionWaitTimeout();
 
         testSubscriptionConnectedClients(url);
+
+        testSubscriptionAsyncDefaultClient(url);
     }
 
     public void testWireSubscriptionWaitTimeout()
@@ -168,6 +170,46 @@ public class ServiceTestClient2
         RRAssert.areEqual(s2.l.get(1)[0], -3);
         RRAssert.areEqual(s2.m1.get(7)[0], 5);
         RRAssert.areEqual(s2.m2.get("a")[0], 0);
+    }
+
+    // The stub returned by asyncGetDefaultClient must be the one the subscription hands out later
+    public void testSubscriptionAsyncDefaultClient(String url)
+    {
+        ServiceSubscription sub = RobotRaconteurNode.s().subscribeService(url);
+        try
+        {
+            final Object[] c1 = new Object[2];
+            final CountDownLatch done = new CountDownLatch(1);
+            sub.asyncGetDefaultClient(new Action2<Object, RuntimeException>() {
+                public void action(Object c, RuntimeException err)
+                {
+                    c1[0] = c;
+                    c1[1] = err;
+                    done.countDown();
+                }
+            }, 10000);
+            try
+            {
+                RRAssert.isTrue(done.await(20, TimeUnit.SECONDS));
+            }
+            catch (InterruptedException e)
+            {
+                throw new RuntimeException(e);
+            }
+            RRAssert.isTrue(c1[1] == null);
+            Object c2 = sub.getDefaultClient();
+            RRAssert.isTrue(c1[0] == c2);
+
+            // A sub object already returned by an objref must not get a second stub from a sub object subscription
+            Object o4 = ((testroot3)c2).get_o4();
+            SubObjectSubscription so = sub.subscribeSubObject("*.o4");
+            Object o4b = so.getDefaultClientWait(10000);
+            RRAssert.isTrue(o4 == o4b);
+        }
+        finally
+        {
+            sub.close();
+        }
     }
 
     private testroot3 r;
