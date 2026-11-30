@@ -1129,6 +1129,33 @@ void ServiceSubscription::ClientConnected(const RR_SHARED_PTR<RRObject>& c,
         return;
     }
 
+    bool client_active = false;
+    if (active)
+    {
+        BOOST_FOREACH (RR_SHARED_PTR<detail::ServiceSubscription_client>& c3, clients | boost::adaptors::map_values)
+        {
+            if (c3 == c2)
+            {
+                client_active = true;
+                break;
+            }
+        }
+    }
+    if (!client_active)
+    {
+        // The subscription was closed, or this client was dropped, while the connect was in flight
+        ROBOTRACONTEUR_LOG_TRACE_COMPONENT(node, Subscription, -1,
+                                           "ServiceSubscription closed while connecting to service named \""
+                                               << c2->service_name << "\", disconnecting");
+        try
+        {
+            n->AsyncDisconnectService(c, ServiceSubscription_close_handler);
+        }
+        catch (std::exception&)
+        {}
+        return;
+    }
+
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT(node, Subscription, -1,
                                        "ServiceSubscription connected to service named \""
                                            << c2->service_name << "\" on node " << c2->nodeid.ToString());
