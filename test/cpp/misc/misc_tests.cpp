@@ -357,6 +357,83 @@ TEST(RobotRaconteurMisc, WallRateDefaultNode)
     RobotRaconteurNode::s()->Shutdown();
 }
 
+namespace
+{
+struct WallTimerRestartTest
+{
+    boost::mutex lock;
+    RR_SHARED_PTR<Timer> timer;
+    int ticks;
+    int restart_at;
+    WallTimerRestartTest() : ticks(0), restart_at(-1) {}
+    void handler(const TimerEvent& ev)
+    {
+        RR_SHARED_PTR<Timer> t;
+        {
+            boost::mutex::scoped_lock l(lock);
+            if (ev.stopped)
+                return;
+            ticks++;
+            if (ticks != restart_at)
+                return;
+            t = timer;
+        }
+        t->Stop();
+        t->Start();
+    }
+    int count()
+    {
+        boost::mutex::scoped_lock l(lock);
+        return ticks;
+    }
+    bool wait_ticks(int n)
+    {
+        for (int i = 0; i < 500 && count() < n; i++)
+        {
+            boost::this_thread::sleep(boost::posix_time::milliseconds(10));
+        }
+        return count() >= n;
+    }
+};
+} // namespace
+
+TEST(RobotRaconteurMisc, WallTimerRestartInHandler)
+{
+    // Stop() then Start() in the timer handler stopped the timer for good
+    RR_SHARED_PTR<RobotRaconteurNode> node = RR_MAKE_SHARED<RobotRaconteurNode>();
+    node->Init();
+    RR_SHARED_PTR<WallTimerRestartTest> t = RR_MAKE_SHARED<WallTimerRestartTest>();
+    t->restart_at = 3;
+    t->timer = node->CreateTimer(boost::posix_time::milliseconds(20),
+                                 boost::bind(&WallTimerRestartTest::handler, t, RR_BOOST_PLACEHOLDERS(_1)));
+    t->timer->Start();
+    EXPECT_TRUE(t->wait_ticks(8)) << "timer stopped after " << t->count() << " ticks";
+    EXPECT_TRUE(t->timer->IsRunning());
+    t->timer->TryStop();
+    node->Shutdown();
+}
+
+TEST(RobotRaconteurMisc, WallTimerRestartFromOtherThread)
+{
+    // The cancelled wait of the stopped timer must not stop the restarted timer
+    RR_SHARED_PTR<RobotRaconteurNode> node = RR_MAKE_SHARED<RobotRaconteurNode>();
+    node->Init();
+    RR_SHARED_PTR<WallTimerRestartTest> t = RR_MAKE_SHARED<WallTimerRestartTest>();
+    t->timer = node->CreateTimer(boost::posix_time::milliseconds(20),
+                                 boost::bind(&WallTimerRestartTest::handler, t, RR_BOOST_PLACEHOLDERS(_1)));
+    t->timer->Start();
+    for (int i = 0; i < 20; i++)
+    {
+        int n = t->count();
+        ASSERT_TRUE(t->wait_ticks(n + 2)) << "timer stopped after restart " << i;
+        t->timer->Stop();
+        t->timer->Start();
+    }
+    EXPECT_TRUE(t->timer->IsRunning());
+    t->timer->TryStop();
+    node->Shutdown();
+}
+
 TEST(RobotRaconteurMisc, ParseConnectionURLTcpNoPath)
 {
     EXPECT_THROW(ParseConnectionURL("tcp://localhost:1234"), ConnectionException);

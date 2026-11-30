@@ -88,6 +88,17 @@ TimerEvent::TimerEvent() { stopped = false; }
 
 void WallTimer::timer_handler(const boost::system::error_code& ec)
 {
+    RR_SHARED_PTR<boost::asio::deadline_timer> wait_timer;
+    {
+        boost::mutex::scoped_lock lock(running_lock);
+        wait_timer = timer;
+    }
+    timer_handler2(ec, wait_timer);
+}
+
+void WallTimer::timer_handler2(const boost::system::error_code& ec,
+                               const RR_SHARED_PTR<boost::asio::deadline_timer>& wait_timer)
+{
     TimerEvent ev;
 
     RR_SHARED_PTR<RobotRaconteurNode> n = node.lock();
@@ -99,6 +110,12 @@ void WallTimer::timer_handler(const boost::system::error_code& ec)
     {
 
         boost::mutex::scoped_lock lock(running_lock);
+
+        if (running && timer != wait_timer)
+        {
+            // Wait on a timer that Stop() and Start() have replaced. It must not stop the restarted timer.
+            return;
+        }
 
         if (ec)
         {
@@ -135,7 +152,8 @@ void WallTimer::timer_handler(const boost::system::error_code& ec)
     boost::mutex::scoped_lock lock(running_lock);
     if (!oneshot)
     {
-        if (running)
+        // Start() in the handler has armed a new timer, leave it alone
+        if (running && timer == wait_timer)
         {
             last_time = ev.current_expected;
             actual_last_time = ev.current_real;
@@ -148,7 +166,7 @@ void WallTimer::timer_handler(const boost::system::error_code& ec)
             timer->expires_at(last_time + period);
             RobotRaconteurNode::asio_async_wait(
                 node, timer,
-                boost::bind(&WallTimer::timer_handler, shared_from_this(), boost::asio::placeholders::error));
+                boost::bind(&WallTimer::timer_handler2, shared_from_this(), boost::asio::placeholders::error, timer));
         }
     }
     else
@@ -197,7 +215,8 @@ void WallTimer::Start()
 
     timer->expires_at(last_time + period);
     if (!RobotRaconteurNode::asio_async_wait(
-            node, timer, boost::bind(&WallTimer::timer_handler, shared_from_this(), boost::asio::placeholders::error)))
+            node, timer,
+            boost::bind(&WallTimer::timer_handler2, shared_from_this(), boost::asio::placeholders::error, timer)))
     {
         throw InvalidOperationException("Node released");
     }

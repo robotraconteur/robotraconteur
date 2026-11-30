@@ -207,6 +207,8 @@ class ROBOTRACONTEUR_CORE_API WallTimer : public Timer, public RR_ENABLE_SHARED_
 
 #ifndef ROBOTRACONTEUR_EMSCRIPTEN
     void timer_handler(const boost::system::error_code& ec);
+    void timer_handler2(const boost::system::error_code& ec,
+                        const RR_SHARED_PTR<boost::asio::deadline_timer>& wait_timer);
 #else
     friend void timer_handler(void* userData);
     void timer_handler1();
