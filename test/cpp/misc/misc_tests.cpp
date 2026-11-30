@@ -12,6 +12,7 @@
 #include <boost/thread.hpp>
 #include <boost/filesystem.hpp>
 #include <RobotRaconteur/RobotRaconteurServiceIndex.h>
+#include <RobotRaconteur/RobotRaconteurServiceIndex_stubskel.h>
 #include <boost/filesystem.hpp>
 #include <boost/filesystem.hpp>
 #include <boost/filesystem.hpp>
@@ -2281,4 +2282,32 @@ TEST(RobotRaconteurMisc, NodeSetupTcpPortOutOfRange)
             << invalid_ports[i];
         node->Shutdown();
     }
+}
+
+namespace
+{
+class InvalidDefStringFactory : public RobotRaconteurServiceIndex::RobotRaconteurServiceIndexFactory
+{
+  public:
+    RR_OVIRTUAL std::string DefString() RR_OVERRIDE
+    {
+        return "service example.invaliddef\n\nstdver 0.10\n\nobject O\nproperty !bad\nend\n";
+    }
+};
+} // namespace
+
+TEST(RobotRaconteurMisc, ServiceFactoryServiceDefParseErrorNotCached)
+{
+    // The definition was stored before it was parsed, so after a parse error the next call returned the
+    // partially parsed definition
+    RR_SHARED_PTR<InvalidDefStringFactory> f = RR_MAKE_SHARED<InvalidDefStringFactory>();
+    EXPECT_THROW(f->ServiceDef(), ServiceDefinitionParseException);
+    EXPECT_THROW(f->ServiceDef(), ServiceDefinitionParseException);
+
+    RR_SHARED_PTR<RobotRaconteurServiceIndex::RobotRaconteurServiceIndexFactory> f2 =
+        RR_MAKE_SHARED<RobotRaconteurServiceIndex::RobotRaconteurServiceIndexFactory>();
+    RR_SHARED_PTR<ServiceDefinition> d1 = f2->ServiceDef();
+    ASSERT_TRUE(d1);
+    EXPECT_EQ(d1->Name, "RobotRaconteurServiceIndex");
+    EXPECT_EQ(f2->ServiceDef(), d1);
 }
