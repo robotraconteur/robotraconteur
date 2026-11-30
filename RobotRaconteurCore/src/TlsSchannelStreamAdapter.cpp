@@ -1388,7 +1388,9 @@ void TlsSchannelAsyncStreamAdapter::async_write_some1(
 
         try
         {
-            if (request_shutdown && async_shutdown_handler_op)
+            // Also when only a read is parked: close_notify arrived during this write and stored the read handler
+            // in async_shutdown_handler_rd, with no explicit shutdown handler
+            if (request_shutdown)
             {
                 do_shutdown1();
             }
