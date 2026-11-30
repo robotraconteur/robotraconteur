@@ -2753,7 +2753,7 @@ boost::intrusive_ptr<RRBaseArray> PackToRRArray(PyObject* array_, const boost::s
             else if (type1->ArrayLength.at(0) != 0)
             {
                 if (type1->ArrayLength.at(0) < boost::numeric_cast<int32_t>(bytearray_size))
-                    throw DataTypeException("Array to long for PackToRRArray");
+                    throw DataTypeException("Array too long for PackToRRArray");
             }
         }
 

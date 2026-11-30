@@ -17,7 +17,6 @@
 #include <boost/make_shared.hpp>
 #include <boost/foreach.hpp>
 #include <boost/range/adaptors.hpp>
-//#include <Python.h>
 
 // cSpell: ignore objectheapid, XINCREF, sphandler, WAMCU, WMDAMCU, rrerr
 namespace RobotRaconteur
@@ -693,7 +692,7 @@ void WrappedServiceStub::DispatchWireMessage(const RR_INTRUSIVE_PTR<RobotRaconte
 {
     std::map<std::string, RR_SHARED_PTR<WrappedWireClient> >::iterator e = wires.find(m->MemberName.str().to_string());
     if (e == wires.end())
-        throw MemberNotFoundException("Pipe Member Not Found");
+        throw MemberNotFoundException("Wire Member Not Found");
     e->second->WirePacketReceived(m);
 }
 
@@ -706,13 +705,15 @@ RR_INTRUSIVE_PTR<RobotRaconteur::MessageEntry> WrappedServiceStub::CallbackCall(
          e != RR_objecttype->Members.end(); ++e)
     {
         if ((*e)->Name == m->MemberName.str())
+        {
             d = boost::dynamic_pointer_cast<CallbackDefinition>(*e);
+            break;
+        }
     }
 
     if (!d)
         throw MemberNotFoundException("Member not found");
 
-    RR_INTRUSIVE_PTR<MessageEntry> req = CreateMessageEntry(MessageEntryType_CallbackCallRet, m->MemberName);
     RR_INTRUSIVE_PTR<MessageElement> mres;
     try
     {
@@ -2187,7 +2188,7 @@ void WrappedGeneratorServer::CallNext(const RR_INTRUSIVE_PTR<MessageEntry>& m)
     }
 }
 
-// Memory Membor
+// Memory Member
 
 #define RR_WAMCU_READ_TYPE(type)                                                                                       \
     RR_SHARED_PTR<ArrayMemory<type> > type##_var = boost::dynamic_pointer_cast<ArrayMemory<type> >(mem);               \

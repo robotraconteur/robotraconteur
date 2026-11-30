@@ -203,7 +203,8 @@ class CallbackServer : public Callback<T>, public CallbackServerBase
 
     RR_OVIRTUAL T GetClientFunction(const RR_SHARED_PTR<Endpoint>& e) RR_OVERRIDE
     {
-        RR_UNUSED(e);
+        if (!e)
+            throw InvalidArgumentException("Endpoint must not be null");
         return GetClientFunction(e->GetLocalEndpoint());
     }
 
