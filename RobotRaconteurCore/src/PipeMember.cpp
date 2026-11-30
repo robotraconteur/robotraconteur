@@ -1612,6 +1612,8 @@ void PipeBroadcasterBase::AsyncSendPacketBase(const RR_INTRUSIVE_PTR<RRValue>& p
     {
         int32_t ep_index = -1;
         uint32_t ep_endpoint = 0;
+        RR_SHARED_PTR<detail::PipeBroadcasterBase_connected_endpoint> sent_cep;
+        int32_t sent_key = 0;
         try
         {
             std::list<RR_SHARED_PTR<detail::PipeBroadcasterBase_connected_endpoint> >::iterator ee2 = ee;
@@ -1655,6 +1657,8 @@ void PipeBroadcasterBase::AsyncSendPacketBase(const RR_INTRUSIVE_PTR<RRValue>& p
                 (*ee2)->active_send_count < std::numeric_limits<int32_t>::max() ? (*ee2)->active_send_count + 1 : 0;
             int32_t send_key = (*ee2)->active_send_count;
             (*ee2)->active_sends.push_back(send_key);
+            sent_cep = *ee2;
+            sent_key = send_key;
             ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(node, Member, ep_endpoint, service_path, member_name,
                                                     "PipeBroadcaster sending packet to pipe endpoint index "
                                                         << ep_index);
@@ -1681,6 +1685,12 @@ void PipeBroadcasterBase::AsyncSendPacketBase(const RR_INTRUSIVE_PTR<RRValue>& p
             ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(node, Member, ep_endpoint, service_path, member_name,
                                                     "PipeBroadcaster failed sending packet to pipe endpoint index "
                                                         << ep_index << ": " << exp.what());
+            // The send was not started, so handle_send will not remove its key. Otherwise the endpoint is skipped
+            // for good once maximum_backlog + 1 sends have failed this way
+            if (sent_cep)
+            {
+                sent_cep->active_sends.remove(sent_key);
+            }
         }
     }
 
