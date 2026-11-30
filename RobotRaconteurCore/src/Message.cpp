@@ -151,11 +151,7 @@ uint32_t Message::ComputeSize4()
 
     header->UpdateHeader4(boost::numeric_cast<uint32_t>(s), boost::numeric_cast<uint16_t>(entries.size()));
 
-    uint32_t s1 = header->MessageSize;
-
-    if (s1 > std::numeric_limits<uint32_t>::max())
-        throw ProtocolException("Message exceeds maximum length");
-    return boost::numeric_cast<uint32_t>(s1);
+    return header->MessageSize;
 }
 
 void Message::Write4(ArrayBinaryWriter& w)
@@ -401,6 +397,8 @@ void MessageHeader::UpdateHeader4(uint32_t message_entry_size, uint16_t entry_co
 
     EntryCount = entry_count;
     HeaderSize = ComputeSize4();
+    if (message_entry_size > std::numeric_limits<uint32_t>::max() - HeaderSize)
+        throw ProtocolException("Message exceeds maximum length");
     MessageSize = message_entry_size + HeaderSize;
 }
 

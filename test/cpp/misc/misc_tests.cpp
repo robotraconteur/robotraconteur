@@ -2253,3 +2253,13 @@ TEST(RobotRaconteurMisc, TcpConnectorShutdownDuringCandidateBackoff)
     }
     server->Shutdown();
 }
+
+TEST(RobotRaconteurMisc, MessageHeaderUpdateHeader4SizeOverflow)
+{
+    // The entry size plus the header size was added in uint32_t and wrapped
+    RR_INTRUSIVE_PTR<MessageHeader> h = CreateMessageHeader();
+    h->MessageFlags = 0;
+    EXPECT_NO_THROW(h->UpdateHeader4(1000, 1));
+    EXPECT_EQ(h->MessageSize, 1000u + h->HeaderSize);
+    EXPECT_THROW(h->UpdateHeader4(std::numeric_limits<uint32_t>::max() - 4, 1), ProtocolException);
+}
