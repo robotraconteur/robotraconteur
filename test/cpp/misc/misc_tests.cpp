@@ -2263,3 +2263,22 @@ TEST(RobotRaconteurMisc, MessageHeaderUpdateHeader4SizeOverflow)
     EXPECT_EQ(h->MessageSize, 1000u + h->HeaderSize);
     EXPECT_THROW(h->UpdateHeader4(std::numeric_limits<uint32_t>::max() - 4, 1), ProtocolException);
 }
+
+TEST(RobotRaconteurMisc, NodeSetupTcpPortOutOfRange)
+{
+    // An out of range tcp-port option was reported as boost::numeric::bad_numeric_cast
+    const char* invalid_ports[] = {"--robotraconteur-tcp-port=70000", "--robotraconteur-tcp-port=-1"};
+    for (size_t i = 0; i < 2; i++)
+    {
+        RR_SHARED_PTR<RobotRaconteurNode> node = RR_MAKE_SHARED<RobotRaconteurNode>();
+        node->Init();
+        std::vector<RR_SHARED_PTR<ServiceFactory> > service_types;
+        std::vector<std::string> args;
+        args.push_back(invalid_ports[i]);
+        EXPECT_THROW(RobotRaconteurNodeSetup(node, service_types, "", 0, 0,
+                                             RobotRaconteurNodeSetupFlags_TCP_PORT_OVERRIDE, args),
+                     InvalidArgumentException)
+            << invalid_ports[i];
+        node->Shutdown();
+    }
+}
