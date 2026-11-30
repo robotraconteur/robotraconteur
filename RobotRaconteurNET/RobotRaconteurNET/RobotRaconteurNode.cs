@@ -404,7 +404,12 @@ public partial class RobotRaconteurNode
             AsyncStubReturnDirectorImpl<object> h = new AsyncStubReturnDirectorImpl<object>(null);
             int id = RRObjectHeap.AddObject(h);
             _AsyncConnectService(url, username, credentials2, listener2, objecttype, timeout, h, id);
-            return await h.Task;
+            object s2 = await h.Task;
+            if (listener2 != null)
+            {
+                listener2.stub = s2 as ServiceStub;
+            }
+            return s2;
         }
         finally
         {
@@ -459,7 +464,12 @@ public partial class RobotRaconteurNode
             AsyncStubReturnDirectorImpl<object> h = new AsyncStubReturnDirectorImpl<object>();
             int id = RRObjectHeap.AddObject(h);
             _AsyncConnectService(url2, username, credentials2, listener2, objecttype, timeout, h, id);
-            return await h.Task;
+            object s2 = await h.Task;
+            if (listener2 != null)
+            {
+                listener2.stub = s2 as ServiceStub;
+            }
+            return s2;
         }
         finally
         {

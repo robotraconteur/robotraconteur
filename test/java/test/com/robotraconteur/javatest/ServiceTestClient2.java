@@ -56,6 +56,8 @@ public class ServiceTestClient2
 
         disconnectService();
 
+        testAsyncConnectListenerStub(url);
+
         testWireSubscriptionWaitTimeout();
 
         testSubscriptionConnectedClients(url);
@@ -360,6 +362,49 @@ public class ServiceTestClient2
             mp.delete();
         }
         RRAssert.isTrue(err_pod);
+    }
+
+    // The client listener must receive the connected client, as it does with connectService
+    public void testAsyncConnectListenerStub(String url)
+    {
+        final Object[] closed_client = new Object[1];
+        final CountDownLatch closed = new CountDownLatch(1);
+        final Object[] connected = new Object[2];
+        final CountDownLatch connect_done = new CountDownLatch(1);
+        RobotRaconteurNode.s().asyncConnectService(
+            url, null, null,
+            new Action3<ServiceStub, ClientServiceListenerEventType, Object>() {
+                public void action(ServiceStub client, ClientServiceListenerEventType ev, Object param)
+                {
+                    if (ev == ClientServiceListenerEventType.ClientServiceListenerEventType_ClientClosed)
+                    {
+                        closed_client[0] = client;
+                        closed.countDown();
+                    }
+                }
+            },
+            null,
+            new Action2<Object, RuntimeException>() {
+                public void action(Object c, RuntimeException err)
+                {
+                    connected[0] = c;
+                    connected[1] = err;
+                    connect_done.countDown();
+                }
+            },
+            10000);
+        try
+        {
+            RRAssert.isTrue(connect_done.await(20, TimeUnit.SECONDS));
+            RRAssert.isTrue(connected[1] == null);
+            RobotRaconteurNode.s().disconnectService(connected[0]);
+            RRAssert.isTrue(closed.await(20, TimeUnit.SECONDS));
+        }
+        catch (InterruptedException e)
+        {
+            throw new RuntimeException(e);
+        }
+        RRAssert.isTrue(closed_client[0] == connected[0]);
     }
 
     private testroot3 r;

@@ -113,6 +113,9 @@ rrconfiguretest(test_net_subscription_connect_failed_throw "${RR_NET_TEST_CMD}" 
 rrconfiguretest(test_net_subscription_manager_remove_no_close "${RR_NET_TEST_CMD}" "test_prog" ARGS
                 "${RR_NET_TEST_CMD_ARGS} subscription_manager_remove_no_close")
 
+rrconfiguretest(test_net_async_connect_listener_stub "${RR_NET_TEST_CMD}" "test_prog" ARGS
+                "${RR_NET_TEST_CMD_ARGS} async_connect_listener_stub")
+
 rrconfiguretest(test_net_varvalue_bool_complex "${RR_NET_TEST_CMD}" "test_prog" ARGS
                 "${RR_NET_TEST_CMD_ARGS} varvalue_bool_complex")
 

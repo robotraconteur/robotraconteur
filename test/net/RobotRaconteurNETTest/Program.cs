@@ -135,6 +135,46 @@ class Program
             return;
         }
 
+        if (command == "async_connect_listener_stub")
+        {
+            using (var setup = new ServerNodeSetup("com.robotraconteur.testing.TestService2", 0,
+                                                   RobotRaconteurNodeSetupFlags.ENABLE_TCP_TRANSPORT |
+                                                       RobotRaconteurNodeSetupFlags.TCP_TRANSPORT_START_SERVER))
+            {
+                var port = setup.TcpTransport.GetListenPort();
+                RobotRaconteurTestServiceSupport2 sup = new RobotRaconteurTestServiceSupport2();
+                sup.RegisterServices(setup.TcpTransport);
+                string url = "rr+tcp://localhost:" + port.ToString() + "/?service=RobotRaconteurTestService2";
+
+                // The listener must receive the connected client, as it does with ConnectService
+                object closed_client = null;
+                var closed = new System.Threading.ManualResetEvent(false);
+                RobotRaconteurNode.ClientServiceListenerDelegate listener =
+                    delegate(ServiceStub client, ClientServiceListenerEventType ev, object param)
+                {
+                    if (ev == ClientServiceListenerEventType.ClientClosed)
+                    {
+                        closed_client = client;
+                        closed.Set();
+                    }
+                };
+                var c = RobotRaconteurNode.s.AsyncConnectService(url, null, null, listener, null, 10000).Result;
+                RobotRaconteurNode.s.DisconnectService(c);
+                RRAssert.IsTrue(closed.WaitOne(10000));
+                RRAssert.IsTrue(Object.ReferenceEquals(closed_client, c));
+
+                var c2 =
+                    RobotRaconteurNode.s.AsyncConnectService(new string[] { url }, null, null, listener, null, 10000)
+                        .Result;
+                closed.Reset();
+                RobotRaconteurNode.s.DisconnectService(c2);
+                RRAssert.IsTrue(closed.WaitOne(10000));
+                RRAssert.IsTrue(Object.ReferenceEquals(closed_client, c2));
+            }
+            Console.WriteLine("Test completed");
+            return;
+        }
+
         if (command == "subscription_manager_remove_no_close")
         {
             using (var setup = new ClientNodeSetup())
