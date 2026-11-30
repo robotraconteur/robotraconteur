@@ -347,13 +347,51 @@ class LocalMessageTapImpl : public RR_ENABLE_SHARED_FROM_THIS<LocalMessageTapImp
         }
     }
 
+    // Errors such as EMFILE must not stop accepting connections. Retry after a delay.
+    void retry_accept(const RR_SHARED_PTR<detail::Tap_acceptor>& acceptor, bool all,
+                      const boost::system::error_code& error)
+    {
+        if (error == boost::asio::error::operation_aborted || !acceptor->acceptor.is_open())
+            return;
+        RR_SHARED_PTR<boost::asio::deadline_timer> timer(
+            new boost::asio::deadline_timer(*io_context, boost::posix_time::milliseconds(100)));
+        timer->async_wait(boost::bind(&LocalMessageTapImpl::handle_accept_retry, shared_from_this(), acceptor, all,
+                                      timer, boost::asio::placeholders::error));
+    }
+
+    void handle_accept_retry(const RR_SHARED_PTR<detail::Tap_acceptor>& acceptor, bool all,
+                             const RR_SHARED_PTR<boost::asio::deadline_timer>& timer,
+                             const boost::system::error_code& error)
+    {
+        RR_UNUSED(timer);
+        if (error || !is_open.load() || !acceptor->acceptor.is_open())
+            return;
+
+        RR_SHARED_PTR<detail::Tap_socket> socket1(new detail::Tap_socket(*io_context));
+        if (all)
+        {
+            acceptor->acceptor.async_accept(*socket1->socket,
+                                            boost::bind(&LocalMessageTapImpl::handle_accept_all, shared_from_this(),
+                                                        acceptor, socket1, boost::asio::placeholders::error));
+        }
+        else
+        {
+            acceptor->acceptor.async_accept(*socket1->socket,
+                                            boost::bind(&LocalMessageTapImpl::handle_accept_log, shared_from_this(),
+                                                        acceptor, socket1, boost::asio::placeholders::error));
+        }
+    }
+
     void handle_accept_all(const RR_SHARED_PTR<detail::Tap_acceptor>& acceptor,
                            const RR_SHARED_PTR<detail::Tap_socket>& socket, const boost::system::error_code& error)
     {
-        if (error)
-            return;
         if (!is_open.load())
             return;
+        if (error)
+        {
+            retry_accept(acceptor, true, error);
+            return;
+        }
 
         try
         {
@@ -377,10 +415,13 @@ class LocalMessageTapImpl : public RR_ENABLE_SHARED_FROM_THIS<LocalMessageTapImp
     void handle_accept_log(const RR_SHARED_PTR<detail::Tap_acceptor>& acceptor,
                            const RR_SHARED_PTR<detail::Tap_socket>& socket, const boost::system::error_code& error)
     {
-        if (error)
-            return;
         if (!is_open.load())
             return;
+        if (error)
+        {
+            retry_accept(acceptor, false, error);
+            return;
+        }
 
         try
         {
