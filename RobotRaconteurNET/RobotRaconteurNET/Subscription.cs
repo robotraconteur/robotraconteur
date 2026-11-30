@@ -363,10 +363,11 @@ public class ServiceSubscription
             var s = (ServiceSubscription)subscription1.Target;
             if (s == null)
                 return;
-            if (s.ClientDisconnected == null)
-                return;
 
             var client2 = s.DeleteClientStub(client);
+
+            if (s.ClientDisconnected == null)
+                return;
 
             try
             {

@@ -135,6 +135,52 @@ class Program
             return;
         }
 
+        if (command == "subscription_disconnect_stub")
+        {
+            using (var setup = new ServerNodeSetup("com.robotraconteur.testing.TestService2", 0,
+                                                   RobotRaconteurNodeSetupFlags.ENABLE_TCP_TRANSPORT |
+                                                       RobotRaconteurNodeSetupFlags.TCP_TRANSPORT_START_SERVER))
+            {
+                var port = setup.TcpTransport.GetListenPort();
+                RobotRaconteurTestServiceSupport2 sup = new RobotRaconteurTestServiceSupport2();
+                sup.RegisterServices(setup.TcpTransport);
+                string url = "rr+tcp://localhost:" + port.ToString() + "/?service=RobotRaconteurTestService2";
+
+                // No ClientDisconnected handler: the stub of a disconnected client must still be dropped
+                var subscription = RobotRaconteurNode.s.SubscribeService(url);
+                var stubs_field = typeof(ServiceSubscription)
+                                      .GetField("client_stubs", System.Reflection.BindingFlags.NonPublic |
+                                                                    System.Reflection.BindingFlags.Instance);
+                var stubs = (Dictionary<int, object>)stubs_field.GetValue(subscription);
+                var c1 = subscription.GetDefaultClientWait(10000);
+                RRAssert.IsTrue(stubs.Count == 1);
+                subscription.UpdateServiceURL(url, null, null, null, true);
+                bool ok = false;
+                for (int i = 0; i < 100; i++)
+                {
+                    object c2;
+                    if (subscription.TryGetDefaultClientWait(out c2, 1000) && !Object.ReferenceEquals(c2, c1))
+                    {
+                        int n;
+                        lock (subscription)
+                        {
+                            n = stubs.Count;
+                        }
+                        if (n == 1)
+                        {
+                            ok = true;
+                            break;
+                        }
+                    }
+                    System.Threading.Thread.Sleep(100);
+                }
+                RRAssert.IsTrue(ok);
+                subscription.Close();
+            }
+            Console.WriteLine("Test completed");
+            return;
+        }
+
         if (command == "subscription_async_default_client")
         {
             using (var setup = new ServerNodeSetup("com.robotraconteur.testing.TestService2", 0,
