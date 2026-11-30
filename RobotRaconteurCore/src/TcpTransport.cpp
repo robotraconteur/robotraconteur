@@ -1248,7 +1248,10 @@ void TcpWebSocketConnector::Connect3(
         return;
     }
 
-    socket->set_option(boost::asio::ip::tcp::socket::linger(true, 5));
+    // Non-throwing overload: an exception here would escape the asio handler without calling handler (the attach
+    // below sets linger again)
+    boost::system::error_code linger_ec;
+    socket->set_option(boost::asio::ip::tcp::socket::linger(true, 5), linger_ec);
 
     try
     {
@@ -1460,7 +1463,10 @@ void TcpWSSWebSocketConnector::Connect3(
         return;
     }
 
-    socket->set_option(boost::asio::ip::tcp::socket::linger(true, 5));
+    // Non-throwing overload: an exception here would escape the asio handler without calling handler (the attach
+    // below sets linger again)
+    boost::system::error_code linger_ec;
+    socket->set_option(boost::asio::ip::tcp::socket::linger(true, 5), linger_ec);
 
     try
     {
@@ -1705,7 +1711,10 @@ void TcpWSSWebSocketConnector::Connect3(
         return;
     }
 
-    socket->set_option(boost::asio::ip::tcp::socket::linger(true, 5));
+    // Non-throwing overload: an exception here would escape the asio handler without calling handler (the attach
+    // below sets linger again)
+    boost::system::error_code linger_ec;
+    socket->set_option(boost::asio::ip::tcp::socket::linger(true, 5), linger_ec);
 
     try
     {
