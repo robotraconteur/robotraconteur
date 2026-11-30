@@ -2794,6 +2794,13 @@ void TcpTransport::StartServer(const std::vector<boost::asio::ip::tcp::endpoint>
     catch (std::exception& exp)
     {
         ROBOTRACONTEUR_LOG_ERROR_COMPONENT(node, Transport, -1, "TcpTransport starting server failed: " << exp.what());
+        // Do not leave the endpoints that did start accepting connections after reporting the failure
+        BOOST_FOREACH (RR_SHARED_PTR<detail::TcpSocketAcceptor>& a1, acceptors)
+        {
+            boost::system::error_code close_ec;
+            a1->acceptor->close(close_ec);
+        }
+        acceptors.clear();
         throw;
     }
 
