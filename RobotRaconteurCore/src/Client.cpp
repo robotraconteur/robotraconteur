@@ -333,6 +333,27 @@ void ClientContext::AsyncFindObjRef(
 
     if (stub)
     {
+        if (!objecttype2.empty() && stub->RRType() != objecttype2)
+        {
+            // A typed lookup must check the requested type against the cached stub, as a fresh lookup does
+            lock.unlock();
+            lock2.unlock();
+            try
+            {
+                VerifyObjectImplements(stub->RRType(), objecttype2);
+            }
+            catch (std::exception& err)
+            {
+                ROBOTRACONTEUR_LOG_DEBUG_COMPONENT_PATH(node, Client, GetLocalEndpoint(), path, "",
+                                                        "Cached stub of type "
+                                                            << stub->RRType() << " does not implement " << objecttype2);
+                RR_SHARED_PTR<RobotRaconteurException> err1 =
+                    RobotRaconteurExceptionUtil::ExceptionToSharedPtr(err, MessageErrorType_ServiceError);
+                RobotRaconteurNode::TryPostToThreadPool(node, boost::bind(handler, RR_SHARED_PTR<RRObject>(), err1),
+                                                        true);
+                return;
+            }
+        }
         ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(node, Client, GetLocalEndpoint(), path, "", "Returning cached stub");
         RobotRaconteurNode::TryPostToThreadPool(
             node, boost::bind(handler, rr_cast<RRObject>(stub), RR_SHARED_PTR<RobotRaconteurException>()), true);
