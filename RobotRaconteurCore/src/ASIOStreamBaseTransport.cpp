@@ -1640,11 +1640,14 @@ void ASIOStreamBaseTransport::Close()
 
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT(node, Transport, GetLocalEndpoint(), "Close requested");
 
-    if (heartbeat_timer)
     {
+        // Check under the lock: heartbeat_timer_func uses it under the lock, and a concurrent Close() resets it
         boost::mutex::scoped_lock lock(heartbeat_timer_lock);
-        heartbeat_timer->cancel();
-        heartbeat_timer.reset();
+        if (heartbeat_timer)
+        {
+            heartbeat_timer->cancel();
+            heartbeat_timer.reset();
+        }
     }
 
     try
@@ -2454,7 +2457,7 @@ RR_INTRUSIVE_PTR<MessageEntry> ASIOStreamBaseTransport::ProcessStreamOpRequest(
                                                    "Server transport negotiated capabilities: "
                                                        << ASIOStreamBaseTransport_log_caps(ret_caps)
                                                        << " client requested capabilities: "
-                                                       << ASIOStreamBaseTransport_log_caps(ret_caps));
+                                                       << ASIOStreamBaseTransport_log_caps(caps_array1));
                 mmret->AddElement("capabilities", VectorToRRArray<uint32_t>(ret_caps));
             }
 
@@ -2794,7 +2797,7 @@ RR_SHARED_PTR<RRObject> ASIOStreamBaseTransport::UnpackStreamOpResponse(const RR
 
             if (message4_basic_caps)
             {
-                active_capabilities_message4_basic = message4_basic_caps | TransportCapabilityCode_MESSAGE2_BASIC_PAGE;
+                active_capabilities_message4_basic = message4_basic_caps | TransportCapabilityCode_MESSAGE4_BASIC_PAGE;
                 send_version4.store(true);
                 if (message4_string_caps)
                 {
