@@ -22,6 +22,7 @@ public class ServiceTestClient2
         testMemoryReadReplyLength();
         testNodeIDEquality();
         testScalarUnpackCount();
+        testServiceFactoryServiceDefParseError();
 
         connectService(url);
 
@@ -405,6 +406,37 @@ public class ServiceTestClient2
             throw new RuntimeException(e);
         }
         RRAssert.isTrue(closed_client[0] == connected[0]);
+    }
+
+    // The definition was stored before it was parsed, so after a parse error the next call returned the
+    // partially parsed definition
+    public static void testServiceFactoryServiceDefParseError()
+    {
+        ServiceFactory f =
+            new com.robotraconteur.testing.TestService1.com__robotraconteur__testing__TestService1Factory() {
+                @Override public String defString()
+                {
+                    return "service example.invaliddef\n\nstdver 0.10\n\nobject O\nproperty !bad\nend\n";
+                }
+            };
+        for (int i = 0; i < 2; i++)
+        {
+            boolean err = false;
+            try
+            {
+                f.serviceDef();
+            }
+            catch (RobotRaconteurException e)
+            {
+                err = true;
+            }
+            RRAssert.isTrue(err);
+        }
+        ServiceFactory f2 =
+            new com.robotraconteur.testing.TestService1.com__robotraconteur__testing__TestService1Factory();
+        ServiceDefinition d1 = f2.serviceDef();
+        RRAssert.isTrue(d1.getName().equals("com.robotraconteur.testing.TestService1"));
+        RRAssert.isTrue(f2.serviceDef() == d1);
     }
 
     private testroot3 r;

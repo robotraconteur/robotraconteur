@@ -14,6 +14,29 @@ using System.Threading.Tasks;
 
 namespace RobotRaconteurNETTest
 {
+// RobotRaconteurNodeSetup creates every ServiceFactory found in the loaded assemblies with the default
+// constructor, so that instance must stay a valid TestService1 factory
+class InvalidDefStringFactory
+    : com.robotraconteur.testing.TestService1.com__robotraconteur__testing__TestService1Factory
+{
+    bool invalid;
+
+    public InvalidDefStringFactory() : this(false)
+    {}
+
+    public InvalidDefStringFactory(bool invalid)
+    {
+        this.invalid = invalid;
+    }
+
+    public override string DefString()
+    {
+        if (!invalid)
+            return base.DefString();
+        return "service example.invaliddef\n\nstdver 0.10\n\nobject O\nproperty !bad\nend\n";
+    }
+}
+
 class TestCustomAuthenticator : IUserAuthenticator
 {
     PasswordFileUserAuthenticator native_authenticator =
@@ -131,6 +154,33 @@ class Program
                 RRAssert.IsTrue(disconnected);
                 subscription.Close();
             }
+            Console.WriteLine("Test completed");
+            return;
+        }
+
+        if (command == "servicefactory_servicedef_parse_error")
+        {
+            // The definition was stored before it was parsed, so after a parse error the next call returned the
+            // partially parsed definition
+            var f = new InvalidDefStringFactory(true);
+            for (int i = 0; i < 2; i++)
+            {
+                bool err = false;
+                try
+                {
+                    f.ServiceDef();
+                }
+                catch (RobotRaconteurException)
+                {
+                    err = true;
+                }
+                RRAssert.IsTrue(err);
+            }
+            var f2 = new com.robotraconteur.testing.TestService1.com__robotraconteur__testing__TestService1Factory();
+            var d1 = f2.ServiceDef();
+            RRAssert.IsTrue(d1.Name == "com.robotraconteur.testing.TestService1");
+            RRAssert.IsTrue(Object.ReferenceEquals(f2.ServiceDef(), d1));
+            RobotRaconteurNode.s.Shutdown();
             Console.WriteLine("Test completed");
             return;
         }
