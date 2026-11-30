@@ -1211,6 +1211,25 @@ void ServiceSubscription::ConnectRetry(const RR_SHARED_PTR<detail::ServiceSubscr
 
 void ServiceSubscription::ConnectRetry2(const RR_SHARED_PTR<detail::ServiceSubscription_client>& c2)
 {
+    // last_node_update only changes when Discovery fetches the node's service info, which it does not repeat while
+    // the node keeps announcing the same ServiceStateNonce. Treat the node as lost only once it has also left the
+    // discovery cache, or a client connected for over 65 s is dropped on its first reconnect attempt.
+    // Query Discovery before taking this_lock: Discovery calls into subscriptions while holding its own lock.
+    bool node_still_detected = false;
+    {
+        RR_SHARED_PTR<RobotRaconteurNode> n1 = node.lock();
+        if (n1 && !use_service_url)
+        {
+            NodeInfo2 info;
+            try
+            {
+                node_still_detected = n1->TryGetDetectedNodeCacheInfo(c2->nodeid, info);
+            }
+            catch (std::exception&)
+            {}
+        }
+    }
+
     boost::mutex::scoped_lock lock(this_lock);
 
     c2->retry_timer.reset();
@@ -1222,7 +1241,8 @@ void ServiceSubscription::ConnectRetry2(const RR_SHARED_PTR<detail::ServiceSubsc
     if (!active)
         return;
 
-    if (!use_service_url && (n->NowNodeTime() > (c2->last_node_update + boost::posix_time::seconds(65))))
+    if (!use_service_url && !node_still_detected &&
+        (n->NowNodeTime() > (c2->last_node_update + boost::posix_time::seconds(65))))
     {
         ROBOTRACONTEUR_LOG_TRACE_COMPONENT(node, Subscription, -1,
                                            "ServiceSubscription retry for service \""
