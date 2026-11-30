@@ -4289,6 +4289,13 @@ void ServiceSubscriptionManager::Init(const std::vector<ServiceSubscriptionManag
     boost::mutex::scoped_lock lock(this_lock);
     BOOST_FOREACH (const ServiceSubscriptionManagerDetails& e, details)
     {
+        // A name that is already in use keeps its subscription. Do not start one that nothing could close
+        if (subscriptions.find(e.Name) != subscriptions.end())
+        {
+            ROBOTRACONTEUR_LOG_WARNING_COMPONENT(
+                node, Subscription, -1, "ServiceSubscriptionManager subscription \"" << e.Name << "\" already exists");
+            continue;
+        }
         RR_SHARED_PTR<ServiceSubscription> sub = CreateSubscription(e);
         detail::ServiceSubscriptionManager_subscription s;
         s.subscription = sub;
@@ -4300,6 +4307,14 @@ void ServiceSubscriptionManager::Init(const std::vector<ServiceSubscriptionManag
 void ServiceSubscriptionManager::AddSubscription(const ServiceSubscriptionManagerDetails& details)
 {
     boost::mutex::scoped_lock lock(this_lock);
+    // A name that is already in use keeps its subscription. Do not start one that nothing could close
+    if (subscriptions.find(details.Name) != subscriptions.end())
+    {
+        ROBOTRACONTEUR_LOG_WARNING_COMPONENT(node, Subscription, -1,
+                                             "ServiceSubscriptionManager subscription \"" << details.Name
+                                                                                          << "\" already exists");
+        return;
+    }
     RR_SHARED_PTR<ServiceSubscription> sub = CreateSubscription(details);
     detail::ServiceSubscriptionManager_subscription s;
     s.subscription = sub;
