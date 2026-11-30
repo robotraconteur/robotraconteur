@@ -101,6 +101,9 @@ rrconfiguretest(test_net_subscription_release_client "${RR_NET_TEST_CMD}" "test_
 rrconfiguretest(test_net_subscription_async_default_client "${RR_NET_TEST_CMD}" "test_prog" ARGS
                 "${RR_NET_TEST_CMD_ARGS} subscription_async_default_client")
 
+rrconfiguretest(test_net_exit_without_shutdown "${RR_NET_TEST_CMD}" "test_prog" ARGS
+                "${RR_NET_TEST_CMD_ARGS} exit_without_shutdown")
+
 rrconfiguretest(test_net_varvalue_bool_complex "${RR_NET_TEST_CMD}" "test_prog" ARGS
                 "${RR_NET_TEST_CMD_ARGS} varvalue_bool_complex")
 

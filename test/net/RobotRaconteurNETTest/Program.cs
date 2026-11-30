@@ -168,6 +168,15 @@ class Program
             return;
         }
 
+        if (command == "exit_without_shutdown")
+        {
+            // Main set an exception handler; returning without RobotRaconteurNode.s.Shutdown() must not crash
+            // when the native node is destroyed at process exit
+            var v = new RobotRaconteurVersion(1, 2, 3, 4);
+            Console.WriteLine("Test completed " + v.ToString());
+            return;
+        }
+
         if (command == "varvalue_bool_complex")
         {
             var b = new bool[] { true, false, true };
