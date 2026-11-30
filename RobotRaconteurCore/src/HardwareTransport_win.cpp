@@ -704,6 +704,9 @@ void WinUsbDevice_Claim::ClearHalt(uint8_t ep)
 
     if (!device_handle)
         return;
+
+    // WinUSB's equivalent of libusb_clear_halt
+    f->WinUsb_ResetPipe(device_handle->hInterface.get(), ep);
 }
 
 // WinUsbDevice
@@ -817,6 +820,10 @@ std::list<BluetoothConnector<SOCKADDR_BTH, AF_BTH, BTHPROTO_RFCOMM>::device_info
             continue;
 
         SOCKADDR_BTH b = *((SOCKADDR_BTH*)pwsaResults->lpcsaBuffer->RemoteAddr.lpSockaddr);
+
+        // A result without an SDP record blob cannot be a Robot Raconteur service
+        if (!pwsaResults->lpBlob)
+            continue;
 
         boost::asio::mutable_buffer raw_record(pwsaResults->lpBlob->pBlobData, pwsaResults->lpBlob->cbSize);
 
@@ -1449,11 +1456,7 @@ void HardwareTransport_win_discovery::OnBluetoothChanged_win(GUID guid, DWORD ev
         }
         if (IsEqualGUID(guid, GUID_BLUETOOTH_RADIO_OUT_OF_RANGE))
         {
-            SOCKADDR_BTH addr;
-            ZeroMemory(&addr, sizeof(addr));
-            addr.addressFamily = AF_BTH;
-            addr.btAddr = *reinterpret_cast<BTH_ADDR*>(buf);
-
+            // Nothing to probe for a device that went away; its discovery entries expire on their own
             return;
         }
         if (IsEqualGUID(guid, GUID_BLUETOOTH_HCI_EVENT))

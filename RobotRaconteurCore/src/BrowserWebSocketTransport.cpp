@@ -290,6 +290,8 @@ BrowserWebSocketTransportConnection::BrowserWebSocketTransportConnection(
     this->HeartbeatPeriod = parent->GetDefaultHeartbeatPeriod();
     this->max_message_size = parent->GetMaxMessageSize();
     this->closing = false;
+    // No WebSocket yet: Close() and the read/write functions test the handle
+    this->socket = -1;
 }
 
 EM_BOOL websocket_open_callback_func(int eventType, const EmscriptenWebSocketOpenEvent* websocketEvent, void* userData)
