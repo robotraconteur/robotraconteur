@@ -710,6 +710,9 @@ class RRArray : public RRBaseArray
     template <typename T2>
     RRArray<T>& operator=(const RRArray<T2>& rhs)
     {
+        // Copying a longer array would write past the end of this one
+        if (static_cast<size_t>(rhs.end() - rhs.begin()) > size())
+            throw OutOfRangeException("Array is incorrect size");
         std::copy(rhs.begin(), rhs.end(), begin());
         return *this;
     }
@@ -2375,19 +2378,22 @@ class RRNamedArray : public RRNamedBaseArray
 
     // iterator support
 
+    // The numeric array is viewed as `namedarray` elements through void_ptr(), as operator[] does (a static_cast from
+    // the numeric element pointer does not compile)
+
     /** @brief returns an iterator to the beginning */
-    iterator begin() { return static_cast<T*>(rr_array->begin()); }
+    iterator begin() { return static_cast<T*>(rr_array->void_ptr()); }
     /** @brief returns an iterator to the beginning */
-    const_iterator begin() const { return static_cast<const T*>(rr_array->begin()); }
+    const_iterator begin() const { return static_cast<const T*>(rr_array->void_ptr()); }
     /** @brief returns an iterator to the beginning */
-    const_iterator cbegin() const { return static_cast<const T*>(rr_array->begin()); }
+    const_iterator cbegin() const { return begin(); }
 
     /** @brief returns an iterator to the end */
-    iterator end() { return static_cast<T*>(rr_array->end()); }
+    iterator end() { return begin() + size(); }
     /** @brief returns an iterator to the end */
-    const_iterator end() const { return static_cast<T*>(rr_array->end()); }
+    const_iterator end() const { return begin() + size(); }
     /** @brief returns an iterator to the end */
-    const_iterator cend() const { return static_cast<T*>(rr_array->end()); }
+    const_iterator cend() const { return end(); }
 
     /** reverse_iterator */
     typedef boost::reverse_iterator<iterator> reverse_iterator;
