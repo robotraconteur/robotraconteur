@@ -1046,7 +1046,7 @@ Close the transport. Done automatically by node shutdown.
 %feature("docstring") RobotRaconteur::TcpTransport::EnableNodeDiscoveryListening(uint32_t flags=(IPNodeDiscoveryFlags_LINK_LOCAL)) """
 Enable node discovery listening
 
-By default enables listining on IPv6 link-local scope
+By default enables listening on IPv6 link-local scope
 
 See IPNodeDiscoveryFlags constants
 
