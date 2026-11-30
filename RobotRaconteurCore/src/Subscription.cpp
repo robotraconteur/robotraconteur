@@ -1958,7 +1958,7 @@ void ServiceSubscription::UpdateServiceByType(const std::vector<std::string>& se
     }
     RR_SHARED_PTR<Timer> t =
         n->CreateTimer(boost::posix_time::milliseconds(250),
-                       boost::bind(&detail::Discovery::DoUpdateAllDetectedServices, d, shared_from_this()));
+                       boost::bind(&detail::Discovery::DoUpdateAllDetectedServices, d, shared_from_this()), true);
     t->Start();
 }
 
