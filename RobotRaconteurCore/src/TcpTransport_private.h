@@ -375,6 +375,8 @@ class TcpWebSocketConnector : public RR_ENABLE_SHARED_FROM_THIS<TcpWebSocketConn
     std::string url;
     std::string ws_url;
     RR_WEAK_PTR<RobotRaconteurNode> node;
+    // Limits the HTTP upgrade after the TCP connect (the TCP connector's timer stops at connect)
+    RR_SHARED_PTR<boost::asio::deadline_timer> handshake_timer;
 
     void Connect4(const RR_SHARED_PTR<RobotRaconteurException>& err,
                   const RR_SHARED_PTR<ITransportConnection>& connection,
@@ -413,6 +415,8 @@ class TcpWSSWebSocketConnector : public RR_ENABLE_SHARED_FROM_THIS<TcpWSSWebSock
     std::string ws_url;
     std::string servername;
     RR_WEAK_PTR<RobotRaconteurNode> node;
+    // Limits the TLS handshake and HTTP upgrade after the TCP connect (the TCP connector's timer stops at connect)
+    RR_SHARED_PTR<boost::asio::deadline_timer> handshake_timer;
 
   protected:
     void Connect4(const RR_SHARED_PTR<RobotRaconteurException>& err,
@@ -463,6 +467,8 @@ class TcpWSSWebSocketConnector : public RR_ENABLE_SHARED_FROM_THIS<TcpWSSWebSock
     RR_SHARED_PTR<boost::asio::ssl::context> context;
 
     RR_WEAK_PTR<RobotRaconteurNode> node;
+    // Limits the TLS handshake and HTTP upgrade after the TCP connect (the TCP connector's timer stops at connect)
+    RR_SHARED_PTR<boost::asio::deadline_timer> handshake_timer;
 
     void Connect4(
         const RR_SHARED_PTR<RobotRaconteurException>& err, const RR_SHARED_PTR<ITransportConnection>& connection,
