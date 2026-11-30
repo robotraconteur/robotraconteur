@@ -1322,6 +1322,13 @@ void UsbDevice_Claim::ConnectionClosed(const RR_SHARED_PTR<UsbDeviceTransportCon
                                        boost::bind(&UsbDevice_Claim::ConnectionClosed1, shared_from_this(),
                                                    RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2), buf));
         }
+        else
+        {
+            // The device closed the stream, so no CLOSE_STREAM transfer is sent and ConnectionClosed1 will not run:
+            // release the claim here once the last stream is gone
+            boost::mutex::scoped_lock lock(this_lock);
+            CleanupConnections();
+        }
     }
     catch (std::exception&)
     {}
