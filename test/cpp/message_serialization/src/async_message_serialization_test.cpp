@@ -758,6 +758,96 @@ TEST(AsyncMessageReaderTest, ReadPastSectionLimitRejected)
     }
 }
 
+// Write m with AsyncMessageWriter::Write4 the way ASIOStreamBaseTransport sends: a work buffer of bufsize bytes per
+// call, with the quota from WriteRemaining(). Each call must make progress, or the send never finishes. Returns the
+// serialized message, or an empty vector on failure
+static std::vector<uint8_t> AsyncWriteChunked4(const RR_INTRUSIVE_PTR<Message>& m, size_t bufsize)
+{
+    RR_SHARED_PTR<AsyncMessageWriter> w = AsyncMessageWriter::CreateInstance();
+    w->Reset();
+    w->BeginWrite(m, 4);
+    std::vector<uint8_t> out;
+    std::vector<uint8_t> sendbuf(bufsize);
+    size_t quota = m->ComputeSize4();
+    for (size_t iter = 0; iter < 100000; iter++)
+    {
+        mutable_buffers work_bufs;
+        work_bufs.push_back(boost::asio::buffer(&sendbuf[0], sendbuf.size()));
+        size_t work_bufs_used = 0;
+        const_buffers write_bufs;
+        AsyncMessageWriter::return_type ret = w->Write4(quota, work_bufs, work_bufs_used, write_bufs);
+        size_t n = 0;
+        for (const_buffers::iterator e = write_bufs.begin(); e != write_bufs.end(); ++e)
+        {
+            const uint8_t* d = RR_BOOST_ASIO_BUFFER_CAST(const uint8_t*, *e);
+            out.insert(out.end(), d, d + boost::asio::buffer_size(*e));
+            n += boost::asio::buffer_size(*e);
+        }
+        if (ret != AsyncMessageWriter::WriteReturn_continue)
+            return out;
+        if (n == 0)
+        {
+            ADD_FAILURE() << "Async writer made no progress after " << out.size() << " bytes (buffer " << bufsize
+                          << ")";
+            return std::vector<uint8_t>();
+        }
+        quota = w->WriteRemaining();
+    }
+    ADD_FAILURE() << "Async writer did not finish the message";
+    return std::vector<uint8_t>();
+}
+
+// Extended fields longer than the transport's 4096-byte send buffer. The writer required room for the whole field
+// at once, so it stopped making progress and the send never completed
+TEST(AsyncMessageWriterTest, LargeExtendedFieldsChunked)
+{
+    const size_t ext_lens[] = {100, 4000, 5000, 20000};
+    const size_t bufsizes[] = {64, 4096};
+    for (size_t i = 0; i < sizeof(ext_lens) / sizeof(ext_lens[0]); i++)
+    {
+        for (size_t field = 0; field < 3; field++)
+        {
+            RR_INTRUSIVE_PTR<Message> m = CreateMessage();
+            m->header = CreateMessageHeader();
+            RR_INTRUSIVE_PTR<MessageEntry> e = CreateMessageEntry(MessageEntryType_FunctionCallReq, "func");
+            e->ServicePath = "svc";
+            e->AddElement("d", AllocateRRArray<double>(1000));
+            m->entries.push_back(e);
+
+            std::vector<uint8_t> ext(ext_lens[i]);
+            for (size_t j = 0; j < ext.size(); j++)
+                ext[j] = static_cast<uint8_t>(j * 13 + field);
+
+            switch (field)
+            {
+            case 0:
+                m->header->MessageFlags |= MessageFlags_EXTENDED;
+                m->header->Extended = ext;
+                break;
+            case 1:
+                e->EntryFlags |= MessageEntryFlags_EXTENDED;
+                e->Extended = ext;
+                break;
+            default:
+                e->elements.at(0)->ElementFlags |= MessageElementFlags_EXTENDED;
+                e->elements.at(0)->Extended = ext;
+                break;
+            }
+
+            for (size_t b = 0; b < sizeof(bufsizes) / sizeof(bufsizes[0]); b++)
+            {
+                std::vector<uint8_t> buf = AsyncWriteChunked4(m, bufsizes[b]);
+                ASSERT_EQ(buf.size(), m->ComputeSize4())
+                    << "extended length " << ext_lens[i] << " field " << field << " buffer " << bufsizes[b];
+                ArrayBinaryReader r(&buf[0], 0, buf.size());
+                RR_INTRUSIVE_PTR<Message> m2 = CreateMessage();
+                m2->Read4(r);
+                CompareMessage(m, m2);
+            }
+        }
+    }
+}
+
 int main(int argc, char* argv[])
 {
     testing::InitGoogleTest(&argc, argv);
