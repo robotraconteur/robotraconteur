@@ -325,3 +325,4 @@ emsdk
 lwebsocket
 DHAVE
 embind
+streamop

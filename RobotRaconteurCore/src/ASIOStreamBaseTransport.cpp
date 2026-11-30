@@ -169,7 +169,10 @@ void ASIOStreamBaseTransport::AsyncAttachStream(
     {
         ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(node, Transport, GetLocalEndpoint(),
                                            "AsyncAttachStream failed: " << e.what());
-        detail::InvokeHandlerWithException(node, callback, e, MessageErrorType_ConnectionError);
+        // Post, do not invoke: the caller may hold a lock that the handler takes (TcpConnector::connected_callback
+        // holds this_lock while attaching, and its handler calls handle_error). If the node is already released
+        // there is no one left to notify, so do not throw.
+        detail::PostHandlerWithException(node, callback, e, MessageErrorType_ConnectionError, true, false);
     }
 }
 
