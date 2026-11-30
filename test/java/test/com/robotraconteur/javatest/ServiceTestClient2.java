@@ -20,6 +20,7 @@ public class ServiceTestClient2
         testEnumContainers();
         testNamedArrayStubLength();
         testMemoryReadReplyLength();
+        testNodeIDEquality();
 
         connectService(url);
 
@@ -281,6 +282,28 @@ public class ServiceTestClient2
             buffer, new PodMultiDimArray(new int[] {2, 1}, testpod2_array(2)), new long[] {2, 1}));
         RRAssert.isTrue(MemoryClientBufferTestAccess.<testpod2[]>podMultiDimArrayReadRejected(
             buffer, new PodMultiDimArray(new int[] {3, 1}, testpod2_array(3)), new long[] {2, 1}));
+    }
+
+    // Two NodeID objects for the same node must be equal keys; equals must not throw for other types
+    public static void testNodeIDEquality()
+    {
+        NodeID a = NodeID.newUniqueID();
+        NodeID b = new NodeID(a.toString());
+        RRAssert.isTrue(a.equals((Object)b));
+        RRAssert.isTrue(a.hashCode() == b.hashCode());
+        RRAssert.isTrue(!a.equals((Object)NodeID.newUniqueID()));
+        RRAssert.isTrue(!a.equals((Object)null));
+        RRAssert.isTrue(!a.equals((Object) "x"));
+        HashSet<NodeID> s = new HashSet<NodeID>();
+        s.add(a);
+        RRAssert.isTrue(s.contains(b));
+
+        ServiceSubscriptionClientID c1 = new ServiceSubscriptionClientID(a, "s");
+        ServiceSubscriptionClientID c2 = new ServiceSubscriptionClientID(b, "s");
+        RRAssert.isTrue(c1.equals(c2));
+        RRAssert.isTrue(c1.hashCode() == c2.hashCode());
+        RRAssert.isTrue(!c1.equals(null));
+        RRAssert.isTrue(!c1.equals("x"));
     }
 
     private testroot3 r;
