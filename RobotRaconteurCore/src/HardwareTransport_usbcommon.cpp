@@ -1164,7 +1164,6 @@ void UsbDevice_Claim::AsyncCreateTransportConnection6(
         handler)
 {
     RR_UNUSED(url_res);
-    RR_UNUSED(bytes_transferred);
     try
     {
         boost::mutex::scoped_lock lock(this_lock);
@@ -1185,12 +1184,24 @@ void UsbDevice_Claim::AsyncCreateTransportConnection6(
             return;
         }
 
-        int32_t id = *reinterpret_cast<int32_t*>(buf.get());
+        // A reply shorter than the 4-byte stream id leaves the buffer uninitialized
+        int32_t id = -1;
+        if (bytes_transferred >= sizeof(id))
+        {
+            memcpy(&id, buf.get(), sizeof(id));
+        }
 
         if (id < 0)
         {
+            // The device refused this stream: fail only this connection, not every pending connection on the claim,
+            // and run the handler after releasing this_lock
             CleanupConnections();
-            AsyncCreateTransportConnection_err(handler);
+            lock.unlock();
+            RobotRaconteurNode::TryPostToThreadPool(
+                node,
+                boost::bind(handler, RR_SHARED_PTR<ITransportConnection>(),
+                            RR_MAKE_SHARED<ConnectionException>("USB device refused the stream connection")),
+                true);
             return;
         }
 
