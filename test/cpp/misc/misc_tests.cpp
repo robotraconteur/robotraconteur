@@ -1354,6 +1354,18 @@ TEST(RobotRaconteurMisc, PasswordVerifiedClientWithoutTransport)
                  AuthenticationException);
 }
 
+// Blank lines with whitespace (a CRLF file's "\r") and short lines reached g.at(1) / g.at(2) and threw
+// std::out_of_range instead of being skipped or reported as an invalid file
+TEST(RobotRaconteurMisc, PasswordFileBlankAndShortLines)
+{
+    // testpass1
+    std::string authdata = "testuser1 0b91dec4fe98266a03b136b59219d0d6 objectlock\r\n\r\n  \t\n";
+    EXPECT_NO_THROW(RR_MAKE_SHARED<PasswordFileUserAuthenticator>(authdata));
+
+    EXPECT_THROW(RR_MAKE_SHARED<PasswordFileUserAuthenticator>("testuser1 0b91dec4fe98266a03b136b59219d0d6\n"),
+                 InvalidArgumentException);
+}
+
 namespace
 {
 class WireUnicastReceiverPeekTest : public WireUnicastReceiver<int32_t>
