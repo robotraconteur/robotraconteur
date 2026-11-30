@@ -1290,6 +1290,11 @@ void ClientContext::MessageEntryReceived(const RR_INTRUSIVE_PTR<MessageEntry>& m
                     t->timer->TryStop();
 
                 t->evt->Set();
+
+                // Claim the request in the same locked section that finds it. A timeout or send error that runs
+                // between here and the handler call would otherwise also find it and invoke the handler
+                if (t->handler)
+                    outstanding_requests.erase(e1);
             }
             catch (std::exception&)
             {
@@ -1305,7 +1310,6 @@ void ClientContext::MessageEntryReceived(const RR_INTRUSIVE_PTR<MessageEntry>& m
 
                         {
                             boost::mutex::scoped_lock lock(outstanding_requests_lock);
-                            outstanding_requests.erase(requestid);
 
                             try
                             {

@@ -1414,6 +1414,11 @@ RR_INTRUSIVE_PTR<MessageEntry> ServerContext::ProcessMessageEntry(const RR_INTRU
 
                 t->evt->Set();
                 noreturn = true;
+
+                // Claim the request in the same locked section that finds it, so a timeout or send error that runs
+                // before the handler call below cannot also invoke the handler
+                if (t->handler)
+                    outstanding_requests.erase(e1);
             }
 
             if (t)
@@ -1422,12 +1427,6 @@ RR_INTRUSIVE_PTR<MessageEntry> ServerContext::ProcessMessageEntry(const RR_INTRU
                 {
                     if (t->handler)
                     {
-
-                        {
-                            boost::mutex::scoped_lock lock(outstanding_requests_lock);
-                            outstanding_requests.erase(requestid);
-                        }
-
                         if (m->Error == MessageErrorType_None)
                         {
                             ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(
