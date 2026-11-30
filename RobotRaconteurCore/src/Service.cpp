@@ -1548,6 +1548,9 @@ void ServerContext::AsyncProcessCallbackRequest(
 void ServerContext::AsyncProcessCallbackRequest_err(const RR_SHARED_PTR<RobotRaconteurException>& error,
                                                     uint32_t endpoint, uint32_t requestid)
 {
+    // Send completion handler: no error means the request was sent, the handler waits for the reply
+    if (!error)
+        return;
 
     try
     {

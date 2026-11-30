@@ -325,4 +325,5 @@ emsdk
 lwebsocket
 DHAVE
 embind
+rrnamedarray
 streamop
