@@ -77,6 +77,8 @@ rr_service_test_add_test(endpoint_user_race SRC endpoint_user_race_test.cpp)
 rr_service_test_add_test(monitor_exit_lock SRC monitor_exit_lock_test.cpp)
 rr_service_test_add_test(node_setup_require_tls_window SRC node_setup_require_tls_window_test.cpp)
 
+rr_service_test_add_test(monitor_exit_spin SRC monitor_exit_spin_test.cpp)
+
 rr_service_test_add_exe(server SRC test_server.cpp service_test_utils.cpp)
 
 rr_service_test_add_exe(findservicebytype SRC findservicebytype.cpp)
