@@ -988,12 +988,25 @@ void ServerContext::SetBaseObject(boost::string_ref name, const RR_SHARED_PTR<RR
             SetSecurityPolicy(policy);
         }
 
+        // Restore the caller's values afterwards, also when CreateSkel throws
+        std::string* prev_path = m_CurrentServicePath.release();
+        RR_SHARED_PTR<ServerContext>* prev_context = m_CurrentServerContext.release();
         // NOLINTBEGIN(cppcoreguidelines-owning-memory)
         m_CurrentServicePath.reset(new std::string(name.to_string()));
         m_CurrentServerContext.reset(new RR_SHARED_PTR<ServerContext>(shared_from_this()));
         // NOLINTEND(cppcoreguidelines-owning-memory)
 
-        RR_SHARED_PTR<ServiceSkel> s = GetServiceDef()->CreateSkel(o->RRType(), name, o, shared_from_this());
+        RR_SHARED_PTR<ServiceSkel> s;
+        try
+        {
+            s = GetServiceDef()->CreateSkel(o->RRType(), name, o, shared_from_this());
+        }
+        catch (...)
+        {
+            m_CurrentServicePath.reset(prev_path);
+            m_CurrentServerContext.reset(prev_context);
+            throw;
+        }
 
         m_RootObjectType = RR_MOVE(o->RRType());
         base_object_set = true;
@@ -1003,9 +1016,8 @@ void ServerContext::SetBaseObject(boost::string_ref name, const RR_SHARED_PTR<RR
             skels.insert(std::make_pair(name, s));
         }
 
-        m_CurrentServicePath.reset(0);
-
-        m_CurrentServerContext.reset(0);
+        m_CurrentServicePath.reset(prev_path);
+        m_CurrentServerContext.reset(prev_context);
 
         ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(node, Service, -1, name, "",
                                                 "SetBaseObject completed successfully for service \""
@@ -1083,15 +1095,29 @@ RR_SHARED_PTR<ServiceSkel> ServerContext::GetObjectSkel(MessageStringRef service
                 if (skel1 == 0)
                 {
 
+                    // Set the parent's path for GetSubObj, then restore the values of the request being processed
+                    // (ProcessMessageEntry set them, and the member handler that runs next needs them), also when
+                    // GetSubObj throws
+                    std::string* prev_path = m_CurrentServicePath.release();
+                    RR_SHARED_PTR<ServerContext>* prev_context = m_CurrentServerContext.release();
                     // NOLINTBEGIN(cppcoreguidelines-owning-memory)
                     m_CurrentServicePath.reset(new std::string(RR_MOVE(ppath1)));
                     m_CurrentServerContext.reset(new RR_SHARED_PTR<ServerContext>(shared_from_this()));
                     // NOLINTEND(cppcoreguidelines-owning-memory)
-                    RR_SHARED_PTR<RRObject> obj1 = skel->GetSubObj(p.at(i));
+                    RR_SHARED_PTR<RRObject> obj1;
+                    try
+                    {
+                        obj1 = skel->GetSubObj(p.at(i));
+                    }
+                    catch (...)
+                    {
+                        m_CurrentServicePath.reset(prev_path);
+                        m_CurrentServerContext.reset(prev_context);
+                        throw;
+                    }
 
-                    m_CurrentServicePath.reset(0);
-
-                    m_CurrentServerContext.reset(0);
+                    m_CurrentServicePath.reset(prev_path);
+                    m_CurrentServerContext.reset(prev_context);
 
                     if (!obj1)
                     {
