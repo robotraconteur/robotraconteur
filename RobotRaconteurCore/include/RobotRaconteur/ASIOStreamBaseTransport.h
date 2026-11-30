@@ -112,7 +112,7 @@ class ASIOStreamBaseTransport : public ITransportConnection, public RR_ENABLE_SH
     boost::function<void(const RR_SHARED_PTR<RRObject>&, const RR_SHARED_PTR<RobotRaconteurException>&)>
         streamop_callback;
     std::queue<boost::tuple<
-        std::string, const RR_SHARED_PTR<RRObject>&,
+        std::string, RR_SHARED_PTR<RRObject>,
         boost::function<void(const RR_SHARED_PTR<RRObject>&, const RR_SHARED_PTR<RobotRaconteurException>&)> > >
         streamop_queue;
 

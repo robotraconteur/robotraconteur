@@ -1728,7 +1728,7 @@ void ASIOStreamBaseTransport::Close()
     while (!streamop_queue.empty())
     {
         boost::tuple<
-            std::string, const RR_SHARED_PTR<RRObject>&,
+            std::string, RR_SHARED_PTR<RRObject>,
             boost::function<void(const RR_SHARED_PTR<RRObject>&, const RR_SHARED_PTR<RobotRaconteurException>&)> >
             d = streamop_queue.front();
         streamop_queue.pop();
@@ -2316,7 +2316,7 @@ void ASIOStreamBaseTransport::StreamOp_EndSendMessage(const RR_SHARED_PTR<RobotR
             }
             if (!streamop_queue.empty())
             {
-                boost::tuple<std::string, const RR_SHARED_PTR<RRObject>&,
+                boost::tuple<std::string, RR_SHARED_PTR<RRObject>,
                              boost::function<void(const RR_SHARED_PTR<RRObject>&,
                                                   const RR_SHARED_PTR<RobotRaconteurException>&)> >
                     d = streamop_queue.front();
@@ -2358,7 +2358,7 @@ void ASIOStreamBaseTransport::StreamOp_timercallback(RR_WEAK_PTR<ASIOStreamBaseT
 
             while (!t2->streamop_queue.empty())
             {
-                boost::tuple<std::string, const RR_SHARED_PTR<RRObject>&,
+                boost::tuple<std::string, RR_SHARED_PTR<RRObject>,
                              boost::function<void(const RR_SHARED_PTR<RRObject>&,
                                                   const RR_SHARED_PTR<RobotRaconteurException>&)> >
                     d = t2->streamop_queue.front();
@@ -2598,7 +2598,7 @@ void ASIOStreamBaseTransport::StreamOpMessageReceived(const RR_INTRUSIVE_PTR<Mes
             }
             while (!streamop_queue.empty())
             {
-                boost::tuple<std::string, const RR_SHARED_PTR<RRObject>&,
+                boost::tuple<std::string, RR_SHARED_PTR<RRObject>,
                              boost::function<void(const RR_SHARED_PTR<RRObject>&,
                                                   const RR_SHARED_PTR<RobotRaconteurException>&)> >
                     d = streamop_queue.front();
