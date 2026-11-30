@@ -6020,9 +6020,11 @@ bool TcpTransportConnection::IsSecurePeerIdentityVerified()
 
 std::string TcpTransportConnection::GetSecurePeerIdentity()
 {
-    boost::shared_lock<boost::shared_mutex> lock2(RemoteNodeID_lock);
+    // IsSecurePeerIdentityVerified takes RemoteNodeID_lock itself. Taking the shared lock twice on one thread
+    // deadlocks once a writer is waiting for it, so check before taking the lock here
     if (!IsSecurePeerIdentityVerified())
         throw AuthenticationException("Peer identity is not verified");
+    boost::shared_lock<boost::shared_mutex> lock2(RemoteNodeID_lock);
     return RemoteNodeID.ToString();
 }
 
