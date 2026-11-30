@@ -410,9 +410,15 @@ void RobotRaconteurNode::Shutdown()
         }
 
         {
-            boost::unique_lock<boost::shared_mutex> lock(services_lock);
+            // Close the services outside services_lock: Close() runs listeners and service object destructors that
+            // may call back into the node
+            RR_UNORDERED_MAP<std::string, RR_SHARED_PTR<ServerContext> > services1;
+            {
+                boost::unique_lock<boost::shared_mutex> lock(services_lock);
+                services1.swap(services);
+            }
 
-            BOOST_FOREACH (RR_SHARED_PTR<ServerContext>& e, services | boost::adaptors::map_values)
+            BOOST_FOREACH (RR_SHARED_PTR<ServerContext>& e, services1 | boost::adaptors::map_values)
             {
                 try
                 {
@@ -421,8 +427,6 @@ void RobotRaconteurNode::Shutdown()
                 catch (std::exception&)
                 {}
             }
-
-            services.clear();
         }
 
         // cSpell: ignore endpointsv
@@ -924,17 +928,28 @@ RR_SHARED_PTR<ServerContext> RobotRaconteurNode::RegisterService(
     RR_SHARED_PTR<ServerContext> c;
 
     {
-        boost::unique_lock<boost::shared_mutex> lock(services_lock);
-
+        boost::shared_lock<boost::shared_mutex> lock(services_lock);
         if (services.count(name.to_string()) != 0)
         {
             ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(weak_this, Node, -1, "Service name \"" << name << "\" in use");
             throw InvalidOperationException("Service name in use");
         }
+    }
 
-        c = RR_MAKE_SHARED<ServerContext>(GetServiceType(servicetype), shared_from_this());
-        c->SetBaseObject(name, obj, securitypolicy);
+    // SetBaseObject runs the service object's RRServiceObjectInit (user code), so it must not run under
+    // services_lock: a call back into the node (GetService, GetRegisteredServiceNames, ...) would deadlock
+    c = RR_MAKE_SHARED<ServerContext>(GetServiceType(servicetype), shared_from_this());
+    c->SetBaseObject(name, obj, securitypolicy);
 
+    {
+        boost::unique_lock<boost::shared_mutex> lock(services_lock);
+        if (services.count(name.to_string()) != 0)
+        {
+            lock.unlock();
+            ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(weak_this, Node, -1, "Service name \"" << name << "\" in use");
+            c->Close();
+            throw InvalidOperationException("Service name in use");
+        }
         services.insert(make_pair(RR_MOVE(name.to_string()), c));
     }
 
@@ -955,19 +970,25 @@ RR_SHARED_PTR<ServerContext> RobotRaconteurNode::RegisterService(const RR_SHARED
         throw InvalidArgumentException("\"" + c->GetServiceName() + "\" is an invalid NodeName");
     }
 
+    RR_SHARED_PTR<ServerContext> old_service;
     {
         boost::unique_lock<boost::shared_mutex> lock(services_lock);
         RR_UNORDERED_MAP<std::string, RR_SHARED_PTR<ServerContext> >::iterator e1 = services.find(c->GetServiceName());
         if (e1 != services.end())
         {
-            // Close the old service here: CloseService() would lock services_lock again
-            RR_SHARED_PTR<ServerContext> old_service = e1->second;
-            old_service->Close();
+            old_service = e1->second;
             services.erase(e1);
-            ROBOTRACONTEUR_LOG_INFO_COMPONENT(weak_this, Node, -1, "Service \"" << c->GetServiceName() << "\" closed");
         }
 
         services.insert(std::make_pair(c->GetServiceName(), c));
+    }
+
+    // Close the replaced service outside services_lock: Close() runs listeners and service object destructors (user
+    // code) that may call back into the node
+    if (old_service)
+    {
+        old_service->Close();
+        ROBOTRACONTEUR_LOG_INFO_COMPONENT(weak_this, Node, -1, "Service \"" << c->GetServiceName() << "\" closed");
     }
 
     UpdateServiceStateNonce();
@@ -991,9 +1012,11 @@ void RobotRaconteurNode::CloseService(boost::string_ref sname)
             throw ServiceException("Service not found");
         }
         s = e1->second;
-        s->Close();
-        services.erase(sname.to_string());
+        services.erase(e1);
     }
+
+    // Outside services_lock: Close() runs listeners and service object destructors
+    s->Close();
 
     UpdateServiceStateNonce();
 
