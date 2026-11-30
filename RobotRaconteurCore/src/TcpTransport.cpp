@@ -6176,8 +6176,9 @@ void IPNodeDiscovery::handle_receive(const boost::system::error_code& error, std
                                      const boost::shared_array<uint8_t>& buffer)
 {
     {
+        // The sockets also receive the discovery requests answered while announcing
         boost::mutex::scoped_lock lock(change_lock);
-        if (!listening)
+        if (!listening && !broadcasting)
             return;
     }
 
@@ -6224,7 +6225,7 @@ void IPNodeDiscovery::handle_receive_update_timer(const boost::system::error_cod
 
     boost::mutex::scoped_lock lock1(change_lock);
 
-    if (!listening)
+    if (!listening && !broadcasting)
         return;
 
     std::vector<boost::asio::ip::address> local_addresses;
@@ -6387,6 +6388,18 @@ void IPNodeDiscovery::StopListeningForNodes()
     if (!listening)
         return;
     listening = false;
+
+    if (broadcasting)
+    {
+        // Keep the sockets, they still receive the discovery requests answered while announcing
+        if (discovery_request_timer)
+        {
+            boost::system::error_code cancel_ec;
+            discovery_request_timer->cancel(cancel_ec);
+            discovery_request_timer.reset();
+        }
+        return;
+    }
 
     if (ip4_listen)
     {
