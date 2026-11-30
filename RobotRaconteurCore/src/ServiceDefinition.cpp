@@ -285,6 +285,7 @@ static bool ServiceDefinition_GetLine(T& is, std::string& l, std::string& docstr
             if (!std::getline(is, l3))
                 throw ServiceDefinitionParseException("Service definition line continuation must not be on last line",
                                                       parse_info);
+            parse_info.LineNumber++;
             boost::trim_right_if(l3, boost::is_any_of("\r"));
 
             if (l3.find('\0') != std::string::npos)

@@ -491,3 +491,36 @@ int main(int argc, char* argv[])
 
     return RUN_ALL_TESTS();
 }
+
+TEST(RobDef, LineContinuationLineNumbers)
+{
+    // The lines joined by a line continuation were counted as one line, so every later line number was low
+    std::string def_text = "service example.continuation\n" // 1
+                           "\n"                             // 2
+                           "stdver 0.10\n"                  // 3
+                           "\n"                             // 4
+                           "constant double[] c {1, \\\n"   // 5
+                           " 2}\n"                          // 6
+                           "object O\n"                     // 7
+                           "function void f(double a, \\\n" // 8
+                           "  double b, \\\n"               // 9
+                           "  double c)\n"                  // 10
+                           "property double p\n"            // 11
+                           "end\n";                         // 12
+    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+    ASSERT_NO_THROW(def->FromString(def_text));
+    ASSERT_EQ(def->Objects.size(), 1u);
+    EXPECT_EQ(def->Objects[0]->ParseInfo.LineNumber, 7);
+    ASSERT_EQ(def->Objects[0]->Members.size(), 2u);
+
+    RR_SHARED_PTR<ServiceDefinition> def2 = RR_MAKE_SHARED<ServiceDefinition>();
+    try
+    {
+        def2->FromString(def_text + "struct S\nfield !bad\nend\n");
+        FAIL() << "Expected ServiceDefinitionParseException";
+    }
+    catch (ServiceDefinitionParseException& e)
+    {
+        EXPECT_EQ(e.ParseInfo.LineNumber, 14);
+    }
+}
