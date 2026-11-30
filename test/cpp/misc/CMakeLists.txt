@@ -152,3 +152,18 @@ if("${CMAKE_SYSTEM}" MATCHES "Linux" AND NOT ANDROID)
     rr_test_add_executable(robotraconteur_tap_accept_error_test SRC tap_accept_error_test.cpp DEPS RobotRaconteurCore
                            GTest::Main)
 endif()
+
+# Uses the private OpenSSL TLS context class, only compiled into the core library with OpenSSL
+if(NOT BUILD_SHARED_LIBS AND "${CMAKE_SYSTEM}" MATCHES "Linux" AND NOT ANDROID)
+    find_package(OpenSSL REQUIRED)
+    rr_test_add_executable(
+        robotraconteur_tls_cert_load_test
+        SRC
+        tls_cert_load_test.cpp
+        DEPS
+        RobotRaconteurCore
+        OpenSSL::SSL
+        OpenSSL::Crypto
+        GTest::Main)
+    target_include_directories(robotraconteur_tls_cert_load_test PRIVATE ${CMAKE_SOURCE_DIR}/RobotRaconteurCore/src)
+endif()
