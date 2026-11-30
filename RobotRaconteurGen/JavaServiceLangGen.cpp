@@ -102,12 +102,11 @@ JavaServiceLangGen::convert_type_result JavaServiceLangGen::convert_type_array(T
             throw DataTypeException("Data type not resolved");
         if (nt->RRDataType() == DataTypes_enum_t)
         {
-
-            JavaServiceLangGen::convert_type_result o1 = convert_type(tdef);
-
+            // Enums in containers, wires, pipes and generators travel as int32[1] (C++ uses RRArray<int32_t>);
+            // the Java runtime has no enum conversion there, so they are typed int[]
             JavaServiceLangGen::convert_type_result o;
             o.name = tdef.Name;
-            o.java_type = o1.java_type;
+            o.java_type = "int";
             o.java_arr_type = "[]";
             return o;
         }
@@ -273,6 +272,12 @@ JavaServiceLangGen::convert_type_result JavaServiceLangGen::convert_type(const T
         if ((nt->RRDataType() == DataTypes_pod_t || nt->RRDataType() == DataTypes_namedarray_t) &&
             tdef.ArrayType == DataTypes_ArrayTypes_none)
         {
+            o.java_arr_type = "[]";
+        }
+        if (nt->RRDataType() == DataTypes_enum_t)
+        {
+            // Container elements of an enum type are int32[1] on the wire, as in convert_type_array
+            o.java_type = "int";
             o.java_arr_type = "[]";
         }
     }

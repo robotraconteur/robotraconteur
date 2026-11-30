@@ -17,6 +17,7 @@ public class ServiceTestClient2
     public final void RunFullTest(String url)
     {
         testVerifyUnsignedArrayLength();
+        testEnumContainers();
 
         connectService(url);
 
@@ -138,6 +139,35 @@ public class ServiceTestClient2
             err = true;
         }
         RRAssert.isTrue(err);
+    }
+
+    // Enum lists and maps are List<int[]> / Map<K,int[]> in Java and must pack and unpack as int32 arrays
+    public static void testEnumContainers()
+    {
+        if (!RobotRaconteurNode.s().isServiceTypeRegistered("experimental.gen_test_java_enum_containers"))
+        {
+            RobotRaconteurNode.s().registerServiceType(
+                new experimental.gen_test_java_enum_containers.experimental__gen_test_java_enum_containersFactory());
+        }
+        experimental.gen_test_java_enum_containers.teststruct s =
+            new experimental.gen_test_java_enum_containers.teststruct();
+        s.e = experimental.gen_test_java_enum_containers.testenum.negvalue;
+        s.l = new ArrayList<int[]>();
+        s.l.add(new int[] {experimental.gen_test_java_enum_containers.testenum.value2.getValue()});
+        s.l.add(new int[] {experimental.gen_test_java_enum_containers.testenum.negvalue.getValue()});
+        s.m1 = new HashMap<Integer, int[]>();
+        s.m1.put(7, new int[] {experimental.gen_test_java_enum_containers.testenum.value2.getValue()});
+        s.m2 = new HashMap<String, int[]>();
+        s.m2.put("a", new int[] {experimental.gen_test_java_enum_containers.testenum.value1.getValue()});
+        MessageElementData m = RobotRaconteurNode.s().packStructure(s);
+        experimental.gen_test_java_enum_containers.teststruct s2 =
+            RobotRaconteurNode.s().<experimental.gen_test_java_enum_containers.teststruct>unpackStructure(m);
+        RRAssert.isTrue(s2.e == experimental.gen_test_java_enum_containers.testenum.negvalue);
+        RRAssert.areEqual(s2.l.size(), 2);
+        RRAssert.areEqual(s2.l.get(0)[0], 5);
+        RRAssert.areEqual(s2.l.get(1)[0], -3);
+        RRAssert.areEqual(s2.m1.get(7)[0], 5);
+        RRAssert.areEqual(s2.m2.get("a")[0], 0);
     }
 
     private testroot3 r;
@@ -388,6 +418,12 @@ public class ServiceTestClient2
 
     public void testGenerators()
     {
+        // Enum generator values are int[]
+        Generator2<int[]> ge = r.enum_generator1();
+        RRAssert.areEqual(ge.next()[0], testenum1.anothervalue.getValue());
+        RRAssert.areEqual(ge.next()[0], testenum1.hexval1.getValue());
+        ge.close();
+
         Generator1<UnsignedBytes, UnsignedBytes> g = r.gen_func4();
         for (int i = 0; i < 3; i++)
         {
