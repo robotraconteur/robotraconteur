@@ -557,3 +557,15 @@ TEST(RobDef, RecursionCheckUsesQualifiedNames)
     defs4.push_back(def4);
     EXPECT_THROW(VerifyServiceDefinitions(defs4), ServiceDefinitionVerifyException);
 }
+
+TEST(RobDef, EnumImplicitValueOverflow)
+{
+    // The implicit value after 2147483647 overflowed int32_t
+    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+    EXPECT_THROW(def->FromString("service example.enumoverflow\n\nstdver 0.10\n\nenum E\na = 2147483647,\nb\nend\n"),
+                 ServiceDefinitionParseException);
+    RR_SHARED_PTR<ServiceDefinition> def2 = RR_MAKE_SHARED<ServiceDefinition>();
+    ASSERT_NO_THROW(
+        def2->FromString("service example.enumoverflow\n\nstdver 0.10\n\nenum E\na = 2147483646,\nb\nend\n"));
+    EXPECT_EQ(def2->Enums.at(0)->Values.at(1).Value, 2147483647);
+}

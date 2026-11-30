@@ -3227,6 +3227,11 @@ void EnumDefinition::FromString(boost::string_ref s, const ServiceDefinitionPars
                     throw ServiceDefinitionParseException("Enum first value must be specified", working_info);
                 }
 
+                if ((Values.rbegin() + 1)->Value == std::numeric_limits<int32_t>::max())
+                {
+                    throw ServiceDefinitionParseException("Enum implicit value out of range", working_info);
+                }
+
                 enum_i.ImplicitValue = true;
                 enum_i.Value = (Values.rbegin() + 1)->Value + 1;
                 enum_i.HexValue = (Values.rbegin() + 1)->HexValue;
