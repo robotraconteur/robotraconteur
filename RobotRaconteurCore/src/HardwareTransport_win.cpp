@@ -1322,7 +1322,9 @@ HWND HardwareTransport_win_discovery::CreateMessageWindow()
     wx.lpfnWndProc = &HardwareTransport_win_discovery::WndProc; // function which will handle messages
     wx.hInstance = NULL;
     wx.lpszClassName = class_name;
-    if (!RegisterClassExW(&wx))
+    // The class is process-wide and never unregistered: a second discovery instance (another node, or a restart
+    // after Close) finds it already registered
+    if (!RegisterClassExW(&wx) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
     {
         throw SystemResourceException("Could not initialize device update window");
     }
