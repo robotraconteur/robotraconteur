@@ -1387,16 +1387,16 @@ class websocket_stream : private boost::noncopyable
         if (recv_en_mask1)
             header2_len += 4;
 
-        if (count1 == 0 && !recv_en_mask1)
-        {
-            boost::system::error_code ec1;
-            handler(ec1, 0);
-            return;
-        }
-
         recv_frame_opcode = opcode_recv1;
         recv_frame_en_mask = recv_en_mask1;
         recv_frame_pos = 0;
+
+        if (count1 == 0 && !recv_en_mask1)
+        {
+            recv_frame_length = 0;
+            async_read_empty_frame(buf, handler);
+            return;
+        }
 
         if (header2_len > 0)
         {
@@ -1519,6 +1519,12 @@ class websocket_stream : private boost::noncopyable
             }
         }
 
+        if (recv_frame_length == 0)
+        {
+            async_read_empty_frame(buf, handler);
+            return;
+        }
+
         if (recv_frame_opcode != WebSocketOpcode_continuation && recv_frame_opcode != DataFrameType)
         {
             if (recv_frame_length > ROBOTRACONTEUR_WEBSOCKET_HANDSHAKE_BUFFER_SIZE)
@@ -1555,6 +1561,24 @@ class websocket_stream : private boost::noncopyable
                                                    boost::asio::placeholders::bytes_transferred,
                                                    boost::asio::placeholders::error, buf, boost::protect(handler)));
         }
+    }
+
+    // A frame with no payload. Completing the read with 0 bytes would look like the connection closing, so handle
+    // a control frame (ping, pong, close) directly and skip an empty data frame, then read the next frame
+    void async_read_empty_frame(boost::asio::mutable_buffer buf,
+                                boost::function<void(const boost::system::error_code&, std::size_t)> handler)
+    {
+        if (recv_frame_opcode != WebSocketOpcode_continuation && recv_frame_opcode != DataFrameType)
+        {
+            async_read_some6(0, boost::system::error_code(), boost::shared_array<uint8_t>(), 0, 0, buf, handler);
+            return;
+        }
+
+        recv_frame_pos = 0;
+        recv_frame_length = 0;
+        recv_frame_opcode = 0;
+        recv_frame_en_mask = false;
+        async_read_some2(buf, handler);
     }
 
     void async_read_some5(size_t n, const boost::system::error_code& ec, boost::asio::mutable_buffer buf,
