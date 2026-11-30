@@ -378,16 +378,7 @@ void ServiceSkel::AsyncSendPipeMessage(const RR_INTRUSIVE_PTR<MessageEntry>& m, 
 {
     m->ServicePath = GetServicePath();
 
-    if (!unreliable)
-    {
-        GetContext()->AsyncSendPipeMessage(m, e, unreliable, handler);
-    }
-    else
-    {
-        boost::function<void(const RR_SHARED_PTR<RobotRaconteurException>&)> h =
-            boost::bind(&rr_context_emptyhandler, RR_BOOST_PLACEHOLDERS(_1));
-        GetContext()->AsyncSendPipeMessage(m, e, unreliable, h);
-    }
+    GetContext()->AsyncSendPipeMessage(m, e, unreliable, handler);
 }
 
 void ServiceSkel::SendWireMessage(const RR_INTRUSIVE_PTR<MessageEntry>& m, uint32_t e)

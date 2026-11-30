@@ -2571,9 +2571,7 @@ void ClientContext::AsyncSendPipeMessage(
 
         mm->entries.push_back(m);
 
-        boost::function<void(const RR_SHARED_PTR<RobotRaconteurException>&)> h =
-            boost::bind(&rr_context_emptyhandler, RR_BOOST_PLACEHOLDERS(_1));
-        Endpoint::AsyncSendMessage(mm, h);
+        Endpoint::AsyncSendMessage(mm, handler);
     }
 }
 
