@@ -2681,27 +2681,37 @@ bool PipeSubscriptionBase::GetIgnoreReceived()
 
 void PipeSubscriptionBase::SetIgnoreReceived(bool ignore)
 {
-    boost::mutex::scoped_lock lock(this_lock);
-    ignore_incoming_packets.data() = ignore;
-
-    BOOST_FOREACH (const RR_SHARED_PTR<detail::PipeSubscription_connection>& c,
-                   connections | boost::adaptors::map_values)
+    // The endpoints are called after this_lock is released: PipeEndpointBase::PipePacketReceived holds the
+    // endpoint's recvlock while it calls PipeEndpointPacketReceived, which takes this_lock
+    std::vector<RR_SHARED_PTR<PipeEndpointBase> > endpoints;
     {
-        RR_SHARED_PTR<PipeEndpointBase> c1 = c->connection.lock();
-        if (c1)
+        boost::mutex::scoped_lock lock(this_lock);
+        ignore_incoming_packets.data() = ignore;
+
+        BOOST_FOREACH (const RR_SHARED_PTR<detail::PipeSubscription_connection>& c,
+                       connections | boost::adaptors::map_values)
         {
-            try
+            RR_SHARED_PTR<PipeEndpointBase> c1 = c->connection.lock();
+            if (c1)
             {
-                c1->SetIgnoreReceived(ignore);
+                endpoints.push_back(c1);
             }
-            catch (std::exception&)
-            {}
+        }
+
+        if (ignore)
+        {
+            recv_packets.clear();
         }
     }
 
-    if (ignore)
+    BOOST_FOREACH (const RR_SHARED_PTR<PipeEndpointBase>& c1, endpoints)
     {
-        recv_packets.clear();
+        try
+        {
+            c1->SetIgnoreReceived(ignore);
+        }
+        catch (std::exception&)
+        {}
     }
 
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(node, Subscription, -1, "", membername, "IgnoreReceived set to " << ignore);
@@ -2834,6 +2844,8 @@ void PipeSubscriptionBase::ClientDisconnected(const ServiceSubscriptionClientID&
 
     RR_SHARED_PTR<detail::PipeSubscription_connection> c = e->second;
     connections.erase(e);
+    // Close (which closes the pipe endpoint, taking its recvlock) after releasing this_lock
+    lock.unlock();
     c->Close();
 }
 
@@ -2846,6 +2858,10 @@ void PipeSubscriptionBase::PipeEndpointPacketReceived(const RR_SHARED_PTR<detail
                                             "Pipe subscription received packet");
 
     boost::mutex::scoped_lock lock(this_lock);
+
+    // SetIgnoreReceived updates the endpoints after releasing this_lock, so drop packets that arrive in between
+    if (ignore_incoming_packets.data())
+        return;
 
     recv_packets.push_back(boost::make_tuple(value, pipe->connection));
 

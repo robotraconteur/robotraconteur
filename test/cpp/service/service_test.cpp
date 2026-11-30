@@ -417,6 +417,44 @@ TEST_F(ServiceTest, PipeSubscriptionTryReceivePacketWaitNoEndpoint)
     sub->Close();
 }
 
+// SetIgnoreReceived held the subscription's this_lock while calling into the pipe endpoints (recvlock), and a packet
+// arriving holds recvlock while the subscription takes this_lock. This takes both paths; it passes either
+// way in a normal build, and ThreadSanitizer reports the lock-order inversion before the fix.
+TEST_F(ServiceTest, PipeSubscriptionSetIgnoreReceivedWhileReceiving)
+{
+    RobotRaconteurNode::s()->SetLogLevelFromEnvVariable();
+
+    RR_SHARED_PTR<ServiceSubscription> sub = RobotRaconteurNode::s()->SubscribeService(service_url);
+    RR_SHARED_PTR<PipeSubscription<double> > pipe_sub = sub->SubscribePipe<double>("broadcastpipe");
+
+    bool received = false;
+    for (size_t i = 0; i < 100 && !received; i++)
+    {
+        double packet = 0;
+        received = pipe_sub->TryReceivePacketWait(packet, 100);
+    }
+    ASSERT_TRUE(received);
+
+    // SetIgnoreReceived(false) changes nothing here, but takes this_lock and then each endpoint's recvlock while
+    // packets keep arriving
+    for (size_t i = 0; i < 20; i++)
+    {
+        pipe_sub->SetIgnoreReceived(false);
+        boost::this_thread::sleep(boost::posix_time::milliseconds(20));
+    }
+
+    // Once ignoring, received packets are dropped (endpoints cannot stop ignoring again)
+    pipe_sub->SetIgnoreReceived(true);
+    boost::this_thread::sleep(boost::posix_time::milliseconds(200));
+    double packet = 0;
+    while (pipe_sub->TryReceivePacket(packet))
+    {}
+    boost::this_thread::sleep(boost::posix_time::milliseconds(500));
+    EXPECT_FALSE(pipe_sub->TryReceivePacket(packet)) << "packets queued while ignoring";
+
+    sub->Close();
+}
+
 struct ServiceTest_DisconnectHandler
 {
     RR_SHARED_PTR<AutoResetEvent> ev;
