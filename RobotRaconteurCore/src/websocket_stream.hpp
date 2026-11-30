@@ -1639,6 +1639,16 @@ class websocket_stream : private boost::noncopyable
         }
 
         uint8_t opcode = recv_frame_opcode;
+        if (recv_frame_en_mask)
+        {
+            // A masked control frame's payload is masked like a data frame's (RFC 6455 5.3). Unmask it so a pong
+            // echoes the ping's application data
+            uint8_t* op_data = op_buf.get();
+            for (size_t i = 0; i < op_len; i++)
+            {
+                op_data[i] = op_data[i] ^ recv_frame_mask[i % 4];
+            }
+        }
         recv_frame_pos = 0;
         recv_frame_length = 0;
         recv_frame_opcode = 0;
