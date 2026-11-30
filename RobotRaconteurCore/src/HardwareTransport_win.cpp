@@ -871,8 +871,7 @@ boost::optional<std::wstring> HardwareTransport_win_find_deviceinterface(const R
 
     while (true)
     {
-        bResult = f1->SetupDiEnumDeviceInterfaces(deviceInfo, NULL, &GUID_DEVINTERFACE_RobotRaconteurUSBDriver, i,
-                                                  &interfaceData);
+        bResult = f1->SetupDiEnumDeviceInterfaces(deviceInfo, NULL, interface_guid, i, &interfaceData);
 
         i++;
 
@@ -1556,8 +1555,7 @@ std::list<boost::tuple<NodeID, std::string> > HardwareTransport_win_find_devicei
 
     while (true)
     {
-        bResult = f1->SetupDiEnumDeviceInterfaces(deviceInfo, NULL, &GUID_DEVINTERFACE_RobotRaconteurUSBDriver, i,
-                                                  &interfaceData);
+        bResult = f1->SetupDiEnumDeviceInterfaces(deviceInfo, NULL, interface_guid, i, &interfaceData);
 
         i++;
 
