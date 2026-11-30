@@ -37,7 +37,6 @@ class Discovery_nodestorage
     RR_WEAK_PTR<Discovery_updateserviceinfo> updater;
     std::deque<std::string> recent_service_nonce;
     boost::initialized<uint32_t> retry_count;
-    boost::posix_time::ptime retry_window_start;
 };
 
 class Discovery : public RR_ENABLE_SHARED_FROM_THIS<Discovery>
