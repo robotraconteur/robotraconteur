@@ -2311,3 +2311,104 @@ TEST(RobotRaconteurMisc, ServiceFactoryServiceDefParseErrorNotCached)
     EXPECT_EQ(d1->Name, "RobotRaconteurServiceIndex");
     EXPECT_EQ(f2->ServiceDef(), d1);
 }
+
+namespace
+{
+// Exposes the completion functions of the service index stub so a test can pass them malformed replies
+class ServiceIndexStubCompletions : public RobotRaconteurServiceIndex::ServiceIndex_stub
+{
+  public:
+    ServiceIndexStubCompletions(boost::string_ref path, const RR_SHARED_PTR<ClientContext>& c)
+        : ServiceStub(path, c), ServiceIndex_stub(path, c) // ServiceStub is a virtual base
+    {}
+    using ServiceIndex_stub::rrend_GetDetectedNodes;
+    using ServiceIndex_stub::rrend_GetLocalNodeServices;
+    using ServiceIndex_stub::rrend_GetRoutedNodes;
+};
+
+struct ServiceIndexCompletionCount
+{
+    int count;
+    int error_count;
+    ServiceIndexCompletionCount() : count(0), error_count(0) {}
+    template <typename T>
+    void handler(const T& v, const RR_SHARED_PTR<RobotRaconteurException>& err)
+    {
+        RR_UNUSED(v);
+        count++;
+        if (err)
+            error_count++;
+    }
+};
+} // namespace
+
+TEST(RobotRaconteurMisc, ServiceIndexStubUnpackErrorCompletesHandler)
+{
+    // A reply without a valid "return" element threw out of the completion, so the handler was never called
+    RR_SHARED_PTR<RobotRaconteurNode> node = RR_MAKE_SHARED<RobotRaconteurNode>();
+    node->Init();
+    node->SetNodeName("serviceindex_stub_unpack_error");
+    RR_SHARED_PTR<IntraTransport> t = RR_MAKE_SHARED<IntraTransport>(node);
+    t->StartServer();
+    node->RegisterTransport(t);
+
+    RR_SHARED_PTR<ServiceStub> c = rr_cast<ServiceStub>(node->ConnectService(
+        "rr+intra:///?nodename=serviceindex_stub_unpack_error&service=RobotRaconteurServiceIndex"));
+    RR_SHARED_PTR<ServiceIndexStubCompletions> stub =
+        RR_MAKE_SHARED<ServiceIndexStubCompletions>(c->ServicePath, c->GetContext());
+
+    std::vector<RR_INTRUSIVE_PTR<MessageEntry> > bad_replies;
+    // No return element
+    bad_replies.push_back(CreateMessageEntry(MessageEntryType_FunctionCallRes, "GetLocalNodeServices"));
+    // Return element of the wrong type
+    RR_INTRUSIVE_PTR<MessageEntry> m2 = CreateMessageEntry(MessageEntryType_FunctionCallRes, "GetLocalNodeServices");
+    m2->AddElement("return", stringToRRArray("not a map"));
+    bad_replies.push_back(m2);
+
+    BOOST_FOREACH (const RR_INTRUSIVE_PTR<MessageEntry>& m, bad_replies)
+    {
+        ServiceIndexCompletionCount r1;
+        EXPECT_NO_THROW(stub->rrend_GetLocalNodeServices(
+            m, RR_SHARED_PTR<RobotRaconteurException>(),
+            boost::bind(&ServiceIndexCompletionCount::handler<
+                            RR_INTRUSIVE_PTR<RRMap<int32_t, RobotRaconteurServiceIndex::ServiceInfo> > >,
+                        &r1, RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2))));
+        EXPECT_EQ(r1.count, 1);
+        EXPECT_EQ(r1.error_count, 1);
+
+        ServiceIndexCompletionCount r2;
+        EXPECT_NO_THROW(stub->rrend_GetRoutedNodes(
+            m, RR_SHARED_PTR<RobotRaconteurException>(),
+            boost::bind(&ServiceIndexCompletionCount::handler<
+                            RR_INTRUSIVE_PTR<RRMap<int32_t, RobotRaconteurServiceIndex::NodeInfo> > >,
+                        &r2, RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2))));
+        EXPECT_EQ(r2.count, 1);
+        EXPECT_EQ(r2.error_count, 1);
+
+        ServiceIndexCompletionCount r3;
+        EXPECT_NO_THROW(stub->rrend_GetDetectedNodes(
+            m, RR_SHARED_PTR<RobotRaconteurException>(),
+            boost::bind(&ServiceIndexCompletionCount::handler<
+                            RR_INTRUSIVE_PTR<RRMap<int32_t, RobotRaconteurServiceIndex::NodeInfo> > >,
+                        &r3, RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2))));
+        EXPECT_EQ(r3.count, 1);
+        EXPECT_EQ(r3.error_count, 1);
+    }
+
+    // A valid reply is unchanged
+    ServiceIndexCompletionCount r4;
+    RR_INTRUSIVE_PTR<MessageEntry> m4 = CreateMessageEntry(MessageEntryType_FunctionCallRes, "GetLocalNodeServices");
+    RR_INTRUSIVE_PTR<RRMap<int32_t, RobotRaconteurServiceIndex::ServiceInfo> > empty_map =
+        AllocateEmptyRRMap<int32_t, RobotRaconteurServiceIndex::ServiceInfo>();
+    m4->AddElement("return", node->PackMapType<int32_t, RobotRaconteurServiceIndex::ServiceInfo>(empty_map));
+    stub->rrend_GetLocalNodeServices(
+        m4, RR_SHARED_PTR<RobotRaconteurException>(),
+        boost::bind(&ServiceIndexCompletionCount::handler<
+                        RR_INTRUSIVE_PTR<RRMap<int32_t, RobotRaconteurServiceIndex::ServiceInfo> > >,
+                    &r4, RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2)));
+    EXPECT_EQ(r4.count, 1);
+    EXPECT_EQ(r4.error_count, 0);
+
+    node->DisconnectService(c);
+    node->Shutdown();
+}
