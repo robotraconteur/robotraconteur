@@ -24,7 +24,7 @@ public abstract class ServiceFactory
     public boolean compareNamespace(String qualified_typename)
     {
         String[] s = RobotRaconteurNode.splitQualifiedName(qualified_typename);
-        return s[0] == getServiceName();
+        return s[0].equals(getServiceName());
     }
 
     public abstract String defString();

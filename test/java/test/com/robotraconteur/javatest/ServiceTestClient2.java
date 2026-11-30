@@ -24,6 +24,7 @@ public class ServiceTestClient2
         testScalarUnpackCount();
         testServiceFactoryServiceDefParseError();
         testSubscriptionManagerDefaultDetails();
+        testServiceFactoryCompareNamespace();
 
         connectService(url);
 
@@ -453,6 +454,15 @@ public class ServiceTestClient2
             new ServiceSubscriptionManager(new ServiceSubscriptionManagerDetails[] {details});
         RRAssert.isTrue(manager.getSubscription("sub1") != null);
         manager.close();
+    }
+
+    // compareNamespace compared the strings with ==
+    public static void testServiceFactoryCompareNamespace()
+    {
+        ServiceFactory f =
+            new com.robotraconteur.testing.TestService1.com__robotraconteur__testing__TestService1Factory();
+        RRAssert.isTrue(f.compareNamespace("com.robotraconteur.testing.TestService1.teststruct1"));
+        RRAssert.isTrue(!f.compareNamespace("com.robotraconteur.testing.TestService2.ostruct2"));
     }
 
     private testroot3 r;
