@@ -948,7 +948,7 @@ boost::optional<std::wstring> HardwareTransport_win_find_deviceinterface(const R
             }
             else if (!nodeid.IsAnyNode() && nodename.empty())
             {
-                if (nodename != nodename2_2)
+                if (nodeid != nodeid2)
                 {
                     continue;
                 }
