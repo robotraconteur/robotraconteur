@@ -2092,8 +2092,9 @@ void ClientContext::AsyncConnectService5(
         }
         catch (std::exception& err)
         {
+            // e is null on this path
             ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(node, Client, GetLocalEndpoint(),
-                                               "AsyncConnectService failed: " << e->what());
+                                               "AsyncConnectService failed: " << err.what());
             detail::InvokeHandlerWithException(node, handler, err, MessageErrorType_ServiceError);
 
             AsyncClose(&ClientContext_empty_handler);

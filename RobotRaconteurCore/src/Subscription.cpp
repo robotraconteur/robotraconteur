@@ -2076,13 +2076,26 @@ bool WireSubscriptionBase::WaitInValueValid(int32_t timeout)
         return false;
     if (timeout == 0)
         return in_value_valid;
+    // Loop on the condition: a wait can return spuriously or for another notification
     if (timeout < 0)
     {
-        in_value_wait.wait(lock);
+        while (!in_value_valid && !closed)
+        {
+            in_value_wait.wait(lock);
+        }
     }
     else
     {
-        in_value_wait.wait_for(lock, boost::chrono::milliseconds(timeout));
+        boost::chrono::steady_clock::time_point end =
+            boost::chrono::steady_clock::now() + boost::chrono::milliseconds(timeout);
+        while (!in_value_valid && !closed)
+        {
+            // wait_for on the remaining time (the emscripten condition variable has no wait_until)
+            boost::chrono::steady_clock::time_point now = boost::chrono::steady_clock::now();
+            if (now >= end)
+                break;
+            in_value_wait.wait_for(lock, end - now);
+        }
     }
 
     return in_value_valid;
@@ -2683,13 +2696,26 @@ bool PipeSubscriptionBase::TryReceivePacketBaseWait(RR_INTRUSIVE_PTR<RRValue>& p
         if (closed)
             return false;
 
+        // Loop on the condition: a wait can return spuriously or for another notification
         if (timeout < 0)
         {
-            recv_packets_wait.wait(lock);
+            while (recv_packets.empty() && !closed)
+            {
+                recv_packets_wait.wait(lock);
+            }
         }
         else
         {
-            recv_packets_wait.wait_for(lock, boost::chrono::milliseconds(timeout));
+            boost::chrono::steady_clock::time_point end =
+                boost::chrono::steady_clock::now() + boost::chrono::milliseconds(timeout);
+            while (recv_packets.empty() && !closed)
+            {
+                // wait_for on the remaining time (the emscripten condition variable has no wait_until)
+                boost::chrono::steady_clock::time_point now = boost::chrono::steady_clock::now();
+                if (now >= end)
+                    break;
+                recv_packets_wait.wait_for(lock, end - now);
+            }
         }
 
         if (recv_packets.empty())
@@ -2952,7 +2978,7 @@ void PipeSubscription_connection::Init(const RR_SHARED_PTR<PipeSubscriptionBase>
     this->client = client;
 
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(node, Subscription, -1, "", parent->membername,
-                                            "ServiceSubscription client connected, begin connect wire");
+                                            "ServiceSubscription client connected, begin connect pipe");
 
     try
     {
@@ -3118,7 +3144,6 @@ bool PipeSubscription_connection::DoSendPacket()
 void PipeSubscription_connection::AsyncSendPacket(const RR_INTRUSIVE_PTR<RRValue>& packet)
 {
     RR_SHARED_PTR<PipeEndpointBase> ep = connection.lock();
-    ;
     if (!ep)
         return;
 
@@ -4354,7 +4379,16 @@ RR_SHARED_PTR<ServiceSubscription> ServiceSubscriptionManager::GetSubscription(c
 
 bool ServiceSubscriptionManager::IsConnected(const boost::string_ref& name)
 {
-    RR_SHARED_PTR<ServiceSubscription> sub = GetSubscription(name, false);
+    // GetSubscription throws for an unknown name. Report it as not connected, as IsEnabled reports false
+    RR_SHARED_PTR<ServiceSubscription> sub;
+    try
+    {
+        sub = GetSubscription(name, false);
+    }
+    catch (InvalidArgumentException&)
+    {
+        return false;
+    }
     if (!sub)
     {
         return false;
