@@ -128,6 +128,18 @@ void ServiceSkel::Init(boost::string_ref s, const RR_SHARED_PTR<RRObject>& o, co
     {
         ROBOTRACONTEUR_LOG_DEBUG_COMPONENT_PATH(node, Service, -1, s, "",
                                                 "Initializing service skel failed: " << exp.what());
+        // Do not serve a half-initialized skel. The object's event signals hold the skel, so disconnect them before
+        // the error reaches the caller
+        if (o)
+        {
+            try
+            {
+                UnregisterEvents(o);
+            }
+            catch (std::exception&)
+            {}
+        }
+        throw;
     }
 }
 
@@ -1027,6 +1039,8 @@ void ServerContext::SetBaseObject(boost::string_ref name, const RR_SHARED_PTR<RR
     catch (std::exception& exp)
     {
         ROBOTRACONTEUR_LOG_DEBUG_COMPONENT_PATH(node, Service, -1, name, "", "SetBaseObject failed: " << exp.what());
+        m_CurrentServicePath.reset(0);
+        m_CurrentServerContext.reset(0);
         throw;
     }
 }
