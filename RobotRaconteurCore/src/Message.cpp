@@ -1875,6 +1875,7 @@ RR_INTRUSIVE_PTR<Message> ShallowCopyMessage(const RR_INTRUSIVE_PTR<Message>& m)
         h2->MessageID = h->MessageID;
         h2->MessageResID = h->MessageResID;
         h2->StringTable = h->StringTable;
+        h2->Priority = h->Priority;
         h2->Extended = h->Extended;
         m2->header = h2;
     }

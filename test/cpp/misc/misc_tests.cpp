@@ -2467,3 +2467,17 @@ TEST(RobotRaconteurMisc, NodeDirectoriesPidAndInfoFilesReplaceStaleContent)
     boost::filesystem::remove_all(dir, ec);
 }
 #endif
+
+TEST(RobotRaconteurMisc, ShallowCopyMessageHeaderPriority)
+{
+    RR_INTRUSIVE_PTR<Message> m = CreateMessage();
+    m->header = CreateMessageHeader();
+    m->header->MessageFlags |= MessageFlags_PRIORITY;
+    m->header->Priority = 7;
+    m->header->MessageID = 3;
+    RR_INTRUSIVE_PTR<Message> m2 = ShallowCopyMessage(m);
+    ASSERT_TRUE(m2->header);
+    EXPECT_EQ(m2->header->MessageFlags, m->header->MessageFlags);
+    EXPECT_EQ(m2->header->MessageID, 3);
+    EXPECT_EQ(m2->header->Priority, 7);
+}
