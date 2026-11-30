@@ -1032,10 +1032,11 @@ void Discovery_updateserviceinfo::connect_handler(const RR_SHARED_PTR<RRObject>&
             try
             {
                 handle_error(RR_MAKE_SHARED<ConnectionException>("Node identification mismatch"));
-                return;
             }
             catch (std::exception&)
             {}
+            // Do not query a node whose identity did not match, even if handle_error threw
+            return;
         }
 
         RR_INTRUSIVE_PTR<RobotRaconteur::MessageEntry> rr_req = RobotRaconteur::CreateMessageEntry(

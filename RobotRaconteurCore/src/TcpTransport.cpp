@@ -7297,7 +7297,8 @@ void TcpTransportPortSharerClient::client_thread()
             boost::system::error_code ec;
             if (localsocket)
             {
-                localsocket->close();
+                // The non-throwing close: an error here would escape the thread function
+                localsocket->close(ec);
             }
             localsocket.reset();
             port = 0;
@@ -7312,7 +7313,7 @@ void TcpTransportPortSharerClient::client_thread()
         if (localsocket)
         {
             ROBOTRACONTEUR_LOG_INFO_COMPONENT(node, Transport, -1, "TcpTransport port sharer disconnected");
-            localsocket->close();
+            localsocket->close(ec);
         }
         localsocket.reset();
         port = 0;
