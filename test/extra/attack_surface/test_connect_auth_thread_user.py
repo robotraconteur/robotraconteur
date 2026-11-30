@@ -99,4 +99,6 @@ def test_connect_does_not_leave_authenticated_user_on_thread():
     finally:
         if client is not None:
             client.Shutdown()
+        # Shutdown asserts (in builds with assertions) that the pool has more than one thread
+        server.ThreadPoolCount = 2
         server.Shutdown()
