@@ -5522,10 +5522,20 @@ void TcpTransportConnection::StreamOpMessageReceived(const RR_INTRUSIVE_PTR<Mess
                         node, Transport, m_LocalEndpoint,
                         "Server returned an error during STARTTLS request: " << ee->what());
 
-                    boost::function<void(const RR_SHARED_PTR<RobotRaconteurException>&)> starttls_handler1 =
-                        starttls_handler;
-                    starttls_handler.clear();
-                    detail::InvokeHandlerWithException(node, starttls_handler1, ee);
+                    boost::function<void(const RR_SHARED_PTR<RobotRaconteurException>&)> starttls_handler1;
+                    {
+                        // do_starttls4 (the STARTTLS timeout) takes and clears the handler under streamop_lock too.
+                        // Mark the handshake finished so that it returns without reporting a second time
+                        boost::mutex::scoped_lock lock(streamop_lock);
+                        if (tls_handshake_complete)
+                            return;
+                        tls_handshaking = false;
+                        tls_handshake_complete = true;
+                        starttls_handler1.swap(starttls_handler);
+                        starttls_timer.reset();
+                    }
+                    if (starttls_handler1)
+                        detail::InvokeHandlerWithException(node, starttls_handler1, ee);
                     return;
                 }
 
