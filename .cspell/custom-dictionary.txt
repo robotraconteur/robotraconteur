@@ -325,5 +325,7 @@ emsdk
 lwebsocket
 DHAVE
 embind
+asfortranarray
 rrnamedarray
+ISFORTRAN
 streamop
