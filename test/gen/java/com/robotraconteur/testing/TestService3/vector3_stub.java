@@ -7,6 +7,7 @@ public class vector3_stub extends NamedArrayStub<vector3,double[]> {
     return s.getNumericArray();
     }
     public vector3 getNamedArrayStructFromNumericArray(double[] m) {
+    if (m.length != 3) throw new DataTypeException("Invalid namedarray array");
     vector3 s = new vector3();
     s.assignFromNumericArray(m,0);
     return s;
@@ -15,6 +16,7 @@ public class vector3_stub extends NamedArrayStub<vector3,double[]> {
     return vector3.getNumericArray(s);
     }
     public vector3[] getNamedArrayFromNumericArray(double[] m) {
+    if (m.length % 3 != 0) throw new DataTypeException("Invalid namedarray array");
     vector3[] s = new vector3[m.length / 3];
     for (int i=0; i<s.length; i++) s[i] = new vector3();
     vector3.assignFromNumericArray(s,m,0);

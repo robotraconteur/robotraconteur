@@ -18,6 +18,7 @@ public class ServiceTestClient2
     {
         testVerifyUnsignedArrayLength();
         testEnumContainers();
+        testNamedArrayStubLength();
 
         connectService(url);
 
@@ -135,6 +136,45 @@ public class ServiceTestClient2
         try
         {
             DataTypeUtil.verifyArrayLength(new UnsignedInts(5), 4, true);
+        }
+        catch (DataTypeException e)
+        {
+            err = true;
+        }
+        RRAssert.isTrue(err);
+    }
+
+    // The generated namedarray stub must reject a numeric array whose length does not fit the namedarray (C# does)
+    public static void testNamedArrayStubLength()
+    {
+        transform_stub st = new transform_stub();
+        RRAssert.isTrue(st.getNamedArrayFromNumericArray(new double[14]).length == 2);
+        st.getNamedArrayStructFromNumericArray(new double[7]);
+        boolean err = false;
+        try
+        {
+            st.getNamedArrayFromNumericArray(new double[10]);
+        }
+        catch (DataTypeException e)
+        {
+            err = true;
+        }
+        RRAssert.isTrue(err);
+        err = false;
+        try
+        {
+            st.getNamedArrayStructFromNumericArray(new double[8]);
+        }
+        catch (DataTypeException e)
+        {
+            err = true;
+        }
+        RRAssert.isTrue(err);
+        pixel_stub px = new pixel_stub();
+        err = false;
+        try
+        {
+            px.getNamedArrayFromNumericArray(new UnsignedBytes(4));
         }
         catch (DataTypeException e)
         {

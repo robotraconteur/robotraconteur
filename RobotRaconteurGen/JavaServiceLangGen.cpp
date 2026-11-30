@@ -1597,8 +1597,11 @@ void JavaServiceLangGen::GenerateNamedArrayStub(const RR_SHARED_PTR<ServiceEntry
        << fix_name(e->Name) << " s) {" << std::endl;
     w2 << "    return s.getNumericArray();" << std::endl;
     w2 << "    }" << std::endl;
+    std::string m_length = unsigned_int ? "m.value.length" : "m.length";
     w2 << "    public " << fix_name(e->Name) << " getNamedArrayStructFromNumericArray(" << t6.java_type
        << t6.java_arr_type << " m) {" << std::endl;
+    w2 << "    if (" << m_length << " != " << t4.get<1>()
+       << ") throw new DataTypeException(\"Invalid namedarray array\");" << std::endl;
     w2 << "    " << fix_name(e->Name) << " s = new " << fix_name(e->Name) << "();" << std::endl;
     w2 << "    s.assignFromNumericArray(m,0);" << std::endl;
     w2 << "    return s;" << std::endl;
@@ -1609,6 +1612,8 @@ void JavaServiceLangGen::GenerateNamedArrayStub(const RR_SHARED_PTR<ServiceEntry
     w2 << "    }" << std::endl;
     w2 << "    public " << fix_name(e->Name) << "[] getNamedArrayFromNumericArray(" << t6.java_type << t6.java_arr_type
        << " m) {" << std::endl;
+    w2 << "    if (" << m_length << " % " << t4.get<1>()
+       << " != 0) throw new DataTypeException(\"Invalid namedarray array\");" << std::endl;
     w2 << "    " << fix_name(e->Name) << "[] s = new " << fix_name(e->Name);
     if (!unsigned_int)
     {
