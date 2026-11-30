@@ -40,7 +40,36 @@ _script = textwrap.dedent("""
                 by_id = root
                 by_name = os.path.join(os.path.dirname(root), "by-nodename")
         assert by_id is not None, "server info file not found"
-        live = open(os.path.join(by_id, server_id + ".info")).read()
+
+        def read_shared(path):
+            # The node keeps its info file open; on Windows it must be opened with FILE_SHARE_DELETE as well, as
+            # LocalTransport's own reader does, or the open fails with a sharing violation
+            if os.name != "nt":
+                with open(path) as f:
+                    return f.read()
+            import ctypes
+            from ctypes import wintypes
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.CreateFileW.restype = wintypes.HANDLE
+            k32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+                                        wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+            k32.ReadFile.argtypes = [wintypes.HANDLE, wintypes.LPVOID, wintypes.DWORD,
+                                     ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID]
+            k32.CloseHandle.argtypes = [wintypes.HANDLE]
+            h = k32.CreateFileW(path, 0x80000000, 0x7, None, 3, 0x80, None)  # GENERIC_READ, share all, OPEN_EXISTING
+            if h == wintypes.HANDLE(-1).value:
+                raise ctypes.WinError(ctypes.get_last_error())
+            try:
+                data = b""
+                buf = ctypes.create_string_buffer(65536)
+                n = wintypes.DWORD(0)
+                while k32.ReadFile(h, buf, len(buf), ctypes.byref(n), None) and n.value > 0:
+                    data += buf.raw[:n.value]
+            finally:
+                k32.CloseHandle(h)
+            return data.decode("utf-8").replace("\\r\\n", "\\n")
+
+        live = read_shared(os.path.join(by_id, server_id + ".info"))
 
         def write(d, name, text, pid=None):
             with open(os.path.join(d, name + ".info"), "w") as f:
