@@ -2854,12 +2854,24 @@ RR_SHARED_PTR<AuthenticatedUser> ServerEndpoint::GetCurrentAuthenticatedUser()
     return out;
 }
 
+// endpoint_authenticated_user is replaced by AuthenticateUser and LogoutUser while other requests of the same
+// connection, dispatched concurrently, and other threads read it. A file-level lock keeps the class layout unchanged
+static boost::mutex ServerEndpoint_authenticated_user_lock;
+
+static RR_SHARED_PTR<AuthenticatedUser> ServerEndpoint_get_authenticated_user(
+    const RR_SHARED_PTR<AuthenticatedUser>& user)
+{
+    boost::mutex::scoped_lock lock(ServerEndpoint_authenticated_user_lock);
+    return user;
+}
+
 const std::string ServerEndpoint::GetAuthenticatedUsername() const
 {
-    if (endpoint_authenticated_user == 0)
+    RR_SHARED_PTR<AuthenticatedUser> user = ServerEndpoint_get_authenticated_user(endpoint_authenticated_user);
+    if (user == 0)
         return "";
 
-    return endpoint_authenticated_user->GetUsername();
+    return user->GetUsername();
 }
 
 void ServerEndpoint::MessageReceived(const RR_INTRUSIVE_PTR<Message>& m)
@@ -2878,9 +2890,10 @@ void ServerEndpoint::MessageReceived(const RR_INTRUSIVE_PTR<Message>& m)
     }
     // NOLINTBEGIN(cppcoreguidelines-owning-memory)
     m_CurrentEndpoint.reset(new RR_SHARED_PTR<ServerEndpoint>(shared_from_this()));
-    m_CurrentAuthenticatedUser.reset(new RR_SHARED_PTR<AuthenticatedUser>(endpoint_authenticated_user));
-    if (endpoint_authenticated_user != 0)
-        endpoint_authenticated_user->UpdateLastAccess();
+    RR_SHARED_PTR<AuthenticatedUser> user = ServerEndpoint_get_authenticated_user(endpoint_authenticated_user);
+    m_CurrentAuthenticatedUser.reset(new RR_SHARED_PTR<AuthenticatedUser>(user));
+    if (user != 0)
+        user->UpdateLastAccess();
     try
     {
         service->MessageReceived(m, shared_from_this());
@@ -2902,7 +2915,10 @@ void ServerEndpoint::AuthenticateUser(boost::string_ref username,
 {
 
     RR_SHARED_PTR<AuthenticatedUser> u = service->AuthenticateUser(username, credentials, shared_from_this());
-    endpoint_authenticated_user = u;
+    {
+        boost::mutex::scoped_lock lock(ServerEndpoint_authenticated_user_lock);
+        endpoint_authenticated_user = u;
+    }
     // Update the thread's current user only during this endpoint's own request. A combined connect authenticates
     // outside of one, and leaving the user on the pool thread would authorize later unauthenticated requests
     if (m_CurrentEndpoint.get() && *m_CurrentEndpoint == shared_from_this())
@@ -2914,7 +2930,11 @@ void ServerEndpoint::AuthenticateUser(boost::string_ref username,
 
 void ServerEndpoint::LogoutUser()
 {
-    endpoint_authenticated_user.reset();
+    RR_SHARED_PTR<AuthenticatedUser> old_user;
+    {
+        boost::mutex::scoped_lock lock(ServerEndpoint_authenticated_user_lock);
+        old_user.swap(endpoint_authenticated_user);
+    }
     m_CurrentAuthenticatedUser.reset(0);
 }
 
