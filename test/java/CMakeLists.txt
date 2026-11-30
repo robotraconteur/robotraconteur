@@ -81,6 +81,7 @@ if(NOT ANDROID)
         8
         -Xlint:none
         com/robotraconteur/javatest/*.java
+        com/robotraconteur/*.java
         experimental/gen_test_java_constants/*.java
         ${CMAKE_CURRENT_BINARY_DIR}/test_src/com/robotraconteur/testing/TestService1/*.java
         ${CMAKE_CURRENT_BINARY_DIR}/test_src/com/robotraconteur/testing/TestService2/*.java

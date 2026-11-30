@@ -19,6 +19,7 @@ public class ServiceTestClient2
         testVerifyUnsignedArrayLength();
         testEnumContainers();
         testNamedArrayStubLength();
+        testMemoryReadReplyLength();
 
         connectService(url);
 
@@ -250,6 +251,36 @@ public class ServiceTestClient2
         {
             sub.close();
         }
+    }
+
+    // A pod / namedarray memory read reply must hold exactly the requested elements
+    static testpod2[] testpod2_array(int n)
+    {
+        testpod2[] a = new testpod2[n];
+        for (int i = 0; i < n; i++)
+        {
+            a[i] = new testpod2();
+            ServiceTest2_pod.fill_testpod2(a[i], 4583 + i);
+        }
+        return a;
+    }
+
+    public static void testMemoryReadReplyLength()
+    {
+        RRAssert.isTrue(!MemoryClientBufferTestAccess.podArrayReadRejected(new testpod2[2], testpod2_array(2), 2));
+        RRAssert.isTrue(MemoryClientBufferTestAccess.podArrayReadRejected(new testpod2[2], testpod2_array(1), 2));
+        RRAssert.isTrue(MemoryClientBufferTestAccess.podArrayReadRejected(new testpod2[2], testpod2_array(3), 2));
+
+        RRAssert.isTrue(!MemoryClientBufferTestAccess.namedArrayReadRejected(
+            new transform[2], ServiceTest2_pod.fill_transform_array(2, 8723), 2));
+        RRAssert.isTrue(MemoryClientBufferTestAccess.namedArrayReadRejected(
+            new transform[2], ServiceTest2_pod.fill_transform_array(3, 8723), 2));
+
+        PodMultiDimArray buffer = new PodMultiDimArray(new int[] {2, 1}, new testpod2[2]);
+        RRAssert.isTrue(!MemoryClientBufferTestAccess.<testpod2[]>podMultiDimArrayReadRejected(
+            buffer, new PodMultiDimArray(new int[] {2, 1}, testpod2_array(2)), new long[] {2, 1}));
+        RRAssert.isTrue(MemoryClientBufferTestAccess.<testpod2[]>podMultiDimArrayReadRejected(
+            buffer, new PodMultiDimArray(new int[] {3, 1}, testpod2_array(3)), new long[] {2, 1}));
     }
 
     private testroot3 r;
