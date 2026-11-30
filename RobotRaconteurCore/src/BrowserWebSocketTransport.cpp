@@ -462,6 +462,8 @@ void BrowserWebSocketTransportConnection::AsyncConnect(
 
     )
     {
+        // Delete the socket created above; nothing else references it yet
+        invalidate_websocket();
         throw ConnectionException("Could not configure WebSocket callbacks");
     }
 
