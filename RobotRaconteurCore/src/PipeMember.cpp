@@ -912,6 +912,12 @@ void PipeClientBase::AsyncConnect_internal1(
                                                 "Connecting pipe endpoint " << index << " now using returned index "
                                                                             << rindex);
 
+        // The service chooses the index; one already connected would leave the new endpoint unregistered
+        if (pipeendpoints.find(rindex) != pipeendpoints.end())
+        {
+            throw ProtocolException("Pipe index already in use");
+        }
+
         RR_SHARED_PTR<PipeEndpointBase> e;
 
         RR_UNORDERED_MAP<int32_t, RR_SHARED_PTR<PipeEndpointBase> >::iterator e1 = early_endpoints.find(rindex);
