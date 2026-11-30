@@ -277,13 +277,17 @@ static void LibUsb_Functions_libusb_exit(const RR_SHARED_PTR<LibUsb_Functions>& 
     f->libusb_exit(c);
 }
 
-static void LibUsb_Functions_libusb_unref(const RR_SHARED_PTR<LibUsb_Functions>& f, libusb_device* dev)
+// ctx keeps the libusb context alive while the device is referenced: libusb_exit must run after the last unref
+static void LibUsb_Functions_libusb_unref(const RR_SHARED_PTR<LibUsb_Functions>& f,
+                                          const RR_SHARED_PTR<libusb_context>& ctx, libusb_device* dev)
 {
+    RR_UNUSED(ctx);
     f->libusb_unref_device(dev);
 }
 
 static UsbDeviceStatus LibUsbDevice_open_device(const RR_SHARED_PTR<LibUsbDeviceManager>& m,
                                                 const RR_SHARED_PTR<LibUsb_Functions>& f,
+                                                const RR_SHARED_PTR<libusb_context>& ctx,
                                                 const RR_SHARED_PTR<libusb_device>& device,
                                                 RR_SHARED_PTR<void>& device_handle)
 {
@@ -305,7 +309,7 @@ static UsbDeviceStatus LibUsbDevice_open_device(const RR_SHARED_PTR<LibUsbDevice
     RR_WEAK_PTR<LibUsbDeviceManager> m1 = m;
 
     RR_SHARED_PTR<libusb_device_handle> dev_h1(
-        dev_h, boost::bind(&LibUsbDeviceManager::LibUsbCloseDevice, m1, f, RR_BOOST_PLACEHOLDERS(_1)));
+        dev_h, boost::bind(&LibUsbDeviceManager::LibUsbCloseDevice, m1, f, ctx, RR_BOOST_PLACEHOLDERS(_1)));
 
     device_handle = dev_h1;
     return Open;
@@ -569,8 +573,8 @@ std::list<UsbDeviceManager_detected_device> LibUsbDeviceManager::GetDetectedDevi
         if (!rr_found)
             continue;
 
-        RR_SHARED_PTR<libusb_device> dev_sp(list1[i],
-                                            boost::bind(&LibUsb_Functions_libusb_unref, f, RR_BOOST_PLACEHOLDERS(_1)));
+        RR_SHARED_PTR<libusb_device> dev_sp(
+            list1[i], boost::bind(&LibUsb_Functions_libusb_unref, f, context, RR_BOOST_PLACEHOLDERS(_1)));
         f->libusb_ref_device(dev_sp.get());
         UsbDeviceManager_detected_device d;
         d.handle = dev_sp;
@@ -652,13 +656,16 @@ void LibUsbDeviceManager::UsbThread()
     }
 }
 
-void LibUsb_Functions_libusb_close(const RR_SHARED_PTR<LibUsb_Functions>& f, libusb_device_handle* h)
+void LibUsb_Functions_libusb_close(const RR_SHARED_PTR<LibUsb_Functions>& f, const RR_SHARED_PTR<libusb_context>& ctx,
+                                   libusb_device_handle* h)
 {
+    RR_UNUSED(ctx);
     f->libusb_close(h);
 }
 
 void LibUsbDeviceManager::LibUsbCloseDevice(RR_WEAK_PTR<LibUsbDeviceManager> d,
-                                            const RR_SHARED_PTR<LibUsb_Functions>& f, libusb_device_handle* h)
+                                            const RR_SHARED_PTR<LibUsb_Functions>& f,
+                                            const RR_SHARED_PTR<libusb_context>& ctx, libusb_device_handle* h)
 {
     RR_SHARED_PTR<LibUsbDeviceManager> d1 = d.lock();
     if (!d1)
@@ -676,7 +683,8 @@ void LibUsbDeviceManager::LibUsbCloseDevice(RR_WEAK_PTR<LibUsbDeviceManager> d,
     if (boost::this_thread::get_id() == d1->usb_thread.get_id())
     {
         // Send the close request to the thread pool to avoid deadlock
-        RobotRaconteurNode::TryPostToThreadPool(d1->node, boost::bind(&LibUsb_Functions_libusb_close, f, h), true);
+        // The posted close keeps the context alive, so libusb_exit runs after it, not concurrently
+        RobotRaconteurNode::TryPostToThreadPool(d1->node, boost::bind(&LibUsb_Functions_libusb_close, f, ctx, h), true);
     }
     else
     {
@@ -898,7 +906,8 @@ UsbDeviceStatus LibUsbDevice_Initialize::OpenDevice(RR_SHARED_PTR<void>& dev_h)
     RR_SHARED_PTR<LibUsbDeviceManager> m1 = m.lock();
     if (!m1)
         return Error;
-    return LibUsbDevice_open_device(m1, f, RR_STATIC_POINTER_CAST<libusb_device>(detected_device.handle), dev_h);
+    return LibUsbDevice_open_device(m1, f, m1->context, RR_STATIC_POINTER_CAST<libusb_device>(detected_device.handle),
+                                    dev_h);
 }
 
 // Call with lock
@@ -1088,8 +1097,8 @@ UsbDeviceStatus LibUsbDevice_Claim::ClaimDevice(RR_SHARED_PTR<void>& dev_h)
     RR_SHARED_PTR<LibUsbDeviceManager> m1 = m.lock();
     if (!m1)
         return Error;
-    UsbDeviceStatus res =
-        LibUsbDevice_open_device(m1, f, RR_STATIC_POINTER_CAST<libusb_device>(detected_device.handle), dev_h);
+    UsbDeviceStatus res = LibUsbDevice_open_device(
+        m1, f, m1->context, RR_STATIC_POINTER_CAST<libusb_device>(detected_device.handle), dev_h);
     if (res != Open)
     {
         return res;
