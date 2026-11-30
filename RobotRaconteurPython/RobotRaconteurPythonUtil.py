@@ -2110,6 +2110,9 @@ class PodArrayMemoryClient_bufferdirector(RobotRaconteurPython.WrappedPodArrayMe
         m.DataCount = len(res1.Elements)
 
         res1 = UnpackMessageElement(m, self._type, self._obj, self._node)
+        # A reply of another length would be broadcast (one element) or raise a numpy error
+        if len(res1) != count:
+            raise RobotRaconteurPythonError.DataTypeException("Invalid memory read return")
         self._buffer[bufferpos:(bufferpos + count)] = res1
 
     def PackWriteRequest(self, bufferpos, count):
@@ -2160,6 +2163,9 @@ class PodMultiDimArrayMemoryClient_bufferdirector(RobotRaconteurPython.WrappedPo
         m.DataCount = len(res1.Elements)
 
         res2 = UnpackMessageElement(m, self._type, self._obj, self._node)
+        # A reply of another shape would be broadcast or raise a numpy error
+        if tuple(res2.shape) != tuple(count):
+            raise RobotRaconteurPythonError.DataTypeException("Invalid memory read return")
         bufind = [(slice(bufferpos[i], (bufferpos[i] + count[i])))
                   for i in range(len(count))]
         self._buffer[tuple(bufind)] = res2
@@ -2218,6 +2224,9 @@ class NamedArrayMemoryClient_bufferdirector(RobotRaconteurPython.WrappedNamedArr
         m.DataCount = len(res1.Elements)
 
         res1 = UnpackMessageElement(m, self._type, self._obj, self._node)
+        # A reply of another length would be broadcast (one element) or raise a numpy error
+        if len(res1) != count:
+            raise RobotRaconteurPythonError.DataTypeException("Invalid memory read return")
         self._buffer[bufferpos:(bufferpos + count)] = res1
 
     def PackWriteRequest(self, bufferpos, count):
@@ -2268,6 +2277,9 @@ class NamedMultiDimArrayMemoryClient_bufferdirector(RobotRaconteurPython.Wrapped
         m.DataCount = len(res1.Elements)
 
         res2 = UnpackMessageElement(m, self._type, self._obj, self._node)
+        # A reply of another shape would be broadcast or raise a numpy error
+        if tuple(res2.shape) != tuple(count):
+            raise RobotRaconteurPythonError.DataTypeException("Invalid memory read return")
         bufind = [(slice(bufferpos[i], (bufferpos[i] + count[i])))
                   for i in range(len(count))]
         self._buffer[tuple(bufind)] = res2
