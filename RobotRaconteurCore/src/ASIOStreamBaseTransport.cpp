@@ -581,6 +581,7 @@ void ASIOStreamBaseTransport::EndSendMessage2(
     const boost::system::error_code& error, size_t bytes_transferred,
     const boost::function<void(const RR_SHARED_PTR<RobotRaconteurException>&)>& callback)
 {
+    bool send_failed = false;
     try
     {
         if (error)
@@ -650,6 +651,7 @@ void ASIOStreamBaseTransport::EndSendMessage2(
         Close();
         detail::InvokeHandlerWithException(
             node, callback, RR_MAKE_SHARED<ConnectionException>("Send message error: " + std::string(exp.what())));
+        send_failed = true;
     }
 
     try
@@ -662,6 +664,10 @@ void ASIOStreamBaseTransport::EndSendMessage2(
                                            "Error sending next message: " << exp.what());
         Close();
     }
+
+    // The callback already received the error above; don't report success as well
+    if (send_failed)
+        return;
 
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT(node, Transport, GetLocalEndpoint(), "Message sent");
     detail::InvokeHandler(node, callback);
