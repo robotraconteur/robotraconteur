@@ -937,6 +937,9 @@ void ServiceSubscription::InitServiceURL(const std::vector<std::string>& url, bo
     c2->username = username.to_string();
     c2->credentials = credentials;
 
+    // The retry timer only holds the client weakly: it must be in clients before the first connect can fail
+    clients.insert(std::make_pair(ServiceSubscriptionClientID(c2->nodeid, c2->service_name), c2));
+
     try
     {
         ROBOTRACONTEUR_LOG_TRACE_COMPONENT(
@@ -949,7 +952,6 @@ void ServiceSubscription::InitServiceURL(const std::vector<std::string>& url, bo
                                boost::bind(&ServiceSubscription::ClientConnected, shared_from_this(),
                                            RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2), c2, url),
                                boost::numeric_cast<int32_t>(n->GetRequestTimeout() * 2));
-        clients.insert(std::make_pair(ServiceSubscriptionClientID(c2->nodeid, c2->service_name), c2));
         return;
     }
     catch (std::exception& exp2)
