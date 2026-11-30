@@ -760,12 +760,21 @@ void IntraTransportConnection::SendMessage(const RR_INTRUSIVE_PTR<Message>& m)
 {
     ROBOTRACONTEUR_ASSERT_MULTITHREADED(node);
 
-    RR_SHARED_PTR<detail::sync_async_handler<void> > s =
-        RR_MAKE_SHARED<detail::sync_async_handler<void> >(RR_MAKE_SHARED<ConnectionException>("Send timeout"));
-    boost::function<void(const RR_SHARED_PTR<RobotRaconteurException>&)> h =
-        boost::bind(&detail::sync_async_handler<void>::operator(), s, RR_BOOST_PLACEHOLDERS(_1));
-    AsyncSendMessage(m, h);
-    s->end_void();
+    // The message is delivered to the peer synchronously. Do not wait for a completion posted to the thread pool:
+    // it is never run once the node is shutting down, and the caller would wait forever.
+    RR_SHARED_PTR<IntraTransportConnection> peer1;
+    {
+        boost::mutex::scoped_lock lock(peer_lock);
+        peer1 = peer.lock();
+    }
+
+    if (!peer1)
+    {
+        ROBOTRACONTEUR_LOG_TRACE_COMPONENT(node, Transport, m_LocalEndpoint, "Connection lost");
+        throw ConnectionException("Connection lost");
+    }
+
+    peer1->AcceptMessage(m);
 }
 
 void IntraTransportConnection::AsyncSendMessage(
