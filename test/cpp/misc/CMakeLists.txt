@@ -134,6 +134,9 @@ rr_test_add_executable(
     RUN_SERIAL
     TRUE)
 
+rr_test_add_executable(robotraconteur_tcp_erase_loser_test SRC tcp_erase_loser_test.cpp DEPS RobotRaconteurCore
+                       GTest::Main)
+
 # Uses the IPv4 loopback broadcast address, which reaches every socket bound to the discovery port only on Linux
 if("${CMAKE_SYSTEM}" MATCHES "Linux" AND NOT ANDROID)
     rr_test_add_executable(robotraconteur_discovery_announce_only_test SRC discovery_announce_only_test.cpp DEPS

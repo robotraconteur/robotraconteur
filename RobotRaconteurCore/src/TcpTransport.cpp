@@ -3452,6 +3452,9 @@ void TcpTransport::incoming_transport(const RR_SHARED_PTR<ITransportConnection>&
 
 void TcpTransport::erase_transport(const RR_SHARED_PTR<ITransportConnection>& connection)
 {
+    // TcpConnector attaches every connect candidate with the same local endpoint. When a losing candidate closes
+    // after the winner is registered, the endpoint is still connected: do not report it closed
+    bool other_connection_registered = false;
     try
     {
         boost::mutex::scoped_lock lock(TransportConnections_lock);
@@ -3461,6 +3464,10 @@ void TcpTransport::erase_transport(const RR_SHARED_PTR<ITransportConnection>& co
             {
 
                 TransportConnections.erase(connection->GetLocalEndpoint());
+            }
+            else
+            {
+                other_connection_registered = true;
             }
         }
     }
@@ -3499,6 +3506,14 @@ void TcpTransport::erase_transport(const RR_SHARED_PTR<ITransportConnection>& co
                 ROBOTRACONTEUR_LOG_INFO_COMPONENT(node, Transport, -1, "TcpTransport resuming accept");
             }
         }
+    }
+
+    if (other_connection_registered)
+    {
+        ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(node, Transport, connection->GetLocalEndpoint(),
+                                           "TcpTransport closed a connection that is not the one registered for its "
+                                           "endpoint (losing connect candidate), not reporting the endpoint closed");
+        return;
     }
 
     TransportConnectionClosed(connection->GetLocalEndpoint());
