@@ -6943,6 +6943,7 @@ TcpTransportPortSharerClient::TcpTransportPortSharerClient(const RR_SHARED_PTR<T
     delay_event = RR_MAKE_SHARED<AutoResetEvent>();
     port = 0;
     sharer_connected = false;
+    accept_counter = RR_MAKE_SHARED<detail::TcpAcceptCounter>();
 }
 
 void TcpTransportPortSharerClient::Start()
@@ -7336,13 +7337,27 @@ void TcpTransportPortSharerClient::IncomingSocket(const RR_SHARED_PTR<boost::asi
     RR_SHARED_PTR<TcpTransport> parent1 = GetParent();
     try
     {
+        // Count the connection against MaxConnectionCount like a connection accepted by StartServer
+        RR_SHARED_PTR<detail::TcpAcceptCounterToken> accept_token =
+            detail::TcpAcceptCounterToken::TryAcquire(accept_counter, parent1->GetMaxConnectionCount());
+        if (!accept_token)
+        {
+            ROBOTRACONTEUR_LOG_INFO_COMPONENT(node, Transport, -1,
+                                              "TcpTransport refusing port sharer connection from "
+                                                  << TcpTransport_socket_remote_endpoint(socket)
+                                                  << " due to exceeding MaxConnectionCount");
+            boost::system::error_code ec;
+            socket->close(ec);
+            return;
+        }
+
         socket->set_option(boost::asio::ip::tcp::socket::linger(true, 5));
 
         RR_SHARED_PTR<detail::TcpAcceptor> a = RR_MAKE_SHARED<detail::TcpAcceptor>(parent1, "", 0);
         boost::function<void(RR_SHARED_PTR<boost::asio::ip::tcp::socket>, const RR_SHARED_PTR<ITransportConnection>&,
                              const RR_SHARED_PTR<RobotRaconteurException>&)>
             h = boost::bind(&TcpTransport_connected_callback2, parent1, RR_BOOST_PLACEHOLDERS(_1),
-                            RR_BOOST_PLACEHOLDERS(_2), RR_BOOST_PLACEHOLDERS(_3), RR_SHARED_PTR<void>());
+                            RR_BOOST_PLACEHOLDERS(_2), RR_BOOST_PLACEHOLDERS(_3), RR_SHARED_PTR<void>(accept_token));
         a->AcceptSocket(socket, h);
     }
     catch (std::exception& exp)

@@ -615,6 +615,8 @@ class IPNodeDiscovery : public RR_ENABLE_SHARED_FROM_THIS<IPNodeDiscovery>
     NodeID this_request_id;
 };
 
+class TcpAcceptCounter;
+
 class TcpTransportPortSharerClient : public RR_ENABLE_SHARED_FROM_THIS<TcpTransportPortSharerClient>
 {
   protected:
@@ -630,6 +632,8 @@ class TcpTransportPortSharerClient : public RR_ENABLE_SHARED_FROM_THIS<TcpTransp
     RR_SHARED_PTR<AutoResetEvent> delay_event;
     uint32_t port;
     bool sharer_connected;
+    // Connections handed over by the port sharer, for MaxConnectionCount
+    RR_SHARED_PTR<TcpAcceptCounter> accept_counter;
 
   public:
     TcpTransportPortSharerClient(const RR_SHARED_PTR<TcpTransport>& parent);
