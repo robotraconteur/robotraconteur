@@ -1368,8 +1368,12 @@ WrappedWireConnection::WrappedWireConnection(const RR_SHARED_PTR<WireBase>& pare
 
 void WrappedWireConnection::fire_WireValueChanged(const RR_INTRUSIVE_PTR<RRValue>& value, TimeSpec time)
 {
-
-    RR_SHARED_PTR<WrappedWireUnicastReceiver> r = unicast_receiver.lock();
+    RR_SHARED_PTR<WrappedWireUnicastReceiver> r;
+    {
+        // SetWireUnicastReceiver writes it under RR_Director_lock
+        boost::shared_lock<boost::shared_mutex> lock(RR_Director_lock);
+        r = unicast_receiver.lock();
+    }
     if (r)
     {
         r->ConnectionInValueChanged(RR_DYNAMIC_POINTER_CAST<WrappedWireConnection>(shared_from_this()),
@@ -1745,54 +1749,60 @@ void WrappedWireServer::Shutdown()
 
 void WrappedWireServer::SetPeekInValueCallback(WrappedWireServerPeekValueDirector* director, int32_t id)
 {
-    if (!director)
+    RR_SHARED_PTR<WrappedWireServerPeekValueDirector> spdirector;
+    if (director)
     {
-        peek_invalue_director.reset();
-        return;
+        spdirector.reset(
+            director, boost::bind(&ReleaseDirector<WrappedWireServerPeekValueDirector>, RR_BOOST_PLACEHOLDERS(_1), id));
     }
-
-    RR_SHARED_PTR<WrappedWireServerPeekValueDirector> spdirector(
-        director, boost::bind(&ReleaseDirector<WrappedWireServerPeekValueDirector>, RR_BOOST_PLACEHOLDERS(_1), id));
-    peek_invalue_director = spdirector;
+    // do_PeekInValue/do_PeekOutValue and Shutdown use the director under callback_lock
+    boost::mutex::scoped_lock lock(callback_lock);
+    peek_invalue_director.swap(spdirector);
 }
 void WrappedWireServer::SetPeekOutValueCallback(WrappedWireServerPeekValueDirector* director, int32_t id)
 {
-    if (!director)
+    RR_SHARED_PTR<WrappedWireServerPeekValueDirector> spdirector;
+    if (director)
     {
-        peek_outvalue_director.reset();
-        return;
+        spdirector.reset(
+            director, boost::bind(&ReleaseDirector<WrappedWireServerPeekValueDirector>, RR_BOOST_PLACEHOLDERS(_1), id));
     }
-
-    RR_SHARED_PTR<WrappedWireServerPeekValueDirector> spdirector(
-        director, boost::bind(&ReleaseDirector<WrappedWireServerPeekValueDirector>, RR_BOOST_PLACEHOLDERS(_1), id));
-    peek_outvalue_director = spdirector;
+    // do_PeekInValue/do_PeekOutValue and Shutdown use the director under callback_lock
+    boost::mutex::scoped_lock lock(callback_lock);
+    peek_outvalue_director.swap(spdirector);
 }
 void WrappedWireServer::SetPokeOutValueCallback(WrappedWireServerPokeValueDirector* director, int32_t id)
 {
-    if (!director)
+    RR_SHARED_PTR<WrappedWireServerPokeValueDirector> spdirector;
+    if (director)
     {
-        poke_outvalue_director.reset();
-        return;
+        spdirector.reset(
+            director, boost::bind(&ReleaseDirector<WrappedWireServerPokeValueDirector>, RR_BOOST_PLACEHOLDERS(_1), id));
     }
-
-    RR_SHARED_PTR<WrappedWireServerPokeValueDirector> spdirector(
-        director, boost::bind(&ReleaseDirector<WrappedWireServerPokeValueDirector>, RR_BOOST_PLACEHOLDERS(_1), id));
-    poke_outvalue_director = spdirector;
+    // do_PokeOutValue and Shutdown use the director under callback_lock
+    boost::mutex::scoped_lock lock(callback_lock);
+    poke_outvalue_director.swap(spdirector);
 }
 
 RR_INTRUSIVE_PTR<RRValue> WrappedWireServer::do_PeekInValue(const uint32_t& ep)
 {
-    boost::mutex::scoped_lock lock(callback_lock);
-    RR_SHARED_PTR<IWrappedWirePeekPokeCallbacks> cb = wrapped_peek_poke_callbacks.lock();
+    // Copy the callbacks under the lock and call them without it: a Python callback may call back into this wire
+    // server, and other clients' requests should not wait for it
+    RR_SHARED_PTR<IWrappedWirePeekPokeCallbacks> cb;
+    RR_SHARED_PTR<WrappedWireServerPeekValueDirector> director;
+    {
+        boost::mutex::scoped_lock lock(callback_lock);
+        cb = wrapped_peek_poke_callbacks.lock();
+        director = peek_invalue_director;
+    }
     if (cb)
     {
         return cb->do_PeekInValue(ep);
     }
-
-    if (peek_invalue_director)
+    if (director)
     {
         RR_INTRUSIVE_PTR<MessageElement> el;
-        DIRECTOR_CALL2(el = peek_invalue_director->PeekValue(ep));
+        DIRECTOR_CALL2(el = director->PeekValue(ep));
         return el;
     }
 
@@ -1801,17 +1811,23 @@ RR_INTRUSIVE_PTR<RRValue> WrappedWireServer::do_PeekInValue(const uint32_t& ep)
 
 RR_INTRUSIVE_PTR<RRValue> WrappedWireServer::do_PeekOutValue(const uint32_t& ep)
 {
-    boost::mutex::scoped_lock lock(callback_lock);
-    RR_SHARED_PTR<IWrappedWirePeekPokeCallbacks> cb = wrapped_peek_poke_callbacks.lock();
+    // Copy the callbacks under the lock and call them without it: a Python callback may call back into this wire
+    // server, and other clients' requests should not wait for it
+    RR_SHARED_PTR<IWrappedWirePeekPokeCallbacks> cb;
+    RR_SHARED_PTR<WrappedWireServerPeekValueDirector> director;
+    {
+        boost::mutex::scoped_lock lock(callback_lock);
+        cb = wrapped_peek_poke_callbacks.lock();
+        director = peek_outvalue_director;
+    }
     if (cb)
     {
         return cb->do_PeekOutValue(ep);
     }
-
-    if (peek_outvalue_director)
+    if (director)
     {
         RR_INTRUSIVE_PTR<MessageElement> el;
-        DIRECTOR_CALL2(el = peek_outvalue_director->PeekValue(ep))
+        DIRECTOR_CALL2(el = director->PeekValue(ep))
         return el;
     }
 
@@ -1820,18 +1836,23 @@ RR_INTRUSIVE_PTR<RRValue> WrappedWireServer::do_PeekOutValue(const uint32_t& ep)
 
 void WrappedWireServer::do_PokeOutValue(const RR_INTRUSIVE_PTR<RRValue>& value, const TimeSpec& ts, const uint32_t& ep)
 {
-    boost::mutex::scoped_lock lock(callback_lock);
-    RR_SHARED_PTR<IWrappedWirePeekPokeCallbacks> cb = wrapped_peek_poke_callbacks.lock();
+    // Copy the callbacks under the lock and call them without it (see do_PeekInValue)
+    RR_SHARED_PTR<IWrappedWirePeekPokeCallbacks> cb;
+    RR_SHARED_PTR<WrappedWireServerPokeValueDirector> director;
+    {
+        boost::mutex::scoped_lock lock(callback_lock);
+        cb = wrapped_peek_poke_callbacks.lock();
+        director = poke_outvalue_director;
+    }
     if (cb)
     {
         cb->do_PokeOutValue(value, ts, ep);
         return;
     }
-
-    if (poke_outvalue_director)
+    if (director)
     {
         RR_INTRUSIVE_PTR<MessageElement> el = RR_DYNAMIC_POINTER_CAST<MessageElement>(value);
-        DIRECTOR_CALL2(poke_outvalue_director->PokeValue(el, ts, ep));
+        DIRECTOR_CALL2(director->PokeValue(el, ts, ep));
         return;
     }
 
@@ -1878,15 +1899,15 @@ void WrappedWireBroadcaster::SetPredicateDirector(WrappedWireBroadcasterPredicat
 
 void WrappedWireBroadcaster::SetPeekInValueCallback(WrappedWireServerPeekValueDirector* director, int32_t id)
 {
-    if (!director)
+    RR_SHARED_PTR<WrappedWireServerPeekValueDirector> spdirector;
+    if (director)
     {
-        peek_invalue_director.reset();
-        return;
+        spdirector.reset(
+            director, boost::bind(&ReleaseDirector<WrappedWireServerPeekValueDirector>, RR_BOOST_PLACEHOLDERS(_1), id));
     }
-
-    RR_SHARED_PTR<WrappedWireServerPeekValueDirector> spdirector(
-        director, boost::bind(&ReleaseDirector<WrappedWireServerPeekValueDirector>, RR_BOOST_PLACEHOLDERS(_1), id));
-    peek_invalue_director = spdirector;
+    // do_PeekInValue reads the director under connected_wires_lock
+    boost::mutex::scoped_lock lock(connected_wires_lock);
+    peek_invalue_director.swap(spdirector);
 }
 
 RR_INTRUSIVE_PTR<RRValue> WrappedWireBroadcaster::do_PeekInValue(const uint32_t& ep)
@@ -4798,22 +4819,25 @@ RR_SHARED_PTR<RobotRaconteurException> HandlerErrorInfo::ToException() const
 
 void UserLogRecordHandlerBase::SetHandler(UserLogRecordHandlerDirector* director, int32_t id)
 {
-    if (!director)
+    RR_SHARED_PTR<UserLogRecordHandlerDirector> spdirector;
+    if (director)
     {
-        handler_director.reset();
-        return;
+        spdirector.reset(director,
+                         boost::bind(&ReleaseDirector<UserLogRecordHandlerDirector>, RR_BOOST_PLACEHOLDERS(_1), id));
     }
-
-    RR_SHARED_PTR<UserLogRecordHandlerDirector> spdirector(
-        director, boost::bind(&ReleaseDirector<UserLogRecordHandlerDirector>, RR_BOOST_PLACEHOLDERS(_1), id));
-    handler_director = spdirector;
+    boost::mutex::scoped_lock lock(handler_director_lock);
+    handler_director.swap(spdirector);
 }
 
 void UserLogRecordHandlerBase::HandleLogRecord(const RRLogRecord& record)
 {
     try
     {
-        RR_SHARED_PTR<UserLogRecordHandlerDirector> spdirector = handler_director;
+        RR_SHARED_PTR<UserLogRecordHandlerDirector> spdirector;
+        {
+            boost::mutex::scoped_lock lock(handler_director_lock);
+            spdirector = handler_director;
+        }
         if (spdirector)
         {
             DIRECTOR_CALL2(spdirector->HandleLogRecord(record));
