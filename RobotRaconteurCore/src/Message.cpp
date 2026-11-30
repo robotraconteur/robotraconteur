@@ -861,11 +861,11 @@ void MessageEntry::UpdateData4()
 
     if (Extended.empty())
     {
-        EntryFlags &= ~MessageFlags_EXTENDED;
+        EntryFlags &= ~MessageEntryFlags_EXTENDED;
     }
     else
     {
-        EntryFlags |= MessageFlags_EXTENDED;
+        EntryFlags |= MessageEntryFlags_EXTENDED;
     }
 
     EntrySize = ComputeSize4();
@@ -917,7 +917,7 @@ void MessageEntry::Write4(ArrayBinaryWriter& w)
         w.WriteString8WithXLen(MetaData);
     }
 
-    if (EntryFlags & MessageFlags_EXTENDED)
+    if (EntryFlags & MessageEntryFlags_EXTENDED)
     {
         w.WriteUintX(Extended.size());
         if (!Extended.empty())
@@ -985,7 +985,7 @@ void MessageEntry::Read4(ArrayBinaryReader& r)
         MetaData = r.ReadString8(metadata_s);
     }
 
-    if (EntryFlags & MessageFlags_EXTENDED)
+    if (EntryFlags & MessageEntryFlags_EXTENDED)
     {
         size_t l = r.ReadUintX();
         if (l > static_cast<size_t>(r.DistanceFromLimit()))
