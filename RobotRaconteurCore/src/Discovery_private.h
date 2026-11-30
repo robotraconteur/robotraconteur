@@ -52,6 +52,10 @@ class Discovery : public RR_ENABLE_SHARED_FROM_THIS<Discovery>
 
     boost::initialized<bool> is_shutdown;
 
+    // A refresh of nodes about to expire, started by CleanDiscoveredNodes, is in progress
+    boost::initialized<bool> expiry_refresh_active;
+    void EndExpiryRefresh();
+
   public:
     friend class ::RobotRaconteur::ServiceSubscription;
     friend class ::RobotRaconteur::ServiceInfo2Subscription;

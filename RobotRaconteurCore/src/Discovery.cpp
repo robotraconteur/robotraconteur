@@ -23,6 +23,7 @@
 #include <boost/range/adaptors.hpp>
 #include <boost/range/algorithm.hpp>
 #include <boost/algorithm/string.hpp>
+#include <set>
 
 namespace RobotRaconteur
 {
@@ -1744,6 +1745,12 @@ void Discovery::CleanDiscoveredNodes()
     if (!n)
         return;
 
+    // Schemes of URLs that expire within 15 s. Transports that do not announce periodically (IntraTransport, the
+    // hardware transports) only report their nodes through AsyncGetDetectedNodes, so ask those transports again
+    // before their nodes are dropped. Transports that announce ignore the request.
+    std::set<std::string> refresh_schemes;
+    bool start_refresh = false;
+
     {
         boost::mutex::scoped_lock lock(m_DiscoveredNodes_lock);
         boost::posix_time::ptime now = n->NowNodeTime();
@@ -1768,6 +1775,14 @@ void Discovery::CleanDiscoveredNodes()
                     if (time < 60000)
                     {
                         newurls.push_back(u);
+                        if (time >= 45000)
+                        {
+                            size_t scheme_end = u.URL.find("://");
+                            if (scheme_end != std::string::npos)
+                            {
+                                refresh_schemes.insert(u.URL.substr(0, scheme_end));
+                            }
+                        }
                     }
                 }
 
@@ -1806,7 +1821,38 @@ void Discovery::CleanDiscoveredNodes()
                                                    "Error cleaning node " << e << ": " << exp2.what());
             }
         }
+
+        if (!refresh_schemes.empty() && !expiry_refresh_active.data() && !is_shutdown.data())
+        {
+            expiry_refresh_active.data() = true;
+            start_refresh = true;
+        }
     }
+
+    // Outside m_DiscoveredNodes_lock: the results are delivered through NodeDetected, which takes it
+    if (start_refresh)
+    {
+        std::vector<std::string> schemes(refresh_schemes.begin(), refresh_schemes.end());
+        ROBOTRACONTEUR_LOG_TRACE_COMPONENT(
+            node, Discovery, -1, "Refreshing detected nodes about to expire for " << boost::join(schemes, ", "));
+        try
+        {
+            boost::function<void()> h = boost::bind(&Discovery::EndExpiryRefresh, shared_from_this());
+            AsyncUpdateDetectedNodes(schemes, h, 5000);
+        }
+        catch (std::exception& exp)
+        {
+            ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(node, Discovery, -1,
+                                               "Refreshing detected nodes about to expire failed: " << exp.what());
+            EndExpiryRefresh();
+        }
+    }
+}
+
+void Discovery::EndExpiryRefresh()
+{
+    boost::mutex::scoped_lock lock(m_DiscoveredNodes_lock);
+    expiry_refresh_active.data() = false;
 }
 
 uint32_t Discovery::GetNodeDiscoveryMaxCacheCount()
