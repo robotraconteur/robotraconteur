@@ -176,6 +176,16 @@ class LocalMessageTapConnectionImpl : public RR_ENABLE_SHARED_FROM_THIS<LocalMes
 
         if (sending)
         {
+            // A tap client that does not keep up would otherwise make the node queue every message it handles.
+            // Drop the client instead
+            if (send_queue.size() >= 4096)
+            {
+                boost::system::error_code ec;
+                socket->socket->close(ec);
+                socket.reset();
+                send_queue.clear();
+                return;
+            }
             send_queue.push_back(message);
         }
         else
@@ -209,10 +219,16 @@ class LocalMessageTapConnectionImpl : public RR_ENABLE_SHARED_FROM_THIS<LocalMes
         if (ec)
         {
             // The reader is gone. Drop the queue and the sending flag, otherwise every later message is queued
-            // forever.
+            // forever, and close the socket so later messages are not written to it again
             boost::mutex::scoped_lock lock(this_lock);
             send_queue.clear();
             sending = false;
+            if (socket)
+            {
+                boost::system::error_code ec2;
+                socket->socket->close(ec2);
+                socket.reset();
+            }
             return;
         }
 
