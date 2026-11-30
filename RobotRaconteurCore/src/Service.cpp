@@ -2871,8 +2871,13 @@ void ServerEndpoint::AuthenticateUser(boost::string_ref username,
 
     RR_SHARED_PTR<AuthenticatedUser> u = service->AuthenticateUser(username, credentials, shared_from_this());
     endpoint_authenticated_user = u;
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    m_CurrentAuthenticatedUser.reset(new RR_SHARED_PTR<AuthenticatedUser>(u));
+    // Update the thread's current user only during this endpoint's own request. A combined connect authenticates
+    // outside of one, and leaving the user on the pool thread would authorize later unauthenticated requests
+    if (m_CurrentEndpoint.get() && *m_CurrentEndpoint == shared_from_this())
+    {
+        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
+        m_CurrentAuthenticatedUser.reset(new RR_SHARED_PTR<AuthenticatedUser>(u));
+    }
 }
 
 void ServerEndpoint::LogoutUser()
