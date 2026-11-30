@@ -310,7 +310,7 @@ void ServiceSkel::EndAsyncCallSetProperty(RR_WEAK_PTR<ServiceSkel> skel,
     catch (std::exception& exp)
     {
         ROBOTRACONTEUR_LOG_DEBUG_COMPONENT_PATH(skel1->node, Service, ep->GetLocalEndpoint(), skel1->m_ServicePath,
-                                                m->MemberName, "EndAsyncCallGetProperty failed: " << exp.what());
+                                                m->MemberName, "EndAsyncCallSetProperty failed: " << exp.what());
         RobotRaconteurNode::TryHandleException(skel1->node, &exp);
     }
 }
