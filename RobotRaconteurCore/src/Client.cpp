@@ -2968,16 +2968,22 @@ std::string ClientContext::LogoutUser()
 
     try
     {
-        boost::mutex::scoped_lock lock(m_Authentication_lock);
-        if (!m_UserAuthenticated)
-            throw InvalidOperationException("User is not authenticated");
+        std::string username;
+        {
+            // GetAuthenticatedUsername() takes this lock too, so read the name directly, and do not hold the lock
+            // during the request
+            boost::mutex::scoped_lock lock(m_Authentication_lock);
+            if (!m_UserAuthenticated)
+                throw InvalidOperationException("User is not authenticated");
 
-        m_UserAuthenticated = false;
-        m_AuthenticatedUsername.clear();
+            username = m_AuthenticatedUsername;
+            m_UserAuthenticated = false;
+            m_AuthenticatedUsername.clear();
+        }
 
         RR_INTRUSIVE_PTR<MessageEntry> m = CreateMessageEntry(MessageEntryType_ClientSessionOpReq, "LogoutUser");
         m->ServicePath = GetServiceName();
-        m->AddElement("username", stringToRRArray(GetAuthenticatedUsername()));
+        m->AddElement("username", stringToRRArray(username));
         RR_INTRUSIVE_PTR<MessageEntry> ret = ProcessRequest(m);
         return ret->FindElement("return")->CastDataToString();
     }
