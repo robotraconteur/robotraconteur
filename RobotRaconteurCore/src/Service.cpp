@@ -2938,10 +2938,21 @@ void ServerEndpoint::LogoutUser()
     m_CurrentAuthenticatedUser.reset(0);
 }
 
+// How long a server endpoint whose transport connection is gone is kept, in milliseconds since its last message
+static const uint32_t ServerEndpoint_DETACHED_TIMEOUT = 10000;
+
 void ServerEndpoint::PeriodicCleanupTask()
 {
-    if ((GetNode()->NowNodeTime() - GetLastMessageReceivedTime()).total_milliseconds() >
-        GetNode()->GetEndpointInactivityTimeout())
+    uint32_t timeout = GetNode()->GetEndpointInactivityTimeout();
+    // A server endpoint is never attached to a new transport connection (ReconnectClient is reserved and not
+    // handled), so once its connection is gone the endpoint cannot be used again. Remove it soon instead of after the
+    // full inactivity timeout, or dropped connections accumulate endpoints
+    if (!GetTransportConnection())
+    {
+        timeout = (std::min)(timeout, ServerEndpoint_DETACHED_TIMEOUT);
+    }
+
+    if ((GetNode()->NowNodeTime() - GetLastMessageReceivedTime()).total_milliseconds() > timeout)
     {
         service->RemoveClient(shared_from_this());
     }
