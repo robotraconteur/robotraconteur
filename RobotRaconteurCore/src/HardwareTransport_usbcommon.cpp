@@ -186,6 +186,23 @@ void UsbDeviceManager::UpdateDevices1(boost::function<void()> handler)
         }
     }
 
+    // Forget removed devices: a shut down device left in the map is never initialized again when a device
+    // reappears at the same path
+    BOOST_FOREACH (const RR_SHARED_PTR<UsbDevice>& d, removed_devices)
+    {
+        for (std::map<std::wstring, RR_SHARED_PTR<UsbDevice> >::iterator e = devices.begin(); e != devices.end();)
+        {
+            if (e->second == d)
+            {
+                devices.erase(e++);
+            }
+            else
+            {
+                ++e;
+            }
+        }
+    }
+
     if (init_devices.empty())
     {
         RobotRaconteurNode::TryPostToThreadPool(node, handler, true);
