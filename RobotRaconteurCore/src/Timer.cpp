@@ -17,6 +17,7 @@
 #endif
 
 #include "RobotRaconteur/Timer.h"
+#include <cerrno>
 #include "RobotRaconteur/AutoResetEvent.h"
 #include "RobotRaconteur/RobotRaconteurNode.h"
 
@@ -368,7 +369,8 @@ void WallRate::Sleep()
     last_time = p2;
 #elif defined(ROBOTRACONTEUR_USE_CLOCK_NANOSLEEP)
 
-    while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL) != 0)
+    // Retry only when interrupted by a signal: any other error (EINVAL) would repeat forever
+    while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL) == EINTR)
         ;
 
     // Increment the timespec by the period
@@ -377,6 +379,11 @@ void WallRate::Sleep()
     {
         ts.tv_nsec -= 1000000000;
         ts.tv_sec++;
+    }
+    while (ts.tv_nsec < 0)
+    {
+        ts.tv_nsec += 1000000000;
+        ts.tv_sec--;
     }
 #else
     // Use boost::asio::deadline_timer
@@ -426,8 +433,15 @@ void HighResolutionSleep(const boost::posix_time::time_duration& duration)
         ts.tv_nsec -= 1000000000;
         ts.tv_sec++;
     }
+    // A negative duration: normalize, the deadline is then in the past and the sleep returns at once
+    while (ts.tv_nsec < 0)
+    {
+        ts.tv_nsec += 1000000000;
+        ts.tv_sec--;
+    }
 
-    while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL) != 0)
+    // Retry only when interrupted by a signal: any other error (EINVAL) would repeat forever
+    while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL) == EINTR)
         ;
 
 #else
