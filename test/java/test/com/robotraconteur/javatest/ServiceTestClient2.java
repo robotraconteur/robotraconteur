@@ -25,6 +25,7 @@ public class ServiceTestClient2
         testServiceFactoryServiceDefParseError();
         testSubscriptionManagerDefaultDetails();
         testServiceFactoryCompareNamespace();
+        testTypeIDFromString();
 
         connectService(url);
 
@@ -463,6 +464,23 @@ public class ServiceTestClient2
             new com.robotraconteur.testing.TestService1.com__robotraconteur__testing__TestService1Factory();
         RRAssert.isTrue(f.compareNamespace("com.robotraconteur.testing.TestService1.teststruct1"));
         RRAssert.isTrue(!f.compareNamespace("com.robotraconteur.testing.TestService2.ostruct2"));
+    }
+
+    // typeIDFromString takes Class.toString() of the data
+    public static void testTypeIDFromString()
+    {
+        Object[] v = new Object[] {new double[1],  new UnsignedInts(1), new UnsignedInt(1), new CDouble[1],
+                                   new CSingle[1], new boolean[1],      Boolean.TRUE};
+        DataTypes[] t =
+            new DataTypes[] {DataTypes.DataTypes_double_t,  DataTypes.DataTypes_uint32_t,  DataTypes.DataTypes_uint32_t,
+                             DataTypes.DataTypes_cdouble_t, DataTypes.DataTypes_csingle_t, DataTypes.DataTypes_bool_t,
+                             DataTypes.DataTypes_bool_t};
+        for (int i = 0; i < v.length; i++)
+        {
+            String s = v[i].getClass().toString();
+            RRAssert.isTrue(DataTypeUtil.typeIDFromString_known(s));
+            RRAssert.isTrue(DataTypeUtil.typeIDFromString(s) == t[i]);
+        }
     }
 
     private testroot3 r;

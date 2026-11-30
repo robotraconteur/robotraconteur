@@ -63,8 +63,8 @@ public class DataTypeUtil
             return DataTypes.DataTypes_uint16_t;
         if (stype.equals("class [I") || stype.equals("class java.lang.Integer"))
             return DataTypes.DataTypes_int32_t;
-        if (stype.equals("class com.robotraconteur.UnsignedInteger") ||
-            stype.equals("class com.robotraconteur.UnsignedIntegers"))
+        if (stype.equals("class com.robotraconteur.UnsignedInt") ||
+            stype.equals("class com.robotraconteur.UnsignedInts"))
             return DataTypes.DataTypes_uint32_t;
         if (stype.equals("class [J") || stype.equals("class java.lang.Long"))
             return DataTypes.DataTypes_int64_t;
@@ -74,13 +74,13 @@ public class DataTypeUtil
         if (stype.equals("class java.lang.String"))
             return DataTypes.DataTypes_string_t;
         // cSpell: ignore Lcom
-        if (stype.equals("class com.robotraconteur.CDouble") || stype.equals("class [Lcom.robotraconteur.CDouble"))
+        if (stype.equals("class com.robotraconteur.CDouble") || stype.equals("class [Lcom.robotraconteur.CDouble;"))
             return DataTypes.DataTypes_cdouble_t;
-        if (stype.equals("class com.robotraconteur.CSingle") || stype.equals("class [Lcom.robotraconteur.CSingle"))
+        if (stype.equals("class com.robotraconteur.CSingle") || stype.equals("class [Lcom.robotraconteur.CSingle;"))
             return DataTypes.DataTypes_csingle_t;
-        if (stype.equals("class [java.lang.Boolean") || stype.equals("class java.lang.Boolean"))
+        if (stype.equals("class [Z") || stype.equals("class java.lang.Boolean"))
             return DataTypes.DataTypes_bool_t;
-        if (stype.equals("com.robotraconteur.MessageElementNestedElementList"))
+        if (stype.equals("class com.robotraconteur.MessageElementNestedElementList"))
             return DataTypes.DataTypes_namedtype_t;
         if (stype.equals("class java.lang.Object"))
             return DataTypes.DataTypes_varvalue_t;
@@ -120,8 +120,8 @@ public class DataTypeUtil
         if (stype.equals("class [I") || stype.equals("class java.lang.Integer"))
             return true;
 
-        if (stype.equals("class com.robotraconteur.UnsignedInteger") ||
-            stype.equals("class com.robotraconteur.UnsignedIntegers"))
+        if (stype.equals("class com.robotraconteur.UnsignedInt") ||
+            stype.equals("class com.robotraconteur.UnsignedInts"))
             return true;
 
         if (stype.equals("class [J") || stype.equals("class java.lang.Long"))
@@ -134,16 +134,16 @@ public class DataTypeUtil
         if (stype.equals("class java.lang.String"))
             return true;
 
-        if (stype.equals("class com.robotraconteur.CDouble") || stype.equals("class [Lcom.robotraconteur.CDouble"))
+        if (stype.equals("class com.robotraconteur.CDouble") || stype.equals("class [Lcom.robotraconteur.CDouble;"))
             return true;
 
-        if (stype.equals("class com.robotraconteur.CSingle") || stype.equals("class [Lcom.robotraconteur.CSingle"))
+        if (stype.equals("class com.robotraconteur.CSingle") || stype.equals("class [Lcom.robotraconteur.CSingle;"))
             return true;
 
-        if (stype.equals("class [java.lang.Boolean") || stype.equals("class java.lang.Boolean"))
+        if (stype.equals("class [Z") || stype.equals("class java.lang.Boolean"))
             return true;
 
-        if (stype.equals("com.robotraconteur.MessageElementNestedElementList"))
+        if (stype.equals("class com.robotraconteur.MessageElementNestedElementList"))
             return true;
 
         if (stype.equals("class java.lang.Object"))
