@@ -1701,13 +1701,14 @@ void Discovery::NodeAnnouncePacketReceived(boost::string_ref packet)
 
             try
             {
+                // Compile the pattern once per packet, not for every line: a packet can hold thousands of lines
+                const boost::regex r("^\\s*([\\w+\\.\\-]+)\\s*\\:\\s*(.*)\\s*$");
                 for (size_t i = 3; i < lines.size(); i++)
                 {
                     std::string& l = lines.at(i);
                     boost::trim(l);
                     if (l.empty())
                         continue;
-                    boost::regex r("^\\s*([\\w+\\.\\-]+)\\s*\\:\\s*(.*)\\s*$");
                     boost::smatch r_match;
                     if (!boost::regex_match(l, r_match, r))
                     {
