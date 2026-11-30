@@ -559,9 +559,14 @@ void HardwareTransport_linux_discovery::NetlinkMessageReceived(const boost::syst
 
     if (ec || bytes_transferred == 0)
     {
-        if (running)
+        // Errors such as ENOBUFS (uevent buffer overflow) must not stop the receive loop
+        if (running && ec != boost::asio::error::operation_aborted && netlink_sock && netlink_sock->is_open())
         {
-            throw OperationFailedException("Failure reading for device changes");
+            netlink_sock->async_receive(
+                boost::asio::buffer(msg.get(), NL_MAX_PAYLOAD),
+                boost::bind(&HardwareTransport_linux_discovery::NetlinkMessageReceived,
+                            RR_STATIC_POINTER_CAST<HardwareTransport_linux_discovery>(shared_from_this()),
+                            boost::asio::placeholders::error, boost::asio::placeholders::bytes_transferred));
         }
         return;
     }
