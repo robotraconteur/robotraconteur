@@ -387,8 +387,13 @@ public class ServiceSubscription
             if (s.ClientConnectFailed == null)
                 return;
 
-            s.ClientConnectFailed(s, new ServiceSubscriptionClientID(id), url.ToArray(),
-                                  RobotRaconteurExceptionUtil.ErrorInfoToException(err));
+            try
+            {
+                s.ClientConnectFailed(s, new ServiceSubscriptionClientID(id), url.ToArray(),
+                                      RobotRaconteurExceptionUtil.ErrorInfoToException(err));
+            }
+            catch
+            {}
         }
     }
 

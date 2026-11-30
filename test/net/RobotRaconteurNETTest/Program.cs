@@ -135,6 +135,30 @@ class Program
             return;
         }
 
+        if (command == "subscription_connect_failed_throw")
+        {
+            using (var setup = new ClientNodeSetup())
+            {
+                // Nothing listens on port 1: every attempt fails and the handler throws each time
+                var subscription = RobotRaconteurNode.s.SubscribeService("rr+tcp://localhost:1/?service=missing");
+                subscription.ConnectRetryDelay = 100;
+                int count = 0;
+                subscription.ClientConnectFailed += (sub, id, url, err) =>
+                {
+                    System.Threading.Interlocked.Increment(ref count);
+                    throw new InvalidOperationException("handler error");
+                };
+                for (int i = 0; i < 200 && System.Threading.Volatile.Read(ref count) < 3; i++)
+                {
+                    System.Threading.Thread.Sleep(100);
+                }
+                RRAssert.IsTrue(System.Threading.Volatile.Read(ref count) >= 3);
+                subscription.Close();
+            }
+            Console.WriteLine("Test completed");
+            return;
+        }
+
         if (command == "subscription_disconnect_stub")
         {
             using (var setup = new ServerNodeSetup("com.robotraconteur.testing.TestService2", 0,

@@ -107,6 +107,9 @@ rrconfiguretest(test_net_exit_without_shutdown "${RR_NET_TEST_CMD}" "test_prog" 
 rrconfiguretest(test_net_subscription_disconnect_stub "${RR_NET_TEST_CMD}" "test_prog" ARGS
                 "${RR_NET_TEST_CMD_ARGS} subscription_disconnect_stub")
 
+rrconfiguretest(test_net_subscription_connect_failed_throw "${RR_NET_TEST_CMD}" "test_prog" ARGS
+                "${RR_NET_TEST_CMD_ARGS} subscription_connect_failed_throw")
+
 rrconfiguretest(test_net_varvalue_bool_complex "${RR_NET_TEST_CMD}" "test_prog" ARGS
                 "${RR_NET_TEST_CMD_ARGS} varvalue_bool_complex")
 
