@@ -4278,27 +4278,36 @@ bool WrappedPipeSubscription::TryReceivePacket(WrappedService_typed_packet& pack
 }
 bool WrappedPipeSubscription::TryReceivePacketWait(WrappedService_typed_packet& packet, int32_t timeout, bool peek)
 {
-    RR_SHARED_PTR<PipeEndpointBase> endpoint1;
-    RR_INTRUSIVE_PTR<RRValue> packet1;
-    bool ret = TryReceivePacketBaseWait(packet1, timeout, peek, &endpoint1);
-    if (!ret)
-        return false;
-    packet.packet = RR_STATIC_POINTER_CAST<MessageElement>(packet1);
-    if (!endpoint1)
-        throw InvalidOperationException("Invalid subscription pipe endpoint");
-    RR_SHARED_PTR<WrappedPipeEndpoint> endpoint2 = rr_cast<WrappedPipeEndpoint>(endpoint1);
-    packet.type = endpoint2->Type;
-    // TODO: Make this more efficient
-    try
+    while (true)
     {
-        packet.stub = endpoint2->GetStub();
-        packet.context = packet.stub->GetContext();
+        RR_SHARED_PTR<PipeEndpointBase> endpoint1;
+        RR_INTRUSIVE_PTR<RRValue> packet1;
+        bool ret = TryReceivePacketBaseWait(packet1, timeout, peek, &endpoint1);
+        if (!ret)
+            return false;
+        packet.packet = RR_STATIC_POINTER_CAST<MessageElement>(packet1);
+        if (!endpoint1)
+            throw InvalidOperationException("Invalid subscription pipe endpoint");
+        RR_SHARED_PTR<WrappedPipeEndpoint> endpoint2 = rr_cast<WrappedPipeEndpoint>(endpoint1);
+        packet.type = endpoint2->Type;
+        // TODO: Make this more efficient
+        try
+        {
+            packet.stub = endpoint2->GetStub();
+            packet.context = packet.stub->GetContext();
+        }
+        catch (InvalidOperationException&)
+        {
+            if (peek)
+                return false;
+            // The packet was already removed from the queue, but its client is closing, so it cannot be unpacked.
+            // Return the next queued packet instead of reporting an empty queue while packets from other
+            // connections are waiting
+            timeout = 0;
+            continue;
+        }
+        return true;
     }
-    catch (InvalidOperationException&)
-    {
-        return false;
-    }
-    return ret;
 }
 
 void WrappedPipeSubscription::SetRRDirector(WrappedPipeSubscriptionDirector* director, int32_t id)
