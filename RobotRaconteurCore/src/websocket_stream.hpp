@@ -1496,7 +1496,9 @@ class websocket_stream : private boost::noncopyable
 #if !BOOST_ENDIAN_BIG_BYTE
             std::reverse(recv_header2.data(), recv_header2.data() + 2);
 #endif
-            uint16_t r_len = *reinterpret_cast<uint16_t*>(recv_header2.data());
+            // memcpy: recv_header2 has no alignment guarantee for a direct uint16_t/uint64_t load
+            uint16_t r_len = 0;
+            memcpy(&r_len, recv_header2.data(), sizeof(r_len));
             recv_frame_length = r_len;
             if (en_mask)
             {
@@ -1508,7 +1510,8 @@ class websocket_stream : private boost::noncopyable
 #if !BOOST_ENDIAN_BIG_BYTE
             std::reverse(recv_header2.data(), recv_header2.data() + 8);
 #endif
-            uint64_t r_len = *reinterpret_cast<uint64_t*>(recv_header2.data());
+            uint64_t r_len = 0;
+            memcpy(&r_len, recv_header2.data(), sizeof(r_len));
             recv_frame_length = r_len;
             if (en_mask)
             {
