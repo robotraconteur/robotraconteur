@@ -2166,8 +2166,9 @@ void ServerContext::ClientLockOp(const RR_INTRUSIVE_PTR<MessageEntry>& m, const 
 
             {
                 boost::mutex::scoped_lock lock2(skel->monitorlocks_lock);
+                // Reply with an error: returning here sent a reply without the "return" element
                 if (!skel->monitorlock)
-                    return;
+                    throw InvalidOperationException("Not monitor locked");
                 RR_UNORDERED_MAP<uint32_t, RR_SHARED_PTR<ServerContext_MonitorObjectSkel> >::iterator e1 =
                     skel->monitorlocks.find(ServerEndpoint::GetCurrentEndpoint()->GetLocalEndpoint());
                 if (e1 == skel->monitorlocks.end())
@@ -2300,7 +2301,12 @@ std::string ServerContext::GetObjectLockUsername(boost::string_ref servicepath)
     RR_SHARED_PTR<ServiceSkel> skel = GetObjectSkel(servicepath);
     if (!skel->IsLocked())
         return "";
-    RR_SHARED_PTR<ServerContext_ObjectLock> lock = skel->objectlock.lock();
+    RR_SHARED_PTR<ServerContext_ObjectLock> lock;
+    {
+        // objectlock is written under objectlock_lock
+        boost::mutex::scoped_lock lock2(skel->objectlock_lock);
+        lock = skel->objectlock.lock();
+    }
     if (!lock)
         return "";
 
