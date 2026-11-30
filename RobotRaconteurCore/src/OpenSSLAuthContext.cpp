@@ -299,7 +299,9 @@ void OpenSSLAuthContext::InitCA(const boost::shared_ptr<boost::asio::ssl::contex
 
         if (root_cert != NULL)
         {
+            // The store takes its own reference
             X509_STORE_add_cert(store, root_cert);
+            X509_free(root_cert);
         }
     }
 
@@ -314,7 +316,9 @@ void OpenSSLAuthContext::InitCA(const boost::shared_ptr<boost::asio::ssl::contex
 
         if (root_cert != NULL)
         {
+            // The store takes its own reference
             X509_STORE_add_cert(store, root_cert);
+            X509_free(root_cert);
         }
     }
 }
