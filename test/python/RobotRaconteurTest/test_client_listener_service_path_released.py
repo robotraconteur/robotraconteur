@@ -39,9 +39,11 @@ class root_impl(object):
         return self._o2, "experimental.client_listener_path_released.sub"
 
     def replace_o2(self):
+        # Replace the object before releasing its path: the client's listener asks for o2 again as soon as the
+        # release notice arrives, which can be before this method returns
+        self._o2 = sub_impl()
         RR.ServerContext.GetCurrentServerContext().ReleaseServicePath(
             RR.ServerContext.GetCurrentServicePath() + ".o2")
-        self._o2 = sub_impl()
 
 
 server = RR.RobotRaconteurNode()
