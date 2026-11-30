@@ -2436,18 +2436,20 @@ void ServerContext::ReleaseServicePath1(const std::string& path)
                 {
                     boost::mutex::scoped_lock lock2(s->objectlock_lock);
                     RR_SHARED_PTR<ServerContext_ObjectLock> lock = s->objectlock.lock();
-                    if (!lock)
-                        break;
-                    if (lock->GetRootServicePath() == path1)
+                    // The lock may have been released since IsLocked(); this skel and the rest are still released
+                    if (lock)
                     {
-                        active_object_locks.erase(path1);
-                        lock2.unlock();
-                        lock->ReleaseLock();
-                    }
-                    else
-                    {
-                        lock2.unlock();
-                        lock->ReleaseSkel(s);
+                        if (lock->GetRootServicePath() == path1)
+                        {
+                            active_object_locks.erase(path1);
+                            lock2.unlock();
+                            lock->ReleaseLock();
+                        }
+                        else
+                        {
+                            lock2.unlock();
+                            lock->ReleaseSkel(s);
+                        }
                     }
                 }
             }
