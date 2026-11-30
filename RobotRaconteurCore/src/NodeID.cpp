@@ -23,6 +23,7 @@
 #include <iomanip>
 #include <boost/regex.hpp>
 #include "RobotRaconteur/DataTypes.h"
+#include <cstring>
 #include <boost/uuid/nil_generator.hpp>
 #include <boost/uuid/random_generator.hpp>
 #include <boost/uuid/uuid_io.hpp>
@@ -163,7 +164,9 @@ NodeID& NodeID::operator=(const NodeID& id)
 size_t hash(const NodeID& id)
 {
     boost::array<uint8_t, 16> b = id.ToByteArray();
-    return *reinterpret_cast<size_t*>(b.data());
+    size_t h = 0;
+    memcpy(&h, b.data(), sizeof(h));
+    return h;
 }
 
 } // namespace RobotRaconteur
