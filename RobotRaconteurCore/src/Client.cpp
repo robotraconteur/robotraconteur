@@ -1458,27 +1458,37 @@ void ClientContext::MessageEntryReceived(const RR_INTRUSIVE_PTR<MessageEntry>& m
             ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(node, Client, GetLocalEndpoint(), m->ServicePath, m->MemberName,
                                                     "Service path released by service, destroying stubs");
 
-            boost::mutex::scoped_lock lock(stubs_lock);
             MessageStringPtr& path = m->ServicePath;
-            std::vector<std::string> objkeys;
-            BOOST_FOREACH (const MessageStringPtr& ee, stubs | boost::adaptors::map_keys)
+            // Close the stubs and call the listener after stubs_lock is released: both run user code that may
+            // use this client
+            std::vector<RR_SHARED_PTR<ServiceStub> > released_stubs;
             {
-                std::string path_str2 = path.str().to_string() + ".";
-                if (path == ee || boost::starts_with(ee.str(), path_str2))
+                boost::mutex::scoped_lock lock(stubs_lock);
+                std::vector<std::string> objkeys;
+                BOOST_FOREACH (const MessageStringPtr& ee, stubs | boost::adaptors::map_keys)
                 {
-                    objkeys.push_back(RR_MOVE(ee.str().to_string()));
+                    std::string path_str2 = path.str().to_string() + ".";
+                    if (path == ee || boost::starts_with(ee.str(), path_str2))
+                    {
+                        objkeys.push_back(RR_MOVE(ee.str().to_string()));
+                    }
                 }
-            }
 
-            BOOST_FOREACH (std::string& path1, objkeys)
-            {
-                try
+                BOOST_FOREACH (std::string& path1, objkeys)
                 {
                     RR_UNORDERED_MAP<MessageStringPtr, RR_SHARED_PTR<ServiceStub> >::iterator e1 = stubs.find(path1);
                     if (e1 == stubs.end())
                         continue;
-                    e1->second->RRClose();
+                    released_stubs.push_back(e1->second);
                     stubs.erase(e1);
+                }
+            }
+
+            BOOST_FOREACH (RR_SHARED_PTR<ServiceStub>& stub1, released_stubs)
+            {
+                try
+                {
+                    stub1->RRClose();
                 }
                 catch (std::exception&)
                 {}
