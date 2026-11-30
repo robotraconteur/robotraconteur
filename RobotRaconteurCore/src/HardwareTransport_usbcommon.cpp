@@ -137,8 +137,8 @@ void UsbDeviceManager::UpdateDevices1(boost::function<void()> handler)
 
     if (is_shutdown)
     {
-        detail::InvokeHandler(node, handler);
         lock.unlock();
+        detail::InvokeHandler(node, handler);
         return;
     }
 
