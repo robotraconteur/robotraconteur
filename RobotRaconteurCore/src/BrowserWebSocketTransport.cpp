@@ -217,7 +217,10 @@ void BrowserWebSocketTransport::PeriodicCleanupTask()
             }
         }
         catch (std::exception&)
-        {}
+        {
+            // Skip the entry, or the loop would retry it forever
+            ++e;
+        }
     }
 }
 
