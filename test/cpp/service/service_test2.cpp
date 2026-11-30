@@ -108,6 +108,38 @@ TEST_F(ServiceTest, NamedArrayMemoriesTest)
     ASSERT_NO_THROW(c.Disconnect());
 }
 
+// Memory clients must check the caller's buffer like ArrayMemory does. The single-block read copied the reply
+// past the end of a short buffer, and a write with bufferpos past the end read beyond the buffer
+TEST_F(ServiceTest, MemoryClientBufferBounds)
+{
+    RobotRaconteurNode::s()->SetLogLevelFromEnvVariable();
+
+    using com::robotraconteur::testing::TestService3::testroot3;
+    using com::robotraconteur::testing::TestService3::transform;
+    RR_SHARED_PTR<testroot3> r;
+    ASSERT_NO_THROW(r = rr_cast<testroot3>(RobotRaconteurNode::s()->ConnectService(service2_url)));
+
+    RR_SHARED_PTR<ArrayMemory<cdouble> > m = r->get_c_m1();
+    RR_INTRUSIVE_PTR<RRArray<cdouble> > b = AllocateRRArray<cdouble>(4);
+    EXPECT_THROW(m->Read(0, b, 5, 1), OutOfRangeException);
+    EXPECT_THROW(m->Write(0, b, 5, 1), OutOfRangeException);
+    EXPECT_THROW(m->Read(0, b, 2, 3), OutOfRangeException);
+    EXPECT_THROW(m->Read(0, b, 0, 8), OutOfRangeException);
+    EXPECT_NO_THROW(m->Read(0, b, 1, 3));
+    EXPECT_NO_THROW(m->Write(0, b, 1, 3));
+
+    RR_SHARED_PTR<NamedArrayMemory<transform> > n = r->get_namedarray_m1();
+    RR_INTRUSIVE_PTR<RRNamedArray<transform> > nb = AllocateEmptyRRNamedArray<transform>(4);
+    EXPECT_THROW(n->Read(0, nb, 5, 1), OutOfRangeException);
+    EXPECT_THROW(n->Write(0, nb, 5, 1), OutOfRangeException);
+    EXPECT_THROW(n->Write(0, nb, 2, 3), OutOfRangeException);
+    EXPECT_THROW(n->Read(0, nb, 2, 3), OutOfRangeException);
+    EXPECT_NO_THROW(n->Read(0, nb, 1, 3));
+    EXPECT_NO_THROW(n->Write(0, nb, 1, 3));
+
+    EXPECT_NO_THROW(RobotRaconteurNode::s()->DisconnectService(r));
+}
+
 TEST_F(ServiceTest, ComplexTest)
 {
     RobotRaconteurNode::s()->SetLogLevelFromEnvVariable();

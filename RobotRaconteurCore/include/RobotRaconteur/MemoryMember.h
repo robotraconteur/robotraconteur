@@ -563,6 +563,9 @@ class ArrayMemoryClient : public virtual ArrayMemoryClientBase, public virtual A
     {
         if (!buffer)
             throw NullValueException("Buffer must not be null");
+        // Check the caller's buffer as ArrayMemory does: the transfer copies count elements at bufferpos
+        if (bufferpos > buffer->size() || count > buffer->size() - bufferpos)
+            throw OutOfRangeException("Index out of range");
         ReadBase(memorypos, &buffer, bufferpos, count);
     }
 
@@ -571,6 +574,9 @@ class ArrayMemoryClient : public virtual ArrayMemoryClientBase, public virtual A
     {
         if (!buffer)
             throw NullValueException("Buffer must not be null");
+        // Check the caller's buffer as ArrayMemory does: the transfer copies count elements at bufferpos
+        if (bufferpos > buffer->size() || count > buffer->size() - bufferpos)
+            throw OutOfRangeException("Index out of range");
         WriteBase(memorypos, &buffer, bufferpos, count);
     }
 
@@ -1326,6 +1332,9 @@ class NamedArrayMemoryClient : public virtual ArrayMemoryClientBase, public virt
     {
         if (!buffer)
             throw NullValueException("Buffer must not be null");
+        // Check the caller's buffer as ArrayMemory does: the transfer copies count elements at bufferpos
+        if (bufferpos > buffer->size() || count > buffer->size() - bufferpos)
+            throw OutOfRangeException("Index out of range");
         ReadBase(memorypos, &buffer, bufferpos, count);
     }
 
@@ -1334,6 +1343,9 @@ class NamedArrayMemoryClient : public virtual ArrayMemoryClientBase, public virt
     {
         if (!buffer)
             throw NullValueException("Buffer must not be null");
+        // Check the caller's buffer as ArrayMemory does: the transfer copies count elements at bufferpos
+        if (bufferpos > buffer->size() || count > buffer->size() - bufferpos)
+            throw OutOfRangeException("Index out of range");
         WriteBase(memorypos, &buffer, bufferpos, count);
     }
 
