@@ -779,7 +779,8 @@ GetUuidForNameAndLockResult GetUuidForNameAndLock(const NodeDirectories& node_di
     }
 
     std::string pid_str = boost::lexical_cast<std::string>(getpid());
-    if (!fd_run->write(pid_str))
+    // The file is opened for append and may hold a previous process's pid
+    if (!fd_run->reset() || !fd_run->write(pid_str))
         throw SystemResourceException("Could not initialize UUID name store");
 
     RR_SHARED_PTR<NodeDirectoriesFD> fd;
@@ -919,6 +920,9 @@ RR_SHARED_PTR<NodeDirectoriesFD> NodeDirectoriesUtil::CreatePidFile(const boost:
 
     std::string pid_str = boost::lexical_cast<std::string>(getpid());
 #endif
+    // Opened for append without truncating: drop what a previous process left in the file
+    if (!fd->reset())
+        throw SystemResourceException("Could not initialize LocalTransport server");
     fd->write(pid_str);
 
     return fd;
@@ -970,7 +974,9 @@ RR_SHARED_PTR<NodeDirectoriesFD> NodeDirectoriesUtil::CreateInfoFile(const boost
     info.insert(std::make_pair("username", username));
 
     fd->info = info;
-    if (!fd->write_info())
+    // Opened for append without truncating: a previous process's entries would come first, and readers keep the
+    // first value of each key
+    if (!fd->reset() || !fd->write_info())
         throw SystemResourceException("Could not initialize server");
 
     return fd;

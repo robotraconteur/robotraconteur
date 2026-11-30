@@ -2412,3 +2412,46 @@ TEST(RobotRaconteurMisc, ServiceIndexStubUnpackErrorCompletesHandler)
     node->DisconnectService(c);
     node->Shutdown();
 }
+
+#ifndef _WIN32
+// CreatePidFile and CreateInfoFile opened an existing file for append without truncating it. A file left by an
+// earlier process (killed, or the same node name restarted) kept its contents: the new pid was appended, and info
+// readers saw the old values first (ReadInfoFile keeps the first value of each key), such as the old socket path
+TEST(RobotRaconteurMisc, NodeDirectoriesPidAndInfoFilesReplaceStaleContent)
+{
+    boost::filesystem::path dir =
+        boost::filesystem::temp_directory_path() / boost::filesystem::unique_path("rr-nodedir-%%%%-%%%%");
+    boost::filesystem::create_directories(dir);
+    boost::filesystem::path pid_path = dir / "stale.pid";
+    boost::filesystem::path info_path = dir / "stale.info";
+    {
+        std::ofstream f(pid_path.string().c_str());
+        f << "999999";
+    }
+    {
+        std::ofstream f(info_path.string().c_str());
+        f << "pid: 999999\nsocket: /stale/socket\nnodeid: stale\n";
+    }
+
+    std::string pid_str = boost::lexical_cast<std::string>(getpid());
+    {
+        RR_SHARED_PTR<NodeDirectoriesFD> h_pid = NodeDirectoriesUtil::CreatePidFile(pid_path);
+        std::map<std::string, std::string> info;
+        info.insert(std::make_pair("socket", "/new/socket"));
+        RR_SHARED_PTR<NodeDirectoriesFD> h_info = NodeDirectoriesUtil::CreateInfoFile(info_path, info);
+
+        std::ifstream f(pid_path.string().c_str());
+        std::string pid_file((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        EXPECT_EQ(pid_file, pid_str);
+
+        std::map<std::string, std::string> read_info;
+        ASSERT_TRUE(NodeDirectoriesUtil::ReadInfoFile(info_path, read_info));
+        EXPECT_EQ(read_info["socket"], "/new/socket");
+        EXPECT_EQ(read_info["pid"], pid_str);
+        EXPECT_EQ(read_info.count("nodeid"), 0u);
+    }
+
+    boost::system::error_code ec;
+    boost::filesystem::remove_all(dir, ec);
+}
+#endif
