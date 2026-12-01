@@ -20,6 +20,7 @@ public class ServiceTestClient2
         MemoryClientAttachTest.run();
         testEnumContainers();
         testNamedArrayStubLength();
+        PackVarTypeUInt16Test.run();
         testMemoryReadReplyLength();
         testNodeIDEquality();
         testScalarUnpackCount();

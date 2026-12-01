@@ -787,7 +787,8 @@ import java.util.*;
 
 		if (data instanceof Number || data instanceof byte[] || data instanceof short[] || data instanceof int[] || data instanceof long[]
 			|| data instanceof double[] || data instanceof float[]
-		    || data instanceof UnsignedByte || data instanceof UnsignedBytes || data instanceof UnsignedInt || data instanceof UnsignedInts
+		    || data instanceof UnsignedByte || data instanceof UnsignedBytes || data instanceof UnsignedShort || data instanceof UnsignedShorts
+			|| data instanceof UnsignedInt || data instanceof UnsignedInts
 			|| data instanceof UnsignedLong || data instanceof UnsignedLongs || data instanceof CDouble || data instanceof CDouble[]
 			|| data instanceof CSingle || data instanceof CSingle[] || data instanceof Boolean || data instanceof boolean[]
 			 )
