@@ -540,6 +540,12 @@ std::string ServiceSkel::GetObjectType(const RobotRaconteurVersion& client_versi
     throw ObjectNotFoundException("Service requires newer client version");
 }
 
+namespace detail
+{
+// Defined in Generator.cpp
+boost::posix_time::ptime GeneratorServer_AccessTime();
+} // namespace detail
+
 void ServiceSkel::CallGeneratorNext(const RR_INTRUSIVE_PTR<MessageEntry>& m, const RR_SHARED_PTR<Endpoint>& ep)
 {
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(node, Service, ep->GetLocalEndpoint(), m_ServicePath, m->MemberName,
@@ -554,7 +560,7 @@ void ServiceSkel::CallGeneratorNext(const RR_INTRUSIVE_PTR<MessageEntry>& m, con
             throw InvalidOperationException("Invalid generator");
         }
         gen = e->second;
-        gen->last_access_time = boost::posix_time::second_clock::universal_time();
+        gen->last_access_time = detail::GeneratorServer_AccessTime();
         if (m->Error != MessageErrorType_None)
         {
             ROBOTRACONTEUR_LOG_DEBUG_COMPONENT_PATH(node, Service, ep->GetLocalEndpoint(), m_ServicePath, "",
@@ -619,8 +625,7 @@ int32_t ServiceSkel::get_new_generator_index()
 
 void ServiceSkel::CleanupGenerators()
 {
-    boost::posix_time::ptime destroy_time =
-        boost::posix_time::second_clock::universal_time() - boost::posix_time::minutes(10);
+    boost::posix_time::ptime destroy_time = detail::GeneratorServer_AccessTime() - boost::posix_time::minutes(10);
     std::list<RR_SHARED_PTR<GeneratorServerBase> > destroy_storage;
     boost::mutex::scoped_lock lock(generators_lock);
     for (boost::unordered_map<int32_t, RR_SHARED_PTR<GeneratorServerBase> >::iterator e = generators.begin();
