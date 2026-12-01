@@ -1243,6 +1243,11 @@ class PipeBroadcaster : public PipeBroadcasterBase
      *
      * Blocks until packet has been sent by all endpoints
      *
+     * With the default unlimited backlog (maximum_backlog -1), a client that stops reading its pipe endpoint
+     * keeps this call from returning, and the service's send loop stalls for every client. Services that
+     * broadcast to clients they do not control should use AsyncSendPacket(), or set a maximum backlog with
+     * Init() or SetMaxBacklog() so that an endpoint that stops reading is skipped once its backlog is full.
+     *
      * @param packet The packet to send
      */
     void SendPacket(T packet) { SendPacketBase(RRPrimUtil<T>::PrePack(packet)); }
