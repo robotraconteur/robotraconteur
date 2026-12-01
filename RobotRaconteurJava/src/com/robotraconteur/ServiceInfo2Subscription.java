@@ -129,7 +129,7 @@ public class ServiceInfo2Subscription
         }
     }
 
-    public void removeLostListenerListener(
+    public void removeServiceLostListener(
         Action3<ServiceInfo2Subscription, ServiceSubscriptionClientID, ServiceInfo2> listener)
     {
         synchronized (lost_listeners)

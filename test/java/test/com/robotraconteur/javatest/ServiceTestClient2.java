@@ -23,6 +23,7 @@ public class ServiceTestClient2
         PackVarTypeUInt16Test.run();
         testMemoryReadReplyLength();
         testNodeIDEquality();
+        SubscriptionMethodNamesTest.run();
         testScalarUnpackCount();
         testServiceFactoryServiceDefParseError();
         testSubscriptionManagerDefaultDetails();

@@ -66,7 +66,7 @@ public class ServiceSubscriptionManager
         _subscription_manager.addSubscription(_ServiceSubscriptionManager_LoadDetails(details));
     }
 
-    public void removeSubscirption(String name)
+    public void removeSubscription(String name)
     {
         removeSubscription(name, true);
     }
