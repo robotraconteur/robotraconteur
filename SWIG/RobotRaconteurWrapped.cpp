@@ -904,6 +904,9 @@ bool WrappedServiceStub::SetRRDirector(WrappedServiceStubDirector* director, int
         director2 = RR_Director;
         if (director_closed)
         {
+            // The caller has already given up ownership (disowned the Python director): release it after the lock
+            director2.reset(director,
+                            boost::bind(&ReleaseDirector<WrappedServiceStubDirector>, RR_BOOST_PLACEHOLDERS(_1), id));
             return false;
         }
         objectheapid = id;
