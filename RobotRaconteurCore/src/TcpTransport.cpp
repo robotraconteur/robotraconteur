@@ -7129,6 +7129,14 @@ void TcpTransportPortSharerClient::client_thread()
             }
 #endif
 
+            {
+                // Close() may have run after the check at the top of the loop, before localsocket was set, and then
+                // had no socket to close. Stop here, or the blocking reads below keep the sharer connection open
+                boost::mutex::scoped_lock lock(this_lock);
+                if (!open)
+                    break;
+            }
+
             if (!l)
             {
                 delay_event->WaitOne(1000);
