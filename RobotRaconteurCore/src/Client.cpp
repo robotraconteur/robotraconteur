@@ -2515,23 +2515,21 @@ void ClientContext::AsyncClose1(const RR_INTRUSIVE_PTR<MessageEntry>& m,
 
         // TODO fix this...
 
-        {
-            boost::mutex::scoped_lock lock(stubs_lock);
-            BOOST_FOREACH (RR_SHARED_PTR<ServiceStub>& s, stubs | boost::adaptors::map_values)
-            {
-                try
-                {
-                    s->RRClose();
-                }
-                catch (std::exception&)
-                {}
-            }
-        }
-
+        // Take the stubs and close them outside stubs_lock: a wrapped stub's RRClose takes the Python GIL, and a
+        // Python thread holding the GIL takes stubs_lock in AsyncFindObjRef
         RR_UNORDERED_MAP<MessageStringPtr, RR_SHARED_PTR<ServiceStub> > stubs_temp_storage;
         {
             boost::mutex::scoped_lock lock(stubs_lock);
             stubs.swap(stubs_temp_storage);
+        }
+        BOOST_FOREACH (RR_SHARED_PTR<ServiceStub>& s, stubs_temp_storage | boost::adaptors::map_values)
+        {
+            try
+            {
+                s->RRClose();
+            }
+            catch (std::exception&)
+            {}
         }
         {
             boost::mutex::scoped_lock lock(outstanding_requests_lock);
