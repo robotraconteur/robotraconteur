@@ -2,25 +2,63 @@ package com.robotraconteur;
 
 import java.math.BigInteger;
 
+/**
+ * Client side implementation of {@link MultiDimArrayMemory}.
+ *
+ * <p>This is the client-side implementation returned by the generated stub for a {@code memory}
+ * member. Requests are proxied to the service, and large requests are broken up to avoid the
+ * message size limit of the transport. It cannot be attached to a local array.</p>
+ *
+ * @param <T> the Java array type of the memory
+ */
 public class MultiDimArrayMemoryClient<T> extends MultiDimArrayMemory<T>
 {
     private MultiDimArrayMemoryBase innermem;
+    /**
+     * Internal use only; called by generated code.
+     *
+     * @param innermem the wrapped native memory client
+     */
     public MultiDimArrayMemoryClient(MultiDimArrayMemoryBase innermem)
     {
         this.innermem = innermem;
     }
 
+    /**
+     * Not valid for memory clients.
+     *
+     * @param memory ignored
+     * @throws IllegalStateException always
+     */
     @Override public void attach(MultiDimArray memory)
     {
         throw new IllegalStateException("Invalid for memory client");
     }
 
+    /**
+     * The number of dimensions in the memory array.
+     *
+     * <p>When used with a memory returned by a client, this function will call the service to
+     * execute the request.</p>
+     *
+     * @return the number of dimensions
+     */
     @Override public long dimCount()
     {
 
         return innermem.dimCount().longValue();
     }
 
+    /**
+     * Dimensions of the memory array.
+     *
+     * <p>Returns the dimensions (shape) of the memory array.</p>
+     *
+     * <p>When used with a memory returned by a client, this function will call the service to
+     * execute the request.</p>
+     *
+     * @return the dimensions of the memory array
+     */
     @Override public long[] dimensions()
     {
         vector_uint64_t i1 = innermem.dimensions();
@@ -33,6 +71,20 @@ public class MultiDimArrayMemoryClient<T> extends MultiDimArrayMemory<T>
         return o;
     }
 
+    /**
+     * Read a block from a multidimensional array memory.
+     *
+     * <p>Read a block of a multidimensional array memory into a supplied buffer multidimensional
+     * array. The start positions and count of the read are specified.</p>
+     *
+     * <p>When used with a memory returned by a client, this function will call the service to
+     * execute the request.</p>
+     *
+     * @param memorypos the start position in the memory array to read
+     * @param buffer the buffer to receive the read data
+     * @param bufferpos the start position in the buffer to write the data
+     * @param count the count of array elements to read along each dimension
+     */
     @Override public void read(long[] memorypos, MultiDimArray buffer, long[] bufferpos, long[] count)
     {
         RRMultiDimArrayUntyped dat = null;
@@ -88,6 +140,20 @@ public class MultiDimArrayMemoryClient<T> extends MultiDimArrayMemory<T>
         }
     }
 
+    /**
+     * Write a block to a multidimensional array memory.
+     *
+     * <p>Writes a block to a multidimensional array memory from a supplied buffer multidimensional
+     * array. The start positions and count of the write are specified.</p>
+     *
+     * <p>When used with a memory returned by a client, this function will call the service to
+     * execute the request.</p>
+     *
+     * @param memorypos the start position in the memory array to write
+     * @param buffer the buffer to write the data from
+     * @param bufferpos the start position in the buffer to read the data
+     * @param count the count of array elements to write along each dimension
+     */
     @Override public void write(long[] memorypos, MultiDimArray buffer, long[] bufferpos, long[] count)
     {
         RRMultiDimArrayUntyped dat2 = null;

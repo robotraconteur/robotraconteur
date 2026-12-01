@@ -72,6 +72,7 @@
 %ignore "RR_TIMEOUT_INFINITE";
 %ignore "RR_VALUE_LIFESPAN_INFINITE";
 
+%include "JavaDocstrings.i"
 %include "RobotRaconteurConstants.i"
 
 %include "JavaTypemaps.i"
