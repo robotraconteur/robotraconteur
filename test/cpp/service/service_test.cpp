@@ -750,6 +750,43 @@ TEST_F(ServiceTest, MonitorExitWithoutEnter)
     EXPECT_NO_THROW(RobotRaconteurNode::s()->DisconnectService(root));
 }
 
+static void ServiceTest_MonitorEnterNoExitThread(const RR_SHARED_PTR<RRObject>& obj, boost::atomic<int>* result)
+{
+    try
+    {
+        RobotRaconteurNode::s()->MonitorEnter(obj, 5000);
+        result->store(1);
+    }
+    catch (std::exception&)
+    {
+        result->store(2);
+    }
+}
+
+// A thread that enters a monitor and exits without MonitorExit, then the client disconnects and the stub is
+// destroyed: the stub's monitor mutex must not be destroyed while locked (undefined behavior; ThreadSanitizer
+// reports "destroy of locked mutex")
+TEST_F(ServiceTest, MonitorHeldWhenThreadExitsAndStubDestroyed)
+{
+    RobotRaconteurNode::s()->SetLogLevelFromEnvVariable();
+
+    RR_SHARED_PTR<com::robotraconteur::testing::TestService1::testroot> root;
+    ASSERT_NO_THROW(root = rr_cast<com::robotraconteur::testing::TestService1::testroot>(
+                        RobotRaconteurNode::s()->ConnectService(service_url)));
+    RR_SHARED_PTR<com::robotraconteur::testing::TestService1::sub1> r;
+    ASSERT_NO_THROW(r = root->get_o1());
+
+    boost::atomic<int> result(0);
+    boost::thread t(boost::bind(&ServiceTest_MonitorEnterNoExitThread, RR_SHARED_PTR<RRObject>(r), &result));
+    EXPECT_TRUE(t.try_join_for(boost::chrono::seconds(30)));
+    EXPECT_EQ(result.load(), 1);
+
+    // The disconnect releases the service side of the monitor; dropping the last references destroys the stub
+    EXPECT_NO_THROW(RobotRaconteurNode::s()->DisconnectService(root));
+    r.reset();
+    root.reset();
+}
+
 namespace
 {
 class ArrayMemoryClientUnpackTest : public ArrayMemoryClient<double>

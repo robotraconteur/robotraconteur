@@ -3132,30 +3132,67 @@ namespace
 {
 // Stubs whose monitor this thread has entered with ClientContext::MonitorEnter, which leaves the stub's RRMutex
 // locked by the thread. MonitorExit unlocks the mutex only for an entry here: unlocking a mutex the thread does not
-// own (MonitorExit without MonitorEnter, a second exit) is undefined behavior
+// own (MonitorExit without MonitorEnter, a second exit) is undefined behavior.
+// Each entry also holds the mutex, so a stub destroyed while this thread still holds its monitor (the client closed
+// or the node shut down before MonitorExit) does not destroy a locked mutex. The owner thread unlocks it when it
+// notices the stub is gone, and when the thread exits.
 struct ClientContext_entered_monitor
 {
     RR_WEAK_PTR<ServiceStub> stub;
+    RR_SHARED_PTR<boost::recursive_mutex> mutex;
     uint32_t count;
 
     ClientContext_entered_monitor() : count(0) {}
 };
-boost::thread_specific_ptr<std::list<ClientContext_entered_monitor> > ClientContext_entered_monitors;
+
+typedef std::list<ClientContext_entered_monitor> ClientContext_entered_monitor_list;
+
+// Runs on the owner thread: unlock what the thread still holds, then release the mutexes
+void ClientContext_release_entered_monitor(ClientContext_entered_monitor& e)
+{
+    for (; e.count > 0; e.count--)
+    {
+        e.mutex->unlock();
+    }
+    e.mutex.reset();
+}
+
+void ClientContext_entered_monitors_cleanup(ClientContext_entered_monitor_list* l)
+{
+    if (!l)
+        return;
+    BOOST_FOREACH (ClientContext_entered_monitor& e, *l)
+    {
+        ClientContext_release_entered_monitor(e);
+    }
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
+    delete l;
+}
+
+#ifdef ROBOTRACONTEUR_EMSCRIPTEN
+// Single threaded: no thread exit cleanup
+boost::thread_specific_ptr<ClientContext_entered_monitor_list> ClientContext_entered_monitors;
+#else
+boost::thread_specific_ptr<ClientContext_entered_monitor_list> ClientContext_entered_monitors(
+    &ClientContext_entered_monitors_cleanup);
+#endif
 
 void ClientContext_add_entered_monitor(const RR_SHARED_PTR<ServiceStub>& stub)
 {
-    std::list<ClientContext_entered_monitor>* l = ClientContext_entered_monitors.get();
+    ClientContext_entered_monitor_list* l = ClientContext_entered_monitors.get();
     if (!l)
     {
         // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-        l = new std::list<ClientContext_entered_monitor>();
+        l = new ClientContext_entered_monitor_list();
         ClientContext_entered_monitors.reset(l);
     }
-    for (std::list<ClientContext_entered_monitor>::iterator e = l->begin(); e != l->end();)
+    for (ClientContext_entered_monitor_list::iterator e = l->begin(); e != l->end();)
     {
         RR_SHARED_PTR<ServiceStub> s = e->stub.lock();
         if (!s)
         {
+            // The stub is gone, so nothing can exit this monitor any more
+            ClientContext_release_entered_monitor(*e);
             e = l->erase(e);
             continue;
         }
@@ -3168,17 +3205,18 @@ void ClientContext_add_entered_monitor(const RR_SHARED_PTR<ServiceStub>& stub)
     }
     ClientContext_entered_monitor m;
     m.stub = stub;
+    m.mutex = stub->RRMutex;
     m.count = 1;
     l->push_back(m);
 }
 
-// Returns true and removes one entry if this thread entered the stub's monitor
+// Returns true and removes one entry if this thread entered the stub's monitor. The caller unlocks the mutex
 bool ClientContext_remove_entered_monitor(const RR_SHARED_PTR<ServiceStub>& stub)
 {
-    std::list<ClientContext_entered_monitor>* l = ClientContext_entered_monitors.get();
+    ClientContext_entered_monitor_list* l = ClientContext_entered_monitors.get();
     if (!l)
         return false;
-    for (std::list<ClientContext_entered_monitor>::iterator e = l->begin(); e != l->end(); ++e)
+    for (ClientContext_entered_monitor_list::iterator e = l->begin(); e != l->end(); ++e)
     {
         if (e->stub.lock() == stub)
         {
