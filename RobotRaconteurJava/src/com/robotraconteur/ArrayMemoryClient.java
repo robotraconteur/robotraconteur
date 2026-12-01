@@ -11,6 +11,11 @@ public class ArrayMemoryClient<T> extends ArrayMemory<T>
         this.innerarray = innerarray;
     }
 
+    @Override public void attach(T memory)
+    {
+        throw new IllegalStateException("Invalid for memory client");
+    }
+
     @Override public long length()
     {
         return innerarray.length().longValue();

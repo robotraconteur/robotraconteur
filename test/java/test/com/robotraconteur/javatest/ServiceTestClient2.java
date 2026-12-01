@@ -17,6 +17,7 @@ public class ServiceTestClient2
     public final void RunFullTest(String url)
     {
         testVerifyUnsignedArrayLength();
+        MemoryClientAttachTest.run();
         testEnumContainers();
         testNamedArrayStubLength();
         testMemoryReadReplyLength();

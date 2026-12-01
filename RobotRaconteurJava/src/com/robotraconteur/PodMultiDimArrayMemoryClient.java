@@ -105,7 +105,7 @@ public class PodMultiDimArrayMemoryClient<T> extends PodMultiDimArrayMemory<T>
         return innerclient.direction();
     }
 
-    public void Attach(PodMultiDimArray memory)
+    @Override public void attach(PodMultiDimArray memory)
     {
         throw new IllegalStateException("Invalid for memory client");
     }
