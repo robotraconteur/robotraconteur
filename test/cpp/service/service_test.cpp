@@ -707,6 +707,49 @@ TEST_F(ServiceTest, WireSetIgnoreInValueWhileReceiving)
     EXPECT_NO_THROW(RobotRaconteurNode::s()->DisconnectService(r));
 }
 
+static void ServiceTest_MonitorEnterExitThread(const RR_SHARED_PTR<RRObject>& obj, boost::atomic<int>* result)
+{
+    try
+    {
+        RobotRaconteurNode::s()->MonitorEnter(obj, 5000);
+        RobotRaconteurNode::s()->MonitorExit(obj);
+        result->store(1);
+    }
+    catch (std::exception&)
+    {
+        result->store(2);
+    }
+}
+
+// MonitorExit from a thread that did not enter the monitor (no MonitorEnter, or a second exit) must not unlock the
+// stub's mutex, which that thread does not own (undefined behavior; assertion-enabled builds abort, ThreadSanitizer
+// reports it)
+TEST_F(ServiceTest, MonitorExitWithoutEnter)
+{
+    RobotRaconteurNode::s()->SetLogLevelFromEnvVariable();
+
+    RR_SHARED_PTR<com::robotraconteur::testing::TestService1::testroot> root;
+    ASSERT_NO_THROW(root = rr_cast<com::robotraconteur::testing::TestService1::testroot>(
+                        RobotRaconteurNode::s()->ConnectService(service_url)));
+    // The root object is not monitor lockable; o1 is
+    RR_SHARED_PTR<com::robotraconteur::testing::TestService1::sub1> r;
+    ASSERT_NO_THROW(r = root->get_o1());
+
+    EXPECT_NO_THROW(RobotRaconteurNode::s()->MonitorExit(r));
+
+    ASSERT_NO_THROW(RobotRaconteurNode::s()->MonitorEnter(r, 5000));
+    EXPECT_NO_THROW(RobotRaconteurNode::s()->MonitorExit(r));
+    EXPECT_NO_THROW(RobotRaconteurNode::s()->MonitorExit(r));
+
+    // The monitor is free again: another thread can enter and exit it
+    boost::atomic<int> result(0);
+    boost::thread t(boost::bind(&ServiceTest_MonitorEnterExitThread, RR_SHARED_PTR<RRObject>(r), &result));
+    EXPECT_TRUE(t.try_join_for(boost::chrono::seconds(30)));
+    EXPECT_EQ(result.load(), 1);
+
+    EXPECT_NO_THROW(RobotRaconteurNode::s()->DisconnectService(root));
+}
+
 namespace
 {
 class ArrayMemoryClientUnpackTest : public ArrayMemoryClient<double>

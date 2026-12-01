@@ -31,6 +31,10 @@
 #include <boost/range/adaptors.hpp>
 #include <boost/range/algorithm.hpp>
 #include <boost/foreach.hpp>
+#ifndef ROBOTRACONTEUR_EMSCRIPTEN
+// (the single-threaded emscripten build gets thread_specific_ptr from RobotRaconteurEmscripten.h)
+#include <boost/thread/tss.hpp>
+#endif
 
 #undef SendMessage
 
@@ -3124,6 +3128,69 @@ void ClientContext::AsyncReleaseObjectLock(
     }
 }
 
+namespace
+{
+// Stubs whose monitor this thread has entered with ClientContext::MonitorEnter, which leaves the stub's RRMutex
+// locked by the thread. MonitorExit unlocks the mutex only for an entry here: unlocking a mutex the thread does not
+// own (MonitorExit without MonitorEnter, a second exit) is undefined behavior
+struct ClientContext_entered_monitor
+{
+    RR_WEAK_PTR<ServiceStub> stub;
+    uint32_t count;
+
+    ClientContext_entered_monitor() : count(0) {}
+};
+boost::thread_specific_ptr<std::list<ClientContext_entered_monitor> > ClientContext_entered_monitors;
+
+void ClientContext_add_entered_monitor(const RR_SHARED_PTR<ServiceStub>& stub)
+{
+    std::list<ClientContext_entered_monitor>* l = ClientContext_entered_monitors.get();
+    if (!l)
+    {
+        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
+        l = new std::list<ClientContext_entered_monitor>();
+        ClientContext_entered_monitors.reset(l);
+    }
+    for (std::list<ClientContext_entered_monitor>::iterator e = l->begin(); e != l->end();)
+    {
+        RR_SHARED_PTR<ServiceStub> s = e->stub.lock();
+        if (!s)
+        {
+            e = l->erase(e);
+            continue;
+        }
+        if (s == stub)
+        {
+            e->count++;
+            return;
+        }
+        ++e;
+    }
+    ClientContext_entered_monitor m;
+    m.stub = stub;
+    m.count = 1;
+    l->push_back(m);
+}
+
+// Returns true and removes one entry if this thread entered the stub's monitor
+bool ClientContext_remove_entered_monitor(const RR_SHARED_PTR<ServiceStub>& stub)
+{
+    std::list<ClientContext_entered_monitor>* l = ClientContext_entered_monitors.get();
+    if (!l)
+        return false;
+    for (std::list<ClientContext_entered_monitor>::iterator e = l->begin(); e != l->end(); ++e)
+    {
+        if (e->stub.lock() == stub)
+        {
+            if (--e->count == 0)
+                l->erase(e);
+            return true;
+        }
+    }
+    return false;
+}
+} // namespace
+
 std::string ClientContext::MonitorEnter(const RR_SHARED_PTR<RRObject>& obj, int32_t timeout)
 {
     try
@@ -3156,6 +3223,7 @@ std::string ClientContext::MonitorEnter(const RR_SHARED_PTR<RRObject>& obj, int3
                                                    "MonitorEnter for successful for servicepath \"" << s->ServicePath
                                                                                                     << "\"");
                 rrmutex_lock.release();
+                ClientContext_add_entered_monitor(s);
                 return "OK";
             }
             if (retcode == "Continue")
@@ -3177,6 +3245,7 @@ std::string ClientContext::MonitorEnter(const RR_SHARED_PTR<RRObject>& obj, int3
                                                            "MonitorEnter for successful for servicepath \""
                                                                << s->ServicePath << "\"");
                         rrmutex_lock.release();
+                        ClientContext_add_entered_monitor(s);
                         return "OK";
                     }
                     if (retcode1 != "Continue")
@@ -3234,7 +3303,8 @@ void ClientContext::MonitorExit(const RR_SHARED_PTR<RRObject>& obj)
         {}
         try
         {
-            if (stub2)
+            // Unlock only a monitor this thread entered: the mutex is locked by the thread that called MonitorEnter
+            if (stub2 && ClientContext_remove_entered_monitor(stub2))
             {
                 stub2->RRMutex->unlock();
             }
