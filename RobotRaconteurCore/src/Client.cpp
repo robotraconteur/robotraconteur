@@ -2960,8 +2960,12 @@ void ClientContext::AsyncAuthenticateUser2(
         return;
     }
 
-    m_AuthenticatedUsername = username;
-    m_UserAuthenticated = true;
+    {
+        // GetAuthenticatedUsername, GetUserAuthenticated and LogoutUser read these under the lock
+        boost::mutex::scoped_lock lock(m_Authentication_lock);
+        m_AuthenticatedUsername = username;
+        m_UserAuthenticated = true;
+    }
     RR_SHARED_PTR<std::string> res2 = RR_MAKE_SHARED<std::string>(res);
 
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT(node, Client, GetLocalEndpoint(),
