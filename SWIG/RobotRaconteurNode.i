@@ -456,7 +456,10 @@ RR_KEEP_GIL()
 
 	boost::shared_ptr<RobotRaconteur::ServerContext> RegisterService(const std::string& name, const std::string& servicetype, const boost::shared_ptr<RobotRaconteur::RRObject>& obj, boost::shared_ptr<RobotRaconteur::ServiceSecurityPolicy> securitypolicy = boost::shared_ptr<RobotRaconteur::ServiceSecurityPolicy>());
 
+// Close joins the service's monitor thread pool threads, which take the GIL when they exit
+RR_RELEASE_GIL()
 	void CloseService(const std::string &sname);
+RR_KEEP_GIL()
 
 	RR_MAKE_METHOD_PRIVATE(NodeID)
 	RR_MAKE_METHOD_PRIVATE(SetNodeID)
