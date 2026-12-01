@@ -26,6 +26,7 @@ public class ServiceTestClient2
         SubscriptionMethodNamesTest.run();
         testScalarUnpackCount();
         testServiceFactoryServiceDefParseError();
+        TimeSpecEqualsTest.run();
         testSubscriptionManagerDefaultDetails();
         testServiceFactoryCompareNamespace();
         testTypeIDFromString();
