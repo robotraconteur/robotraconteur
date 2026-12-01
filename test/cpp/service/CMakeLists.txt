@@ -74,6 +74,8 @@ rr_service_test_add_test(objectlock_skel_order SRC objectlock_skel_order_test.cp
 
 rr_service_test_add_test(endpoint_user_race SRC endpoint_user_race_test.cpp)
 
+rr_service_test_add_test(monitor_exit_lock SRC monitor_exit_lock_test.cpp)
+
 rr_service_test_add_exe(server SRC test_server.cpp service_test_utils.cpp)
 
 rr_service_test_add_exe(findservicebytype SRC findservicebytype.cpp)

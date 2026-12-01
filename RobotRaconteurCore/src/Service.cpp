@@ -2201,6 +2201,8 @@ void ServerContext::ClientLockOp(const RR_INTRUSIVE_PTR<MessageEntry>& m, const 
                     throw InvalidOperationException("Not monitor locked");
                 s = e1->second;
             }
+            // Do not hold ClientLockOp_lockobj while waiting for the object's RobotRaconteurMonitorExit
+            lock.unlock();
             std::string retcode = s->MonitorExit(ServerEndpoint::GetCurrentEndpoint()->GetLocalEndpoint());
             ROBOTRACONTEUR_LOG_INFO_COMPONENT_PATH(node, Service,
                                                    ServerEndpoint::GetCurrentEndpoint()->GetLocalEndpoint(),
