@@ -96,7 +96,11 @@ void Discovery_updatediscoverednodes::timeout_timer_callback(const TimerEvent& e
         ROBOTRACONTEUR_LOG_TRACE_COMPONENT(node, Discovery, -1,
                                            "UpdateDiscoveredNodes timed out, returning current results");
 
-        detail::InvokeHandler(node, handler);
+        // searching is now false, so the handler runs once. Call it without work_lock: the FindServiceByType
+        // handler takes its own lock, which is held while it starts this update
+        boost::function<void()> h = handler;
+        lock.unlock();
+        detail::InvokeHandler(node, h);
     }
 }
 
@@ -172,7 +176,9 @@ void Discovery_updatediscoverednodes::getdetectednodes_callback(
         }
 
         ROBOTRACONTEUR_LOG_TRACE_COMPONENT(node, Discovery, -1, "UpdateDiscoveredNodes completed successfully");
-        detail::InvokeHandler(node, handler);
+        boost::function<void()> h = handler;
+        lock.unlock();
+        detail::InvokeHandler(node, h);
     }
 }
 
@@ -260,6 +266,7 @@ void Discovery_updatediscoverednodes::UpdateDiscoveredNodes(const std::vector<st
             timeout_timer.reset();
         }
         ROBOTRACONTEUR_LOG_TRACE_COMPONENT(node, Discovery, -1, "No transports available for node discovery");
+        lock.unlock();
         detail::InvokeHandler(node, handler);
     }
 }
