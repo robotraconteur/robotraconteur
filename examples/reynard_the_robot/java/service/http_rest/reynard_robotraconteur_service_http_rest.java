@@ -18,7 +18,7 @@ public class reynard_robotraconteur_service_http_rest
             Reynard_impl reynard = new Reynard_impl();
 
             // Register the service with Robot Raconteur
-            RobotRaconteurNode.s().registerService("reynard", "experimental.reynard_the_robot_http_rest", reynard);
+            RobotRaconteurNode.s().registerService("reynard", "experimental.reynard_the_robot", reynard);
 
             reynard._start();
 
