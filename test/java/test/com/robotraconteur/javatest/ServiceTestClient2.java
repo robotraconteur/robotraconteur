@@ -29,6 +29,7 @@ public class ServiceTestClient2
         TimeSpecEqualsTest.run();
         testSubscriptionManagerDefaultDetails();
         testServiceFactoryCompareNamespace();
+        ComplexHashCodeTest.run();
         testTypeIDFromString();
 
         connectService(url);
