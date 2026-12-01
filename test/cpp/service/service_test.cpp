@@ -673,6 +673,40 @@ TEST_F(ServiceTest, WireBroadcasterDuplicateConnect)
     EXPECT_NO_THROW(RobotRaconteurNode::s()->DisconnectService(r));
 }
 
+// SetIgnoreInValue while wire packets arrive. The packet handler must read the flag under the lock that guards it
+// (ThreadSanitizer reports the race otherwise), and once ignoring, no new in value is stored
+TEST_F(ServiceTest, WireSetIgnoreInValueWhileReceiving)
+{
+    RobotRaconteurNode::s()->SetLogLevelFromEnvVariable();
+
+    RR_SHARED_PTR<com::robotraconteur::testing::TestService1::testroot> r;
+    ASSERT_NO_THROW(r = rr_cast<com::robotraconteur::testing::TestService1::testroot>(
+                        RobotRaconteurNode::s()->ConnectService(service_url)));
+    RR_SHARED_PTR<WireConnection<double> > c;
+    ASSERT_NO_THROW(c = r->get_broadcastwire()->Connect());
+
+    // The service sends 100 values every 100 ms
+    ASSERT_TRUE(c->WaitInValueValid(5000));
+
+    for (size_t i = 0; i < 50; i++)
+    {
+        c->SetIgnoreInValue((i % 2) == 0);
+        boost::this_thread::sleep(boost::posix_time::milliseconds(10));
+    }
+
+    c->SetIgnoreInValue(true);
+    double value = 0;
+    TimeSpec ts1;
+    ASSERT_TRUE(c->TryGetInValue(value, ts1));
+    boost::this_thread::sleep(boost::posix_time::milliseconds(300));
+    TimeSpec ts2;
+    ASSERT_TRUE(c->TryGetInValue(value, ts2));
+    EXPECT_TRUE(ts1 == ts2) << "in value changed while ignoring";
+
+    EXPECT_NO_THROW(c->Close());
+    EXPECT_NO_THROW(RobotRaconteurNode::s()->DisconnectService(r));
+}
+
 namespace
 {
 class ArrayMemoryClientUnpackTest : public ArrayMemoryClient<double>

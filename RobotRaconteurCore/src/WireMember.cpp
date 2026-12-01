@@ -143,12 +143,13 @@ void WireConnectionBase::WirePacketReceived(TimeSpec timespec, const RR_INTRUSIV
         boost::mutex::scoped_lock lock(recvlock);
         RR_SHARED_PTR<RobotRaconteurNode> n = node.lock();
 
+        // ignore_inval is guarded by inval_lock (SetIgnoreInValue)
+        boost::mutex::scoped_lock lock2(inval_lock);
+
         if (ignore_inval)
         {
             return;
         }
-
-        boost::mutex::scoped_lock lock2(inval_lock);
 
         if (lasttime_recv == TimeSpec(0, 0) || timespec > lasttime_recv)
         {
