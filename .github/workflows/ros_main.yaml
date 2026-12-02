@@ -26,8 +26,6 @@ jobs:
           OS_CODE_NAME: jammy
         - ROS_DISTRO: jazzy
           OS_CODE_NAME: noble
-        - ROS_DISTRO: kilted
-          OS_CODE_NAME: noble
         # - ROS_DISTRO: rolling
         #   OS_CODE_NAME: resolute
     steps:
@@ -51,8 +49,6 @@ jobs:
         - ROS_DISTRO: humble
           OS_CODE_NAME: jammy
         - ROS_DISTRO: jazzy
-          OS_CODE_NAME: noble
-        - ROS_DISTRO: kilted
           OS_CODE_NAME: noble
         - ROS_DISTRO: rolling
           OS_CODE_NAME: resolute
