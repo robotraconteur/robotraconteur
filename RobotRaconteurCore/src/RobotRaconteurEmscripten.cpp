@@ -51,8 +51,9 @@ void deadline_timer::expires_from_now(boost::posix_time::time_duration duration)
 
 boost::posix_time::time_duration deadline_timer::expires_from_now()
 {
+    // Signed: the timeout may already have passed
     double interval = next_timeout - emscripten_get_now();
-    return boost::posix_time::microseconds((uint64_t)(interval * 1e3));
+    return boost::posix_time::microseconds(static_cast<int64_t>(interval * 1e3));
 }
 
 void deadline_timer::expires_at(boost::posix_time::ptime time)
@@ -75,7 +76,8 @@ void deadline_timer::async_wait(boost::function<void(boost::system::error_code)>
         timer.reset();
     }
 
-    int32_t interval = boost::numeric_cast<int32_t>((next_timeout - emscripten_get_now()) * 1e3);
+    // Microseconds; 64-bit so timers longer than 2^31 us (~35.8 minutes) don't throw
+    int64_t interval = static_cast<int64_t>((next_timeout - emscripten_get_now()) * 1e3);
     if (interval < 0)
     {
         interval = 0;

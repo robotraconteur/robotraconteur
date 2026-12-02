@@ -17,6 +17,20 @@ public class ServiceTestClient2
     public final void RunFullTest(String url)
     {
         testVerifyUnsignedArrayLength();
+        MemoryClientAttachTest.run();
+        testEnumContainers();
+        testNamedArrayStubLength();
+        PackVarTypeUInt16Test.run();
+        testMemoryReadReplyLength();
+        testNodeIDEquality();
+        SubscriptionMethodNamesTest.run();
+        testScalarUnpackCount();
+        testServiceFactoryServiceDefParseError();
+        TimeSpecEqualsTest.run();
+        testSubscriptionManagerDefaultDetails();
+        testServiceFactoryCompareNamespace();
+        ComplexHashCodeTest.run();
+        testTypeIDFromString();
 
         connectService(url);
 
@@ -51,9 +65,13 @@ public class ServiceTestClient2
 
         disconnectService();
 
+        testAsyncConnectListenerStub(url);
+
         testWireSubscriptionWaitTimeout();
 
         testSubscriptionConnectedClients(url);
+
+        testSubscriptionAsyncDefaultClient(url);
     }
 
     public void testWireSubscriptionWaitTimeout()
@@ -138,6 +156,336 @@ public class ServiceTestClient2
             err = true;
         }
         RRAssert.isTrue(err);
+    }
+
+    // The generated namedarray stub must reject a numeric array whose length does not fit the namedarray (C# does)
+    public static void testNamedArrayStubLength()
+    {
+        transform_stub st = new transform_stub();
+        RRAssert.isTrue(st.getNamedArrayFromNumericArray(new double[14]).length == 2);
+        st.getNamedArrayStructFromNumericArray(new double[7]);
+        boolean err = false;
+        try
+        {
+            st.getNamedArrayFromNumericArray(new double[10]);
+        }
+        catch (DataTypeException e)
+        {
+            err = true;
+        }
+        RRAssert.isTrue(err);
+        err = false;
+        try
+        {
+            st.getNamedArrayStructFromNumericArray(new double[8]);
+        }
+        catch (DataTypeException e)
+        {
+            err = true;
+        }
+        RRAssert.isTrue(err);
+        pixel_stub px = new pixel_stub();
+        err = false;
+        try
+        {
+            px.getNamedArrayFromNumericArray(new UnsignedBytes(4));
+        }
+        catch (DataTypeException e)
+        {
+            err = true;
+        }
+        RRAssert.isTrue(err);
+    }
+
+    // Enum lists and maps are List<int[]> / Map<K,int[]> in Java and must pack and unpack as int32 arrays
+    public static void testEnumContainers()
+    {
+        if (!RobotRaconteurNode.s().isServiceTypeRegistered("experimental.gen_test_java_enum_containers"))
+        {
+            RobotRaconteurNode.s().registerServiceType(
+                new experimental.gen_test_java_enum_containers.experimental__gen_test_java_enum_containersFactory());
+        }
+        experimental.gen_test_java_enum_containers.teststruct s =
+            new experimental.gen_test_java_enum_containers.teststruct();
+        s.e = experimental.gen_test_java_enum_containers.testenum.negvalue;
+        s.l = new ArrayList<int[]>();
+        s.l.add(new int[] {experimental.gen_test_java_enum_containers.testenum.value2.getValue()});
+        s.l.add(new int[] {experimental.gen_test_java_enum_containers.testenum.negvalue.getValue()});
+        s.m1 = new HashMap<Integer, int[]>();
+        s.m1.put(7, new int[] {experimental.gen_test_java_enum_containers.testenum.value2.getValue()});
+        s.m2 = new HashMap<String, int[]>();
+        s.m2.put("a", new int[] {experimental.gen_test_java_enum_containers.testenum.value1.getValue()});
+        MessageElementData m = RobotRaconteurNode.s().packStructure(s);
+        experimental.gen_test_java_enum_containers.teststruct s2 =
+            RobotRaconteurNode.s().<experimental.gen_test_java_enum_containers.teststruct>unpackStructure(m);
+        RRAssert.isTrue(s2.e == experimental.gen_test_java_enum_containers.testenum.negvalue);
+        RRAssert.areEqual(s2.l.size(), 2);
+        RRAssert.areEqual(s2.l.get(0)[0], 5);
+        RRAssert.areEqual(s2.l.get(1)[0], -3);
+        RRAssert.areEqual(s2.m1.get(7)[0], 5);
+        RRAssert.areEqual(s2.m2.get("a")[0], 0);
+    }
+
+    // The stub returned by asyncGetDefaultClient must be the one the subscription hands out later
+    public void testSubscriptionAsyncDefaultClient(String url)
+    {
+        ServiceSubscription sub = RobotRaconteurNode.s().subscribeService(url);
+        try
+        {
+            final Object[] c1 = new Object[2];
+            final CountDownLatch done = new CountDownLatch(1);
+            sub.asyncGetDefaultClient(new Action2<Object, RuntimeException>() {
+                public void action(Object c, RuntimeException err)
+                {
+                    c1[0] = c;
+                    c1[1] = err;
+                    done.countDown();
+                }
+            }, 10000);
+            try
+            {
+                RRAssert.isTrue(done.await(20, TimeUnit.SECONDS));
+            }
+            catch (InterruptedException e)
+            {
+                throw new RuntimeException(e);
+            }
+            RRAssert.isTrue(c1[1] == null);
+            Object c2 = sub.getDefaultClient();
+            RRAssert.isTrue(c1[0] == c2);
+
+            // A sub object already returned by an objref must not get a second stub from a sub object subscription
+            Object o4 = ((testroot3)c2).get_o4();
+            SubObjectSubscription so = sub.subscribeSubObject("*.o4");
+            Object o4b = so.getDefaultClientWait(10000);
+            RRAssert.isTrue(o4 == o4b);
+        }
+        finally
+        {
+            sub.close();
+        }
+    }
+
+    // A pod / namedarray memory read reply must hold exactly the requested elements
+    static testpod2[] testpod2_array(int n)
+    {
+        testpod2[] a = new testpod2[n];
+        for (int i = 0; i < n; i++)
+        {
+            a[i] = new testpod2();
+            ServiceTest2_pod.fill_testpod2(a[i], 4583 + i);
+        }
+        return a;
+    }
+
+    public static void testMemoryReadReplyLength()
+    {
+        RRAssert.isTrue(!MemoryClientBufferTestAccess.podArrayReadRejected(new testpod2[2], testpod2_array(2), 2));
+        RRAssert.isTrue(MemoryClientBufferTestAccess.podArrayReadRejected(new testpod2[2], testpod2_array(1), 2));
+        RRAssert.isTrue(MemoryClientBufferTestAccess.podArrayReadRejected(new testpod2[2], testpod2_array(3), 2));
+
+        RRAssert.isTrue(!MemoryClientBufferTestAccess.namedArrayReadRejected(
+            new transform[2], ServiceTest2_pod.fill_transform_array(2, 8723), 2));
+        RRAssert.isTrue(MemoryClientBufferTestAccess.namedArrayReadRejected(
+            new transform[2], ServiceTest2_pod.fill_transform_array(3, 8723), 2));
+
+        PodMultiDimArray buffer = new PodMultiDimArray(new int[] {2, 1}, new testpod2[2]);
+        RRAssert.isTrue(!MemoryClientBufferTestAccess.<testpod2[]>podMultiDimArrayReadRejected(
+            buffer, new PodMultiDimArray(new int[] {2, 1}, testpod2_array(2)), new long[] {2, 1}));
+        RRAssert.isTrue(MemoryClientBufferTestAccess.<testpod2[]>podMultiDimArrayReadRejected(
+            buffer, new PodMultiDimArray(new int[] {3, 1}, testpod2_array(3)), new long[] {2, 1}));
+    }
+
+    // Two NodeID objects for the same node must be equal keys; equals must not throw for other types
+    public static void testNodeIDEquality()
+    {
+        NodeID a = NodeID.newUniqueID();
+        NodeID b = new NodeID(a.toString());
+        RRAssert.isTrue(a.equals((Object)b));
+        RRAssert.isTrue(a.hashCode() == b.hashCode());
+        RRAssert.isTrue(!a.equals((Object)NodeID.newUniqueID()));
+        RRAssert.isTrue(!a.equals((Object)null));
+        RRAssert.isTrue(!a.equals((Object) "x"));
+        HashSet<NodeID> s = new HashSet<NodeID>();
+        s.add(a);
+        RRAssert.isTrue(s.contains(b));
+
+        ServiceSubscriptionClientID c1 = new ServiceSubscriptionClientID(a, "s");
+        ServiceSubscriptionClientID c2 = new ServiceSubscriptionClientID(b, "s");
+        RRAssert.isTrue(c1.equals(c2));
+        RRAssert.isTrue(c1.hashCode() == c2.hashCode());
+        RRAssert.isTrue(!c1.equals(null));
+        RRAssert.isTrue(!c1.equals("x"));
+    }
+
+    // Generated code must reject a scalar sent as an array with other than one element (C++ and C# do)
+    public static void testScalarUnpackCount()
+    {
+        testroot3_skel skel = new testroot3_skel(new testroot3_impl());
+        int[][] bad = new int[][] {new int[0], new int[] {1, 2}};
+        for (int[] v : bad)
+        {
+            boolean err = false;
+            MessageElement m = new MessageElement("value", v);
+            try
+            {
+                skel.callSetProperty("unknown_modifier", m);
+            }
+            catch (DataTypeException e)
+            {
+                err = true;
+            }
+            finally
+            {
+                m.delete();
+            }
+            RRAssert.isTrue(err);
+        }
+        MessageElement m1 = new MessageElement("value", new int[] {1});
+        try
+        {
+            skel.callSetProperty("unknown_modifier", m1);
+        }
+        finally
+        {
+            m1.delete();
+        }
+
+        // Scalar pod sent as a pod array of two
+        testpod1 p1 = new testpod1();
+        ServiceTest2_pod.fill_testpod1(p1, 85932659);
+        testpod1 p2 = new testpod1();
+        ServiceTest2_pod.fill_testpod1(p2, 2);
+        MessageElement mp = MessageElementUtil.<testpod1>packPodArray("value", new testpod1[] {p1, p2});
+        boolean err_pod = false;
+        try
+        {
+            skel.callSetProperty("testpod1_prop", mp);
+        }
+        catch (DataTypeException e)
+        {
+            err_pod = true;
+        }
+        finally
+        {
+            mp.delete();
+        }
+        RRAssert.isTrue(err_pod);
+    }
+
+    // The client listener must receive the connected client, as it does with connectService
+    public void testAsyncConnectListenerStub(String url)
+    {
+        final Object[] closed_client = new Object[1];
+        final CountDownLatch closed = new CountDownLatch(1);
+        final Object[] connected = new Object[2];
+        final CountDownLatch connect_done = new CountDownLatch(1);
+        RobotRaconteurNode.s().asyncConnectService(
+            url, null, null,
+            new Action3<ServiceStub, ClientServiceListenerEventType, Object>() {
+                public void action(ServiceStub client, ClientServiceListenerEventType ev, Object param)
+                {
+                    if (ev == ClientServiceListenerEventType.ClientServiceListenerEventType_ClientClosed)
+                    {
+                        closed_client[0] = client;
+                        closed.countDown();
+                    }
+                }
+            },
+            null,
+            new Action2<Object, RuntimeException>() {
+                public void action(Object c, RuntimeException err)
+                {
+                    connected[0] = c;
+                    connected[1] = err;
+                    connect_done.countDown();
+                }
+            },
+            10000);
+        try
+        {
+            RRAssert.isTrue(connect_done.await(20, TimeUnit.SECONDS));
+            RRAssert.isTrue(connected[1] == null);
+            RobotRaconteurNode.s().disconnectService(connected[0]);
+            RRAssert.isTrue(closed.await(20, TimeUnit.SECONDS));
+        }
+        catch (InterruptedException e)
+        {
+            throw new RuntimeException(e);
+        }
+        RRAssert.isTrue(closed_client[0] == connected[0]);
+    }
+
+    // The definition was stored before it was parsed, so after a parse error the next call returned the
+    // partially parsed definition
+    public static void testServiceFactoryServiceDefParseError()
+    {
+        ServiceFactory f =
+            new com.robotraconteur.testing.TestService1.com__robotraconteur__testing__TestService1Factory() {
+                @Override public String defString()
+                {
+                    return "service example.invaliddef\n\nstdver 0.10\n\nobject O\nproperty !bad\nend\n";
+                }
+            };
+        for (int i = 0; i < 2; i++)
+        {
+            boolean err = false;
+            try
+            {
+                f.serviceDef();
+            }
+            catch (RobotRaconteurException e)
+            {
+                err = true;
+            }
+            RRAssert.isTrue(err);
+        }
+        ServiceFactory f2 =
+            new com.robotraconteur.testing.TestService1.com__robotraconteur__testing__TestService1Factory();
+        ServiceDefinition d1 = f2.serviceDef();
+        RRAssert.isTrue(d1.getName().equals("com.robotraconteur.testing.TestService1"));
+        RRAssert.isTrue(f2.serviceDef() == d1);
+    }
+
+    // Details with UrlUsername and the other optional fields left null must be accepted
+    public static void testSubscriptionManagerDefaultDetails()
+    {
+        ServiceSubscriptionManagerDetails details = new ServiceSubscriptionManagerDetails();
+        details.Name = "sub1";
+        details.ConnectionMethod =
+            ServiceSubscriptionManager_CONNECTION_METHOD.ServiceSubscriptionManager_CONNECTION_METHOD_URL;
+        details.Urls = new String[] {"rr+tcp://localhost:1/?service=missing"};
+        details.Enabled = false;
+        ServiceSubscriptionManager manager =
+            new ServiceSubscriptionManager(new ServiceSubscriptionManagerDetails[] {details});
+        RRAssert.isTrue(manager.getSubscription("sub1") != null);
+        manager.close();
+    }
+
+    // compareNamespace compared the strings with ==
+    public static void testServiceFactoryCompareNamespace()
+    {
+        ServiceFactory f =
+            new com.robotraconteur.testing.TestService1.com__robotraconteur__testing__TestService1Factory();
+        RRAssert.isTrue(f.compareNamespace("com.robotraconteur.testing.TestService1.teststruct1"));
+        RRAssert.isTrue(!f.compareNamespace("com.robotraconteur.testing.TestService2.ostruct2"));
+    }
+
+    // typeIDFromString takes Class.toString() of the data
+    public static void testTypeIDFromString()
+    {
+        Object[] v = new Object[] {new double[1],  new UnsignedInts(1), new UnsignedInt(1), new CDouble[1],
+                                   new CSingle[1], new boolean[1],      Boolean.TRUE};
+        DataTypes[] t =
+            new DataTypes[] {DataTypes.DataTypes_double_t,  DataTypes.DataTypes_uint32_t,  DataTypes.DataTypes_uint32_t,
+                             DataTypes.DataTypes_cdouble_t, DataTypes.DataTypes_csingle_t, DataTypes.DataTypes_bool_t,
+                             DataTypes.DataTypes_bool_t};
+        for (int i = 0; i < v.length; i++)
+        {
+            String s = v[i].getClass().toString();
+            RRAssert.isTrue(DataTypeUtil.typeIDFromString_known(s));
+            RRAssert.isTrue(DataTypeUtil.typeIDFromString(s) == t[i]);
+        }
     }
 
     private testroot3 r;
@@ -388,6 +736,12 @@ public class ServiceTestClient2
 
     public void testGenerators()
     {
+        // Enum generator values are int[]
+        Generator2<int[]> ge = r.enum_generator1();
+        RRAssert.areEqual(ge.next()[0], testenum1.anothervalue.getValue());
+        RRAssert.areEqual(ge.next()[0], testenum1.hexval1.getValue());
+        ge.close();
+
         Generator1<UnsignedBytes, UnsignedBytes> g = r.gen_func4();
         for (int i = 0; i < 3; i++)
         {

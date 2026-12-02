@@ -128,6 +128,18 @@ void ServiceSkel::Init(boost::string_ref s, const RR_SHARED_PTR<RRObject>& o, co
     {
         ROBOTRACONTEUR_LOG_DEBUG_COMPONENT_PATH(node, Service, -1, s, "",
                                                 "Initializing service skel failed: " << exp.what());
+        // Do not serve a half-initialized skel. The object's event signals hold the skel, so disconnect them before
+        // the error reaches the caller
+        if (o)
+        {
+            try
+            {
+                UnregisterEvents(o);
+            }
+            catch (std::exception&)
+            {}
+        }
+        throw;
     }
 }
 
@@ -192,6 +204,36 @@ void ServiceSkel::ObjRefChanged(boost::string_ref name)
     GetContext()->ReplaceObject(path);
 }
 
+namespace detail
+{
+// The service released the object while an async member handler was pending. Reply with an error instead of
+// dropping the reply, or the client waits for its request timeout (forever with RR_TIMEOUT_INFINITE)
+void ServiceSkel_SendObjectReleasedReply(MessageEntryType res_type, const RR_INTRUSIVE_PTR<MessageEntry>& m,
+                                         const RR_SHARED_PTR<ServerEndpoint>& ep)
+{
+    if (!m || !ep)
+        return;
+    RR_SHARED_PTR<ServerContext> context = ep->service;
+    if (!context)
+        return;
+    try
+    {
+        RR_INTRUSIVE_PTR<MessageEntry> ret = CreateMessageEntry(res_type, m->MemberName);
+        ret->RequestID = m->RequestID;
+        ret->ServicePath = m->ServicePath;
+        ObjectNotFoundException err("Service object released");
+        RobotRaconteurExceptionUtil::ExceptionToMessageEntry(err, ret);
+        boost::function<void(const RR_SHARED_PTR<RobotRaconteurException>&)> h =
+            boost::bind(&rr_context_emptyhandler, RR_BOOST_PLACEHOLDERS(_1));
+        context->AsyncSendMessage(ret, ep, h);
+    }
+    catch (std::exception& exp)
+    {
+        RobotRaconteurNode::TryHandleException(context->GetNode(), &exp);
+    }
+}
+} // namespace detail
+
 void ServiceSkel::EndAsyncCallGetProperty(RR_WEAK_PTR<ServiceSkel> skel, const RR_INTRUSIVE_PTR<MessageElement>& value,
                                           const RR_SHARED_PTR<RobotRaconteurException>& err,
                                           const RR_INTRUSIVE_PTR<MessageEntry>& m,
@@ -199,7 +241,10 @@ void ServiceSkel::EndAsyncCallGetProperty(RR_WEAK_PTR<ServiceSkel> skel, const R
 {
     RR_SHARED_PTR<ServiceSkel> skel1 = skel.lock();
     if (!skel1)
+    {
+        detail::ServiceSkel_SendObjectReleasedReply(MessageEntryType_PropertyGetRes, m, ep);
         return;
+    }
 
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(skel1->node, Service, ep->GetLocalEndpoint(), skel1->m_ServicePath,
                                             m->MemberName, "Begin EndAsyncCallGetProperty");
@@ -246,7 +291,10 @@ void ServiceSkel::EndAsyncCallSetProperty(RR_WEAK_PTR<ServiceSkel> skel,
 {
     RR_SHARED_PTR<ServiceSkel> skel1 = skel.lock();
     if (!skel1)
+    {
+        detail::ServiceSkel_SendObjectReleasedReply(MessageEntryType_PropertySetRes, m, ep);
         return;
+    }
 
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(skel1->node, Service, ep->GetLocalEndpoint(), skel1->m_ServicePath,
                                             m->MemberName, "Begin EndAsyncCallSetProperty");
@@ -274,7 +322,7 @@ void ServiceSkel::EndAsyncCallSetProperty(RR_WEAK_PTR<ServiceSkel> skel,
     catch (std::exception& exp)
     {
         ROBOTRACONTEUR_LOG_DEBUG_COMPONENT_PATH(skel1->node, Service, ep->GetLocalEndpoint(), skel1->m_ServicePath,
-                                                m->MemberName, "EndAsyncCallGetProperty failed: " << exp.what());
+                                                m->MemberName, "EndAsyncCallSetProperty failed: " << exp.what());
         RobotRaconteurNode::TryHandleException(skel1->node, &exp);
     }
 }
@@ -285,7 +333,10 @@ void ServiceSkel::EndAsyncCallFunction(RR_WEAK_PTR<ServiceSkel> skel, const RR_I
 {
     RR_SHARED_PTR<ServiceSkel> skel1 = skel.lock();
     if (!skel1)
+    {
+        detail::ServiceSkel_SendObjectReleasedReply(MessageEntryType_FunctionCallRes, m, ep);
         return;
+    }
 
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(skel1->node, Service, ep->GetLocalEndpoint(), skel1->m_ServicePath,
                                             m->MemberName, "Begin EndAsyncCallFunction");
@@ -360,6 +411,16 @@ void ServiceSkel::ReleaseObject()
     }
     // The object is destroyed (if this was the last reference) outside the lock
     o.reset();
+
+    // Open generators hold their ServerEndpoint, which holds the ServerContext that holds this skel. Release them
+    // with the object, or the cycle is only broken by the generator idle timeout, which never runs after the service
+    // is closed or the node shuts down.
+    boost::unordered_map<int32_t, RR_SHARED_PTR<GeneratorServerBase> > generators_storage;
+    {
+        boost::mutex::scoped_lock lock(generators_lock);
+        generators.swap(generators_storage);
+    }
+    generators_storage.clear();
 }
 
 void ServiceSkel::AsyncSendPipeMessage(const RR_INTRUSIVE_PTR<MessageEntry>& m, uint32_t e, bool unreliable,
@@ -368,16 +429,7 @@ void ServiceSkel::AsyncSendPipeMessage(const RR_INTRUSIVE_PTR<MessageEntry>& m, 
 {
     m->ServicePath = GetServicePath();
 
-    if (!unreliable)
-    {
-        GetContext()->AsyncSendPipeMessage(m, e, unreliable, handler);
-    }
-    else
-    {
-        boost::function<void(const RR_SHARED_PTR<RobotRaconteurException>&)> h =
-            boost::bind(&rr_context_emptyhandler, RR_BOOST_PLACEHOLDERS(_1));
-        GetContext()->AsyncSendPipeMessage(m, e, unreliable, h);
-    }
+    GetContext()->AsyncSendPipeMessage(m, e, unreliable, handler);
 }
 
 void ServiceSkel::SendWireMessage(const RR_INTRUSIVE_PTR<MessageEntry>& m, uint32_t e)
@@ -488,6 +540,12 @@ std::string ServiceSkel::GetObjectType(const RobotRaconteurVersion& client_versi
     throw ObjectNotFoundException("Service requires newer client version");
 }
 
+namespace detail
+{
+// Defined in Generator.cpp
+boost::posix_time::ptime GeneratorServer_AccessTime();
+} // namespace detail
+
 void ServiceSkel::CallGeneratorNext(const RR_INTRUSIVE_PTR<MessageEntry>& m, const RR_SHARED_PTR<Endpoint>& ep)
 {
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(node, Service, ep->GetLocalEndpoint(), m_ServicePath, m->MemberName,
@@ -502,7 +560,13 @@ void ServiceSkel::CallGeneratorNext(const RR_INTRUSIVE_PTR<MessageEntry>& m, con
             throw InvalidOperationException("Invalid generator");
         }
         gen = e->second;
-        gen->last_access_time = boost::posix_time::second_clock::universal_time();
+        // Check the owner before touching the generator: another client must not refresh it or schedule it for
+        // destruction
+        if (gen->GetEndpoint() != ep->GetLocalEndpoint())
+        {
+            throw InvalidOperationException("Invalid generator");
+        }
+        gen->last_access_time = detail::GeneratorServer_AccessTime();
         if (m->Error != MessageErrorType_None)
         {
             ROBOTRACONTEUR_LOG_DEBUG_COMPONENT_PATH(node, Service, ep->GetLocalEndpoint(), m_ServicePath, "",
@@ -512,10 +576,6 @@ void ServiceSkel::CallGeneratorNext(const RR_INTRUSIVE_PTR<MessageEntry>& m, con
         }
     }
 
-    if (gen->GetEndpoint() != ep->GetLocalEndpoint())
-    {
-        throw InvalidOperationException("Invalid generator");
-    }
     gen->CallNext(m);
 }
 
@@ -567,8 +627,7 @@ int32_t ServiceSkel::get_new_generator_index()
 
 void ServiceSkel::CleanupGenerators()
 {
-    boost::posix_time::ptime destroy_time =
-        boost::posix_time::second_clock::universal_time() - boost::posix_time::minutes(10);
+    boost::posix_time::ptime destroy_time = detail::GeneratorServer_AccessTime() - boost::posix_time::minutes(10);
     std::list<RR_SHARED_PTR<GeneratorServerBase> > destroy_storage;
     boost::mutex::scoped_lock lock(generators_lock);
     for (boost::unordered_map<int32_t, RR_SHARED_PTR<GeneratorServerBase> >::iterator e = generators.begin();
@@ -647,6 +706,32 @@ std::string ServerContext::GetRootObjectType(const RobotRaconteurVersion& client
 {
     return GetObjectType(m_ServiceName, client_version);
 }
+
+namespace
+{
+// Marks outstanding_requests as closed. Never a real request id: request numbers wrap before reaching it
+const uint32_t ServerContext_closed_request_id = std::numeric_limits<uint32_t>::max();
+
+template <typename RequestMap>
+void ServerContext_clear_requests_closed(RequestMap& requests)
+{
+    BOOST_FOREACH (typename RequestMap::value_type& e, requests)
+    {
+        if (e.second->timer)
+            e.second->timer->TryStop();
+    }
+    requests.clear();
+    typename RequestMap::mapped_type closed_marker = RR_MAKE_SHARED<typename RequestMap::mapped_type::element_type>();
+    closed_marker->evt = RR_MAKE_SHARED<AutoResetEvent>();
+    requests.insert(std::make_pair(ServerContext_closed_request_id, closed_marker));
+}
+
+template <typename RequestMap>
+bool ServerContext_requests_closed(const RequestMap& requests)
+{
+    return requests.find(ServerContext_closed_request_id) != requests.end();
+}
+} // namespace
 
 ServerContext::ServerContext(const RR_SHARED_PTR<ServiceFactory>& f, const RR_SHARED_PTR<RobotRaconteurNode>& node)
 {
@@ -922,12 +1007,25 @@ void ServerContext::SetBaseObject(boost::string_ref name, const RR_SHARED_PTR<RR
             SetSecurityPolicy(policy);
         }
 
+        // Restore the caller's values afterwards, also when CreateSkel throws
+        std::string* prev_path = m_CurrentServicePath.release();
+        RR_SHARED_PTR<ServerContext>* prev_context = m_CurrentServerContext.release();
         // NOLINTBEGIN(cppcoreguidelines-owning-memory)
         m_CurrentServicePath.reset(new std::string(name.to_string()));
         m_CurrentServerContext.reset(new RR_SHARED_PTR<ServerContext>(shared_from_this()));
         // NOLINTEND(cppcoreguidelines-owning-memory)
 
-        RR_SHARED_PTR<ServiceSkel> s = GetServiceDef()->CreateSkel(o->RRType(), name, o, shared_from_this());
+        RR_SHARED_PTR<ServiceSkel> s;
+        try
+        {
+            s = GetServiceDef()->CreateSkel(o->RRType(), name, o, shared_from_this());
+        }
+        catch (...)
+        {
+            m_CurrentServicePath.reset(prev_path);
+            m_CurrentServerContext.reset(prev_context);
+            throw;
+        }
 
         m_RootObjectType = RR_MOVE(o->RRType());
         base_object_set = true;
@@ -937,9 +1035,8 @@ void ServerContext::SetBaseObject(boost::string_ref name, const RR_SHARED_PTR<RR
             skels.insert(std::make_pair(name, s));
         }
 
-        m_CurrentServicePath.reset(0);
-
-        m_CurrentServerContext.reset(0);
+        m_CurrentServicePath.reset(prev_path);
+        m_CurrentServerContext.reset(prev_context);
 
         ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(node, Service, -1, name, "",
                                                 "SetBaseObject completed successfully for service \""
@@ -949,6 +1046,8 @@ void ServerContext::SetBaseObject(boost::string_ref name, const RR_SHARED_PTR<RR
     catch (std::exception& exp)
     {
         ROBOTRACONTEUR_LOG_DEBUG_COMPONENT_PATH(node, Service, -1, name, "", "SetBaseObject failed: " << exp.what());
+        m_CurrentServicePath.reset(0);
+        m_CurrentServerContext.reset(0);
         throw;
     }
 }
@@ -1017,15 +1116,29 @@ RR_SHARED_PTR<ServiceSkel> ServerContext::GetObjectSkel(MessageStringRef service
                 if (skel1 == 0)
                 {
 
+                    // Set the parent's path for GetSubObj, then restore the values of the request being processed
+                    // (ProcessMessageEntry set them, and the member handler that runs next needs them), also when
+                    // GetSubObj throws
+                    std::string* prev_path = m_CurrentServicePath.release();
+                    RR_SHARED_PTR<ServerContext>* prev_context = m_CurrentServerContext.release();
                     // NOLINTBEGIN(cppcoreguidelines-owning-memory)
                     m_CurrentServicePath.reset(new std::string(RR_MOVE(ppath1)));
                     m_CurrentServerContext.reset(new RR_SHARED_PTR<ServerContext>(shared_from_this()));
                     // NOLINTEND(cppcoreguidelines-owning-memory)
-                    RR_SHARED_PTR<RRObject> obj1 = skel->GetSubObj(p.at(i));
+                    RR_SHARED_PTR<RRObject> obj1;
+                    try
+                    {
+                        obj1 = skel->GetSubObj(p.at(i));
+                    }
+                    catch (...)
+                    {
+                        m_CurrentServicePath.reset(prev_path);
+                        m_CurrentServerContext.reset(prev_context);
+                        throw;
+                    }
 
-                    m_CurrentServicePath.reset(0);
-
-                    m_CurrentServerContext.reset(0);
+                    m_CurrentServicePath.reset(prev_path);
+                    m_CurrentServerContext.reset(prev_context);
 
                     if (!obj1)
                     {
@@ -1035,8 +1148,14 @@ RR_SHARED_PTR<ServiceSkel> ServerContext::GetObjectSkel(MessageStringRef service
                     }
 
                     skel1 = GetServiceDef()->CreateSkel(obj1->RRType(), ppath, obj1, shared_from_this());
-                    boost::mutex::scoped_lock lock2(skel->objectlock_lock);
-                    RR_SHARED_PTR<ServerContext_ObjectLock> lock = skel->objectlock.lock();
+                    // Release the parent's objectlock_lock before AddSkel, which takes the object lock's skels_lock:
+                    // ReleaseLock takes them in the opposite order. If the lock is released in between,
+                    // the new skel only refers to an unlocked object lock, which IsLocked() treats as unlocked
+                    RR_SHARED_PTR<ServerContext_ObjectLock> lock;
+                    {
+                        boost::mutex::scoped_lock lock2(skel->objectlock_lock);
+                        lock = skel->objectlock.lock();
+                    }
                     if (lock)
                     {
                         lock->AddSkel(skel1);
@@ -1274,6 +1393,8 @@ RR_INTRUSIVE_PTR<MessageEntry> ServerContext::ProcessMessageEntry(const RR_INTRU
             noreturn = true;
             RR_SHARED_PTR<outstanding_request> t;
             uint32_t requestid = m->RequestID;
+            if (requestid == ServerContext_closed_request_id)
+                return ret;
             {
 
                 boost::mutex::scoped_lock lock(outstanding_requests_lock);
@@ -1301,6 +1422,11 @@ RR_INTRUSIVE_PTR<MessageEntry> ServerContext::ProcessMessageEntry(const RR_INTRU
 
                 t->evt->Set();
                 noreturn = true;
+
+                // Claim the request in the same locked section that finds it, so a timeout or send error that runs
+                // before the handler call below cannot also invoke the handler
+                if (t->handler)
+                    outstanding_requests.erase(e1);
             }
 
             if (t)
@@ -1309,12 +1435,6 @@ RR_INTRUSIVE_PTR<MessageEntry> ServerContext::ProcessMessageEntry(const RR_INTRU
                 {
                     if (t->handler)
                     {
-
-                        {
-                            boost::mutex::scoped_lock lock(outstanding_requests_lock);
-                            outstanding_requests.erase(requestid);
-                        }
-
                         if (m->Error == MessageErrorType_None)
                         {
                             ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(
@@ -1447,6 +1567,9 @@ void ServerContext::AsyncProcessCallbackRequest(
         {
             boost::mutex::scoped_lock lock(outstanding_requests_lock);
 
+            if (ServerContext_requests_closed(outstanding_requests))
+                throw ConnectionException("Service closed");
+
             do
             {
                 request_number++;
@@ -1477,7 +1600,24 @@ void ServerContext::AsyncProcessCallbackRequest(
         boost::function<void(const RR_SHARED_PTR<RobotRaconteurException>&)> h =
             boost::bind(&ServerContext::AsyncProcessCallbackRequest_err, shared_from_this(), RR_BOOST_PLACEHOLDERS(_1),
                         endpoint, myrequestid);
-        AsyncSendMessage(m, endpoint, h);
+        try
+        {
+            AsyncSendMessage(m, endpoint, h);
+        }
+        catch (std::exception&)
+        {
+            // The caller gets the exception, so the handler must not also be invoked later
+            {
+                boost::mutex::scoped_lock lock(outstanding_requests_lock);
+                RR_UNORDERED_MAP<uint32_t, RR_SHARED_PTR<outstanding_request> >::iterator e1 =
+                    outstanding_requests.find(myrequestid);
+                if (e1 != outstanding_requests.end() && e1->second == t)
+                    outstanding_requests.erase(e1);
+            }
+            if (t->timer)
+                t->timer->TryStop();
+            throw;
+        }
     }
     catch (std::exception& exp)
     {
@@ -1490,6 +1630,9 @@ void ServerContext::AsyncProcessCallbackRequest(
 void ServerContext::AsyncProcessCallbackRequest_err(const RR_SHARED_PTR<RobotRaconteurException>& error,
                                                     uint32_t endpoint, uint32_t requestid)
 {
+    // Send completion handler: no error means the request was sent, the handler waits for the reply
+    if (!error)
+        return;
 
     try
     {
@@ -1569,17 +1712,26 @@ void ServerContext::Close()
     catch (std::exception&)
     {};
 
+    std::vector<boost::function<void(const RR_INTRUSIVE_PTR<MessageEntry>& ret,
+                                     const RR_SHARED_PTR<RobotRaconteurException>& error)> >
+        handlers;
     {
         boost::mutex::scoped_lock lock(outstanding_requests_lock);
         BOOST_FOREACH (const RR_SHARED_PTR<outstanding_request>& e, outstanding_requests | boost::adaptors::map_values)
         {
             e->evt->Set();
+            if (e->handler)
+                handlers.push_back(e->handler);
         }
+
+        ServerContext_clear_requests_closed(outstanding_requests);
     }
 
+    BOOST_FOREACH (boost::function<void(const RR_INTRUSIVE_PTR<MessageEntry>& ret,
+                                        const RR_SHARED_PTR<RobotRaconteurException>& error)>& h,
+                   handlers)
     {
-        boost::mutex::scoped_lock lock(outstanding_requests_lock);
-        outstanding_requests.clear();
+        detail::InvokeHandlerWithException(node, h, RR_MAKE_SHARED<ConnectionException>("Service closed"));
     }
 
     RR_UNORDERED_MAP<uint32_t, RR_SHARED_PTR<ServerEndpoint> > endpoints;
@@ -1604,18 +1756,24 @@ void ServerContext::Close()
         client_endpoints.clear();
     }
 
+    // Drop the skels and release them outside skels_lock. Releasing destroys the service objects and generators (user
+    // code), and a skel holds its generators, which hold their ServerEndpoint and so this context, so a closed context
+    // must not keep its skels: an async generator call that completes after ReleaseObject can still add a generator.
+    RR_UNORDERED_MAP<MessageStringPtr, RR_SHARED_PTR<ServiceSkel> > skels_storage;
     {
         boost::mutex::scoped_lock lock(skels_lock);
-        BOOST_FOREACH (RR_SHARED_PTR<ServiceSkel>& s, skels | boost::adaptors::map_values)
-        {
-            try
-            {
-                s->ReleaseObject();
-            }
-            catch (std::exception&)
-            {};
-        }
+        skels.swap(skels_storage);
     }
+    BOOST_FOREACH (RR_SHARED_PTR<ServiceSkel>& s, skels_storage | boost::adaptors::map_values)
+    {
+        try
+        {
+            s->ReleaseObject();
+        }
+        catch (std::exception&)
+        {};
+    }
+    skels_storage.clear();
 
     {
         boost::mutex::scoped_lock lock(monitor_thread_pool_lock);
@@ -1772,6 +1930,29 @@ void ServerContext::RemoveClient(const RR_SHARED_PTR<ServerEndpoint>& cendpoint)
     }
     catch (std::exception&)
     {}
+
+    // The client can no longer exit the monitor locks it holds. Release them now, like its object locks above,
+    // instead of when the monitor thread's 30 s refresh wait expires. Shutdown only wakes the monitor thread, which
+    // calls the object's RobotRaconteurMonitorExit and removes the entry from monitorlocks
+    std::vector<RR_SHARED_PTR<ServerContext_MonitorObjectSkel> > endpoint_monitors;
+    try
+    {
+        boost::mutex::scoped_lock lock(skels_lock);
+        BOOST_FOREACH (const RR_SHARED_PTR<ServiceSkel>& s, skels | boost::adaptors::map_values)
+        {
+            boost::mutex::scoped_lock lock2(s->monitorlocks_lock);
+            RR_UNORDERED_MAP<uint32_t, RR_SHARED_PTR<ServerContext_MonitorObjectSkel> >::iterator e =
+                s->monitorlocks.find(ce);
+            if (e != s->monitorlocks.end())
+                endpoint_monitors.push_back(e->second);
+        }
+    }
+    catch (std::exception&)
+    {}
+    BOOST_FOREACH (const RR_SHARED_PTR<ServerContext_MonitorObjectSkel>& m, endpoint_monitors)
+    {
+        m->Shutdown();
+    }
 
     try
     {
@@ -2034,14 +2215,17 @@ void ServerContext::ClientLockOp(const RR_INTRUSIVE_PTR<MessageEntry>& m, const 
 
             {
                 boost::mutex::scoped_lock lock2(skel->monitorlocks_lock);
+                // Reply with an error: returning here sent a reply without the "return" element
                 if (!skel->monitorlock)
-                    return;
+                    throw InvalidOperationException("Not monitor locked");
                 RR_UNORDERED_MAP<uint32_t, RR_SHARED_PTR<ServerContext_MonitorObjectSkel> >::iterator e1 =
                     skel->monitorlocks.find(ServerEndpoint::GetCurrentEndpoint()->GetLocalEndpoint());
                 if (e1 == skel->monitorlocks.end())
                     throw InvalidOperationException("Not monitor locked");
                 s = e1->second;
             }
+            // Do not hold ClientLockOp_lockobj while waiting for the object's RobotRaconteurMonitorExit
+            lock.unlock();
             std::string retcode = s->MonitorExit(ServerEndpoint::GetCurrentEndpoint()->GetLocalEndpoint());
             ROBOTRACONTEUR_LOG_INFO_COMPONENT_PATH(node, Service,
                                                    ServerEndpoint::GetCurrentEndpoint()->GetLocalEndpoint(),
@@ -2168,7 +2352,12 @@ std::string ServerContext::GetObjectLockUsername(boost::string_ref servicepath)
     RR_SHARED_PTR<ServiceSkel> skel = GetObjectSkel(servicepath);
     if (!skel->IsLocked())
         return "";
-    RR_SHARED_PTR<ServerContext_ObjectLock> lock = skel->objectlock.lock();
+    RR_SHARED_PTR<ServerContext_ObjectLock> lock;
+    {
+        // objectlock is written under objectlock_lock
+        boost::mutex::scoped_lock lock2(skel->objectlock_lock);
+        lock = skel->objectlock.lock();
+    }
     if (!lock)
         return "";
 
@@ -2246,6 +2435,8 @@ void ServerContext::ReleaseServicePath1(const std::string& path)
         throw ServiceException("Root object cannot be released");
     }
 
+    // Released skels are released after the locks: releasing destroys the service objects and generators (user code)
+    std::vector<RR_SHARED_PTR<ServiceSkel> > released_skels;
     {
         boost::mutex::scoped_lock lock3(ClientLockOp_lockobj);
         boost::mutex::scoped_lock lock(skels_lock);
@@ -2278,26 +2469,33 @@ void ServerContext::ReleaseServicePath1(const std::string& path)
                 {
                     boost::mutex::scoped_lock lock2(s->objectlock_lock);
                     RR_SHARED_PTR<ServerContext_ObjectLock> lock = s->objectlock.lock();
-                    if (!lock)
-                        return;
-                    if (lock->GetRootServicePath() == path1)
+                    // The lock may have been released since IsLocked(); this skel and the rest are still released
+                    if (lock)
                     {
-                        active_object_locks.erase(path1);
-                        lock2.unlock();
-                        lock->ReleaseLock();
-                    }
-                    else
-                    {
-                        lock2.unlock();
-                        lock->ReleaseSkel(s);
+                        if (lock->GetRootServicePath() == path1)
+                        {
+                            active_object_locks.erase(path1);
+                            lock2.unlock();
+                            lock->ReleaseLock();
+                        }
+                        else
+                        {
+                            lock2.unlock();
+                            lock->ReleaseSkel(s);
+                        }
                     }
                 }
             }
 
             skels.erase(path1);
-            s->ReleaseObject();
-            ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(node, Service, -1, path, "", "Object released");
+            released_skels.push_back(s);
         }
+    }
+
+    BOOST_FOREACH (RR_SHARED_PTR<ServiceSkel>& s, released_skels)
+    {
+        s->ReleaseObject();
+        ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(node, Service, -1, path, "", "Object released");
     }
 }
 
@@ -2378,6 +2576,31 @@ void ServerContext::ReleaseServicePath(boost::string_ref path, const std::vector
     }
 }
 
+namespace
+{
+// The send of a synchronous request completes through this handler, so the caller waits for the write only as long as
+// the request timeout. A blocking send would wait for a peer that stops reading forever, holding the calling thread
+// (a node thread pool thread when called from a request handler or callback).
+struct ServerContext_sync_send_state
+{
+    boost::mutex lock;
+    RR_SHARED_PTR<RobotRaconteurException> err;
+};
+
+void ServerContext_sync_send_handler(const RR_SHARED_PTR<ServerContext_sync_send_state>& state,
+                                     const RR_SHARED_PTR<AutoResetEvent>& evt,
+                                     const RR_SHARED_PTR<RobotRaconteurException>& err)
+{
+    if (!err)
+        return;
+    {
+        boost::mutex::scoped_lock lock(state->lock);
+        state->err = err;
+    }
+    evt->Set();
+}
+} // namespace
+
 RR_INTRUSIVE_PTR<MessageEntry> ServerContext::ProcessCallbackRequest(const RR_INTRUSIVE_PTR<MessageEntry>& m,
                                                                      uint32_t endpointid)
 {
@@ -2385,6 +2608,7 @@ RR_INTRUSIVE_PTR<MessageEntry> ServerContext::ProcessCallbackRequest(const RR_IN
 
     RR_INTRUSIVE_PTR<MessageEntry> rec_message;
     uint32_t myrequestid = 0;
+    RR_SHARED_PTR<outstanding_request> t;
 
     try
     {
@@ -2397,11 +2621,14 @@ RR_INTRUSIVE_PTR<MessageEntry> ServerContext::ProcessCallbackRequest(const RR_IN
             e = e1->second;
         }
 
-        RR_SHARED_PTR<outstanding_request> t = RR_MAKE_SHARED<outstanding_request>();
+        t = RR_MAKE_SHARED<outstanding_request>();
         t->evt = GetNode()->CreateAutoResetEvent();
         t->endpoint = endpointid;
         {
             boost::mutex::scoped_lock lock(outstanding_requests_lock);
+
+            if (ServerContext_requests_closed(outstanding_requests))
+                throw ConnectionException("Service closed");
 
             do
             {
@@ -2419,7 +2646,9 @@ RR_INTRUSIVE_PTR<MessageEntry> ServerContext::ProcessCallbackRequest(const RR_IN
                                                 "ProcessCallbackRequest sending message with requestid "
                                                     << myrequestid << " EntryType " << m->EntryType);
 
-        SendMessage(m, e);
+        RR_SHARED_PTR<ServerContext_sync_send_state> send_state = RR_MAKE_SHARED<ServerContext_sync_send_state>();
+        AsyncSendMessage(m, e,
+                         boost::bind(&ServerContext_sync_send_handler, send_state, t->evt, RR_BOOST_PLACEHOLDERS(_1)));
 
         boost::posix_time::ptime request_start = GetNode()->NowNodeTime();
         uint32_t request_timeout = GetNode()->GetRequestTimeout();
@@ -2430,6 +2659,13 @@ RR_INTRUSIVE_PTR<MessageEntry> ServerContext::ProcessCallbackRequest(const RR_IN
                 boost::mutex::scoped_lock lock(outstanding_requests_lock);
                 if (t->ret)
                     break;
+                if (ServerContext_requests_closed(outstanding_requests))
+                    throw ConnectionException("Service closed");
+            }
+            {
+                boost::mutex::scoped_lock lock(send_state->lock);
+                if (send_state->err)
+                    RobotRaconteurExceptionUtil::DownCastAndThrowException(send_state->err);
             }
             GetNode()->CheckConnection(e->GetLocalEndpoint());
 
@@ -2461,6 +2697,15 @@ RR_INTRUSIVE_PTR<MessageEntry> ServerContext::ProcessCallbackRequest(const RR_IN
     {
         ROBOTRACONTEUR_LOG_DEBUG_COMPONENT_PATH(node, Service, endpointid, m->ServicePath, m->MemberName,
                                                 "Error during ProcessCallbackRequest: " << exp.what());
+        if (t)
+        {
+            // Do not leave the request registered when sending or the connection check throws
+            boost::mutex::scoped_lock lock(outstanding_requests_lock);
+            RR_UNORDERED_MAP<uint32_t, RR_SHARED_PTR<outstanding_request> >::iterator e1 =
+                outstanding_requests.find(myrequestid);
+            if (e1 != outstanding_requests.end() && e1->second == t)
+                outstanding_requests.erase(e1);
+        }
         throw;
     }
 
@@ -2634,12 +2879,24 @@ RR_SHARED_PTR<AuthenticatedUser> ServerEndpoint::GetCurrentAuthenticatedUser()
     return out;
 }
 
+// endpoint_authenticated_user is replaced by AuthenticateUser and LogoutUser while other requests of the same
+// connection, dispatched concurrently, and other threads read it. A file-level lock keeps the class layout unchanged
+static boost::mutex ServerEndpoint_authenticated_user_lock;
+
+static RR_SHARED_PTR<AuthenticatedUser> ServerEndpoint_get_authenticated_user(
+    const RR_SHARED_PTR<AuthenticatedUser>& user)
+{
+    boost::mutex::scoped_lock lock(ServerEndpoint_authenticated_user_lock);
+    return user;
+}
+
 const std::string ServerEndpoint::GetAuthenticatedUsername() const
 {
-    if (endpoint_authenticated_user == 0)
+    RR_SHARED_PTR<AuthenticatedUser> user = ServerEndpoint_get_authenticated_user(endpoint_authenticated_user);
+    if (user == 0)
         return "";
 
-    return endpoint_authenticated_user->GetUsername();
+    return user->GetUsername();
 }
 
 void ServerEndpoint::MessageReceived(const RR_INTRUSIVE_PTR<Message>& m)
@@ -2658,9 +2915,10 @@ void ServerEndpoint::MessageReceived(const RR_INTRUSIVE_PTR<Message>& m)
     }
     // NOLINTBEGIN(cppcoreguidelines-owning-memory)
     m_CurrentEndpoint.reset(new RR_SHARED_PTR<ServerEndpoint>(shared_from_this()));
-    m_CurrentAuthenticatedUser.reset(new RR_SHARED_PTR<AuthenticatedUser>(endpoint_authenticated_user));
-    if (endpoint_authenticated_user != 0)
-        endpoint_authenticated_user->UpdateLastAccess();
+    RR_SHARED_PTR<AuthenticatedUser> user = ServerEndpoint_get_authenticated_user(endpoint_authenticated_user);
+    m_CurrentAuthenticatedUser.reset(new RR_SHARED_PTR<AuthenticatedUser>(user));
+    if (user != 0)
+        user->UpdateLastAccess();
     try
     {
         service->MessageReceived(m, shared_from_this());
@@ -2682,21 +2940,44 @@ void ServerEndpoint::AuthenticateUser(boost::string_ref username,
 {
 
     RR_SHARED_PTR<AuthenticatedUser> u = service->AuthenticateUser(username, credentials, shared_from_this());
-    endpoint_authenticated_user = u;
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    m_CurrentAuthenticatedUser.reset(new RR_SHARED_PTR<AuthenticatedUser>(u));
+    {
+        boost::mutex::scoped_lock lock(ServerEndpoint_authenticated_user_lock);
+        endpoint_authenticated_user = u;
+    }
+    // Update the thread's current user only during this endpoint's own request. A combined connect authenticates
+    // outside of one, and leaving the user on the pool thread would authorize later unauthenticated requests
+    if (m_CurrentEndpoint.get() && *m_CurrentEndpoint == shared_from_this())
+    {
+        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
+        m_CurrentAuthenticatedUser.reset(new RR_SHARED_PTR<AuthenticatedUser>(u));
+    }
 }
 
 void ServerEndpoint::LogoutUser()
 {
-    endpoint_authenticated_user.reset();
+    RR_SHARED_PTR<AuthenticatedUser> old_user;
+    {
+        boost::mutex::scoped_lock lock(ServerEndpoint_authenticated_user_lock);
+        old_user.swap(endpoint_authenticated_user);
+    }
     m_CurrentAuthenticatedUser.reset(0);
 }
 
+// How long a server endpoint whose transport connection is gone is kept, in milliseconds since its last message
+static const uint32_t ServerEndpoint_DETACHED_TIMEOUT = 10000;
+
 void ServerEndpoint::PeriodicCleanupTask()
 {
-    if ((GetNode()->NowNodeTime() - GetLastMessageReceivedTime()).total_milliseconds() >
-        GetNode()->GetEndpointInactivityTimeout())
+    uint32_t timeout = GetNode()->GetEndpointInactivityTimeout();
+    // A server endpoint is never attached to a new transport connection (ReconnectClient is reserved and not
+    // handled), so once its connection is gone the endpoint cannot be used again. Remove it soon instead of after the
+    // full inactivity timeout, or dropped connections accumulate endpoints
+    if (!GetTransportConnection())
+    {
+        timeout = (std::min)(timeout, ServerEndpoint_DETACHED_TIMEOUT);
+    }
+
+    if ((GetNode()->NowNodeTime() - GetLastMessageReceivedTime()).total_milliseconds() > timeout)
     {
         service->RemoveClient(shared_from_this());
     }

@@ -33,17 +33,17 @@ public class obj5_skel extends ServiceSkel {
     public void callSetProperty(String membername, MessageElement m) {
     if(membername.equals( "p1"))
     {
-    obj.set_p1((MessageElementUtil.<double[]>castDataAndDispose(m))[0]);
+    obj.set_p1((DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(m), 1, false))[0]);
     return;
     }
     if(membername.equals( "p2"))
     {
-    obj.set_p2((MessageElementUtil.<double[]>castDataAndDispose(m))[0]);
+    obj.set_p2((DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(m), 1, false))[0]);
     return;
     }
     if(membername.equals( "p3"))
     {
-    obj.set_p3((MessageElementUtil.<double[]>castDataAndDispose(m))[0]);
+    obj.set_p3((DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(m), 1, false))[0]);
     return;
     }
     throw new MemberNotFoundException("Member not found");

@@ -363,10 +363,11 @@ public class ServiceSubscription
             var s = (ServiceSubscription)subscription1.Target;
             if (s == null)
                 return;
-            if (s.ClientDisconnected == null)
-                return;
 
             var client2 = s.DeleteClientStub(client);
+
+            if (s.ClientDisconnected == null)
+                return;
 
             try
             {
@@ -386,8 +387,13 @@ public class ServiceSubscription
             if (s.ClientConnectFailed == null)
                 return;
 
-            s.ClientConnectFailed(s, new ServiceSubscriptionClientID(id), url.ToArray(),
-                                  RobotRaconteurExceptionUtil.ErrorInfoToException(err));
+            try
+            {
+                s.ClientConnectFailed(s, new ServiceSubscriptionClientID(id), url.ToArray(),
+                                      RobotRaconteurExceptionUtil.ErrorInfoToException(err));
+            }
+            catch
+            {}
         }
     }
 
@@ -408,6 +414,21 @@ public class ServiceSubscription
             }
             else
             {
+                if (id != 0)
+                {
+                    // The inner stub already has a stub that was not created here (AsyncGetDefaultClient,
+                    // FindObjRef). Use it: a second stub would take over the inner stub's director and events.
+                    lock (RRObjectHeap.objects)
+                    {
+                        RRObjectHeap.objects.TryGetValue(id, out stub);
+                    }
+                    if (stub is ServiceStub)
+                    {
+                        client_stubs.Add(id, stub);
+                        return stub;
+                    }
+                }
+
                 ServiceFactory f;
 
                 f = RobotRaconteurNode.s.GetServiceType(innerstub.RR_objecttype.GetServiceDefinition().Name);
@@ -1600,7 +1621,7 @@ public class ServiceSubscriptionManager
                 details2.Urls.Add(s);
             }
         }
-        details2.UrlUsername = details.UrlUsername;
+        details2.UrlUsername = details.UrlUsername ?? "";
         if (details.UrlCredentials != null)
         {
             details2.UrlCredentials =
@@ -1661,10 +1682,7 @@ public class ServiceSubscriptionManager
         lock (this)
         {
             _subscription_manager.RemoveSubscription(name, close);
-            if (close)
-            {
-                _subscriptions.Remove(name);
-            }
+            _subscriptions.Remove(name);
         }
     }
 

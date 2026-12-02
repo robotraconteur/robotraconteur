@@ -90,16 +90,23 @@ public class Wire<T>
                 return;
             }
 
+            Object data;
             try
             {
-                Object data = RobotRaconteurNode.s().unpackVarTypeDispose(m);
-                handler_func.action((T)data, ts, null);
+                data = RobotRaconteurNode.s().unpackVarTypeDispose(m);
+            }
+            catch (RuntimeException e)
+            {
+                // An unpack error must complete the call, not escape the director
+                this.handler_func.action(null, null, e);
+                return;
             }
             finally
             {
                 if (m != null)
                     m.delete();
             }
+            handler_func.action((T)data, ts, null);
         }
     }
 

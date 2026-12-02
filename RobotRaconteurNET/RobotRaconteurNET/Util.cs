@@ -90,6 +90,11 @@ public class RRObjectHeap
     {
         support = new RRObjectHeap_support();
         RRNativeObjectHeapSupport.Set_Support(support);
+        // The native node is a static object destroyed by the C runtime after the managed runtime has shut
+        // down. Directors it still holds (for example the exception handler) call DeleteObject_i when they are
+        // released; without this, a program that exits without RobotRaconteurNode.s.Shutdown() crashes in
+        // that call (as Shutdown() does, drop the support first)
+        AppDomain.CurrentDomain.ProcessExit += (sender, e) => RRNativeObjectHeapSupport.Set_Support(null);
     }
 
     public static Dictionary<int, object> objects = new Dictionary<int, object>();

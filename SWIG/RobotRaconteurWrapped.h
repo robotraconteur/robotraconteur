@@ -2235,6 +2235,8 @@ class UserLogRecordHandlerDirector
 class UserLogRecordHandlerBase : public LogRecordHandler
 {
     RR_SHARED_PTR<UserLogRecordHandlerDirector> handler_director;
+    // SetHandler runs on the user's thread while HandleLogRecord runs on any logging thread
+    boost::mutex handler_director_lock;
 
   public:
     void SetHandler(UserLogRecordHandlerDirector* director, int32_t id);

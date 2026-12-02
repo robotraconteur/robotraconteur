@@ -1,4 +1,5 @@
 #include <RobotRaconteur.h>
+#include <boost/atomic.hpp>
 #include "com__robotraconteur__testing__TestService1.h"
 #include "com__robotraconteur__testing__TestService1_stubskel.h"
 
@@ -86,9 +87,10 @@ class ServiceTestClient
     void w3_changed(RR_SHARED_PTR<WireConnection<RR_INTRUSIVE_PTR<RRMultiDimArray<int32_t> > > > c,
                     RR_INTRUSIVE_PTR<RRMultiDimArray<int32_t> > value, TimeSpec t);
 
-    bool w1_called;
-    bool w2_called;
-    bool w3_called;
+    // Set from the wire callback thread
+    boost::atomic<bool> w1_called;
+    boost::atomic<bool> w2_called;
+    boost::atomic<bool> w3_called;
 
     AutoResetEvent we1;
     AutoResetEvent we2;

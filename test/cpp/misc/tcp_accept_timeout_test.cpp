@@ -123,3 +123,49 @@ TEST(TcpTransport, AcceptTimeoutDoesNotCloseEstablishedConnection)
 
     node->Shutdown();
 }
+
+namespace
+{
+void ignore_connect_result(const RR_SHARED_PTR<RRObject>&, const RR_SHARED_PTR<RobotRaconteurException>&) {}
+
+// Connect to a listener that accepts the TCP connection and never answers the websocket upgrade (or, for wss, the
+// TLS handshake). Returns true if the client closed its socket within the time limit
+bool client_closes_unanswered_websocket(const std::string& scheme)
+{
+    RR_BOOST_ASIO_IO_CONTEXT ioc;
+    tcp::acceptor acc(ioc, tcp::endpoint(boost::asio::ip::address_v4::loopback(), 0));
+    uint16_t port = acc.local_endpoint().port();
+
+    RR_SHARED_PTR<RobotRaconteurNode> node = RR_MAKE_SHARED<RobotRaconteurNode>();
+    node->Init();
+    RR_SHARED_PTR<TcpTransport> t = RR_MAKE_SHARED<TcpTransport>(node);
+    t->SetDefaultConnectTimeout(1000);
+    node->RegisterTransport(t);
+
+    std::string url =
+        scheme + "://127.0.0.1:" + boost::lexical_cast<std::string>(port) + "/?nodename=unanswered_ws_test&service=svc";
+    node->AsyncConnectService(url, "", RR_INTRUSIVE_PTR<RRMap<std::string, RRValue> >(), RR_NULL_FN, "",
+                              &ignore_connect_result, 500);
+
+    tcp::socket s(ioc);
+    acc.accept(s);
+    closed_watch w(s);
+    w.start();
+    boost::posix_time::ptime start = boost::posix_time::microsec_clock::universal_time();
+    while (!w.done && (boost::posix_time::microsec_clock::universal_time() - start).total_seconds() < 6)
+    {
+        run_for_100ms(ioc);
+    }
+    node->Shutdown();
+    return w.done;
+}
+} // namespace
+
+// Regression test: after the TCP connect, the websocket connectors had no timeout for the HTTP upgrade and the wss
+// TLS handshake. The client's connect attempt timed out, but the socket stayed open (leaked) as long as the peer
+// kept it open
+TEST(TcpTransport, WebSocketConnectorClosesUnansweredHandshake)
+{
+    EXPECT_TRUE(client_closes_unanswered_websocket("rr+ws")) << "rr+ws socket left open after the connect timeout";
+    EXPECT_TRUE(client_closes_unanswered_websocket("rr+wss")) << "rr+wss socket left open after the connect timeout";
+}

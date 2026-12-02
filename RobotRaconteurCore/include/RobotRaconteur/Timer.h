@@ -164,6 +164,8 @@ class ROBOTRACONTEUR_CORE_API WallRate : public Rate
     boost::posix_time::ptime last_time;
 
 #if !defined(ROBOTRACONTEUR_EMSCRIPTEN) && !defined(ROBOTRACONTEUR_WINDOWS)
+    // TODO: at the next ABI change, use boost::asio::steady_timer. deadline_timer runs on the wall clock, so it is
+    // only used with relative waits (expires_from_now)
     boost::asio::deadline_timer timer;
 #endif
 
@@ -197,6 +199,8 @@ class ROBOTRACONTEUR_CORE_API WallTimer : public Timer, public RR_ENABLE_SHARED_
     boost::function<void(const TimerEvent&)> handler;
 
 #ifndef ROBOTRACONTEUR_EMSCRIPTEN
+    // TODO: at the next ABI change, use boost::asio::steady_timer. deadline_timer runs on the wall clock while node
+    // time is steady, so it is armed with relative waits (expires_from_now) computed in node time
     RR_SHARED_PTR<boost::asio::deadline_timer> timer;
 #else
     boost::initialized<long> em_timer;
@@ -207,6 +211,8 @@ class ROBOTRACONTEUR_CORE_API WallTimer : public Timer, public RR_ENABLE_SHARED_
 
 #ifndef ROBOTRACONTEUR_EMSCRIPTEN
     void timer_handler(const boost::system::error_code& ec);
+    void timer_handler2(const boost::system::error_code& ec,
+                        const RR_SHARED_PTR<boost::asio::deadline_timer>& wait_timer);
 #else
     friend void timer_handler(void* userData);
     void timer_handler1();

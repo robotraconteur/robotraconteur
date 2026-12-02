@@ -280,7 +280,13 @@ void LinuxLocalTransportDiscovery::run()
             ret = poll(&poll_fds[0], poll_fds.size(), 55000);
 
             if (ret < 0 && errno != EINTR)
-                return;
+            {
+                // ENOMEM or EINVAL: do not end local node detection for the life of the transport. Wait and poll
+                // again
+                ROBOTRACONTEUR_LOG_WARNING_COMPONENT(
+                    node, Transport, -1, "LocalTransport discovery poll failed with errno " << errno << ", retrying");
+                boost::this_thread::sleep(boost::posix_time::seconds(1));
+            }
 
             struct pollfd shutdown_evt_poll2 = {};
             shutdown_evt_poll2.fd = shutdown_evt->fd();
@@ -290,7 +296,11 @@ void LinuxLocalTransportDiscovery::run()
             ret = poll(&shutdown_evt_poll2, 1, 250);
 
             if (ret < 0 && errno != EINTR)
-                return;
+            {
+                ROBOTRACONTEUR_LOG_WARNING_COMPONENT(
+                    node, Transport, -1, "LocalTransport discovery poll failed with errno " << errno << ", retrying");
+                boost::this_thread::sleep(boost::posix_time::seconds(1));
+            }
         }
 
         eventfd_t shutdown_evt_val = 0;

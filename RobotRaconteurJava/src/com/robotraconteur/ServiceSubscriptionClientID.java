@@ -19,6 +19,8 @@ public class ServiceSubscriptionClientID
 
     @Override public boolean equals(Object id2)
     {
+        if (!(id2 instanceof ServiceSubscriptionClientID))
+            return false;
         ServiceSubscriptionClientID id3 = (ServiceSubscriptionClientID)id2;
         return (this.NodeID.equals(id3.NodeID)) && (this.ServiceName.equals(id3.ServiceName));
     }

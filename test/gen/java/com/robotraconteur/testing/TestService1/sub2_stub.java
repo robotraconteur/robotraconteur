@@ -20,7 +20,7 @@ public class sub2_stub extends ServiceStub implements sub2, async_sub2 {
     }
     }
     public int get_i_ind() {
-    return (MessageElementUtil.<int[]>castDataAndDispose(rr_innerstub.propertyGet("i_ind")))[0];
+    return (DataTypeUtil.verifyArrayLength(MessageElementUtil.<int[]>castDataAndDispose(rr_innerstub.propertyGet("i_ind")), 1, false))[0];
     }
     public void set_i_ind(int value) {
     MessageElement m=null;
@@ -114,7 +114,7 @@ public class sub2_stub extends ServiceStub implements sub2, async_sub2 {
     }
     Integer rr_ret;
     try {
-    rr_ret=(MessageElementUtil.<int[]>castDataAndDispose(value))[0];
+    rr_ret=(DataTypeUtil.verifyArrayLength(MessageElementUtil.<int[]>castDataAndDispose(value), 1, false))[0];
     } catch (RuntimeException err2) {
     rr_handler.action((int)0,err2);
     return;

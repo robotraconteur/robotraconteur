@@ -76,7 +76,18 @@ public class Generator1Client<ReturnType, ParamType> implements Generator1<Retur
                 return;
             }
 
-            h.action((ReturnType)RobotRaconteurNode.s().unpackVarType(m), null);
+            ReturnType r;
+            try
+            {
+                r = (ReturnType)RobotRaconteurNode.s().unpackVarType(m);
+            }
+            catch (RuntimeException e)
+            {
+                // An unpack error must complete the call, not escape the director
+                h.action(null, e);
+                return;
+            }
+            h.action(r, null);
         }
     }
 

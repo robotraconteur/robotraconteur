@@ -671,7 +671,7 @@ void PipeClientBase::PipePacketReceived(const RR_INTRUSIVE_PTR<MessageEntry>& m,
                 {
                     ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(node, Member, endpoint, service_path, m_MemberName,
                                                             "Sending packet ack for " << pnum << " pipe endpoint index "
-                                                                                      << me);
+                                                                                      << index);
 
                     ack.push_back(CreateMessageElement(index, ScalarToRRArray(boost::numeric_cast<uint32_t>(pnum))));
                 }
@@ -912,6 +912,12 @@ void PipeClientBase::AsyncConnect_internal1(
                                                 "Connecting pipe endpoint " << index << " now using returned index "
                                                                             << rindex);
 
+        // The service chooses the index; one already connected would leave the new endpoint unregistered
+        if (pipeendpoints.find(rindex) != pipeendpoints.end())
+        {
+            throw ProtocolException("Pipe index already in use");
+        }
+
         RR_SHARED_PTR<PipeEndpointBase> e;
 
         RR_UNORDERED_MAP<int32_t, RR_SHARED_PTR<PipeEndpointBase> >::iterator e1 = early_endpoints.find(rindex);
@@ -1042,7 +1048,7 @@ void PipeServerBase::PipePacketReceived(const RR_INTRUSIVE_PTR<MessageEntry>& m,
                 {
                     ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(node, Member, e, service_path, m_MemberName,
                                                             "Sending packet ack for " << pnum << " pipe endpoint index "
-                                                                                      << me);
+                                                                                      << index);
 
                     ack.push_back(CreateMessageElement(index, ScalarToRRArray(boost::numeric_cast<uint32_t>(pnum))));
                 }
@@ -1294,7 +1300,11 @@ RR_INTRUSIVE_PTR<MessageEntry> PipeServerBase::PipeCommand(const RR_INTRUSIVE_PT
                 BOOST_FOREACH (pipe_endpoint_server_id ee, pipeendpoints | boost::adaptors::map_keys)
                 {
                     if (ee.endpoint == e && ee.index >= index)
+                    {
+                        if (ee.index == std::numeric_limits<int32_t>::max())
+                            throw InvalidArgumentException("Pipe endpoint index out of range");
                         index = ee.index + 1;
+                    }
                 }
 
                 if (index == -1)
@@ -1537,7 +1547,13 @@ void PipeBroadcasterBase::PacketAckReceivedBase(const RR_SHARED_PTR<detail::Pipe
         {
             if (std::count(ep->backlog.begin(), ep->backlog.end(), id) == 0)
             {
-                ep->forward_backlog.push_back(id);
+                // An ack can arrive before handle_send records its packet, so it is kept until then. Only packets
+                // still being sent can be acked early; ignore the rest, or a client acking packets that were never
+                // sent would grow forward_backlog without bound
+                if (ep->forward_backlog.size() < ep->active_sends.size())
+                {
+                    ep->forward_backlog.push_back(id);
+                }
             }
             else
             {
@@ -1612,6 +1628,8 @@ void PipeBroadcasterBase::AsyncSendPacketBase(const RR_INTRUSIVE_PTR<RRValue>& p
     {
         int32_t ep_index = -1;
         uint32_t ep_endpoint = 0;
+        RR_SHARED_PTR<detail::PipeBroadcasterBase_connected_endpoint> sent_cep;
+        int32_t sent_key = 0;
         try
         {
             std::list<RR_SHARED_PTR<detail::PipeBroadcasterBase_connected_endpoint> >::iterator ee2 = ee;
@@ -1655,6 +1673,8 @@ void PipeBroadcasterBase::AsyncSendPacketBase(const RR_INTRUSIVE_PTR<RRValue>& p
                 (*ee2)->active_send_count < std::numeric_limits<int32_t>::max() ? (*ee2)->active_send_count + 1 : 0;
             int32_t send_key = (*ee2)->active_send_count;
             (*ee2)->active_sends.push_back(send_key);
+            sent_cep = *ee2;
+            sent_key = send_key;
             ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(node, Member, ep_endpoint, service_path, member_name,
                                                     "PipeBroadcaster sending packet to pipe endpoint index "
                                                         << ep_index);
@@ -1681,6 +1701,12 @@ void PipeBroadcasterBase::AsyncSendPacketBase(const RR_INTRUSIVE_PTR<RRValue>& p
             ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(node, Member, ep_endpoint, service_path, member_name,
                                                     "PipeBroadcaster failed sending packet to pipe endpoint index "
                                                         << ep_index << ": " << exp.what());
+            // The send was not started, so handle_send will not remove its key. Otherwise the endpoint is skipped
+            // for good once maximum_backlog + 1 sends have failed this way
+            if (sent_cep)
+            {
+                sent_cep->active_sends.remove(sent_key);
+            }
         }
     }
 

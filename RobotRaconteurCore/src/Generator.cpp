@@ -25,9 +25,29 @@
 #include <boost/range/adaptors.hpp>
 #include <boost/range/algorithm.hpp>
 #include <boost/foreach.hpp>
+#ifndef ROBOTRACONTEUR_EMSCRIPTEN
+#include <boost/chrono/system_clocks.hpp>
+#endif
 
 namespace RobotRaconteur
 {
+namespace detail
+{
+// Time for GeneratorServerBase::last_access_time and the idle check in ServiceSkel::CleanupGenerators: the steady
+// clock as a ptime from an arbitrary epoch, so a wall clock step does not expire every generator at once (or keep idle
+// ones alive)
+boost::posix_time::ptime GeneratorServer_AccessTime()
+{
+#ifdef ROBOTRACONTEUR_EMSCRIPTEN
+    return boost::posix_time::second_clock::universal_time();
+#else
+    boost::chrono::microseconds t = boost::chrono::duration_cast<boost::chrono::microseconds>(
+        boost::chrono::steady_clock::now().time_since_epoch());
+    return boost::posix_time::ptime(boost::gregorian::date(2000, 1, 1)) + boost::posix_time::microseconds(t.count());
+#endif
+}
+} // namespace detail
+
 GeneratorClientBase::GeneratorClientBase(boost::string_ref name, int32_t id, const RR_SHARED_PTR<ServiceStub>& stub)
 {
     this->node = stub->RRGetNode();
@@ -175,7 +195,7 @@ GeneratorServerBase::GeneratorServerBase(boost::string_ref name, int32_t index, 
     this->index = index;
     this->skel = skel;
     this->ep = ep;
-    this->last_access_time = boost::posix_time::second_clock::universal_time();
+    this->last_access_time = detail::GeneratorServer_AccessTime();
     this->node = skel->RRGetNodeWeak();
     this->service_path = skel->GetServicePath();
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(node, Service, ep->GetLocalEndpoint(), service_path, name,
@@ -183,6 +203,13 @@ GeneratorServerBase::GeneratorServerBase(boost::string_ref name, int32_t index, 
 }
 
 uint32_t GeneratorServerBase::GetEndpoint() { return ep->GetLocalEndpoint(); }
+
+namespace detail
+{
+// Service.cpp
+void ServiceSkel_SendObjectReleasedReply(MessageEntryType res_type, const RR_INTRUSIVE_PTR<MessageEntry>& m,
+                                         const RR_SHARED_PTR<ServerEndpoint>& ep);
+} // namespace detail
 
 void GeneratorServerBase::EndAsyncCallNext(const RR_WEAK_PTR<ServiceSkel>& skel,
                                            const RR_INTRUSIVE_PTR<MessageElement>& ret,
@@ -192,7 +219,10 @@ void GeneratorServerBase::EndAsyncCallNext(const RR_WEAK_PTR<ServiceSkel>& skel,
 {
     RR_SHARED_PTR<ServiceSkel> skel1 = skel.lock();
     if (!skel1)
+    {
+        detail::ServiceSkel_SendObjectReleasedReply(MessageEntryType_GeneratorNextRes, m, ep);
         return;
+    }
 
     try
     {

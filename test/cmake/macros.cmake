@@ -28,7 +28,7 @@ endfunction()
 
 function(RR_TEST_ADD_EXECUTABLE TARGET_NAME)
 
-    cmake_parse_arguments(RR_ARG "" "" "SRC;INCLUDE;DEPS;TEST_EXTRA_ARGS" ${ARGN})
+    cmake_parse_arguments(RR_ARG "" "" "SRC;INCLUDE;DEPS;TEST_EXTRA_ARGS;PROPERTIES" ${ARGN})
 
     add_executable(${TARGET_NAME} ${RR_ARG_SRC})
     if(RR_ARG_INCLUDE)
@@ -39,11 +39,18 @@ function(RR_TEST_ADD_EXECUTABLE TARGET_NAME)
     endif()
     rr_set_test_target_dirs(${TARGET_NAME} bin lib)
     if(COMMAND gtest_discover_tests AND NOT (WIN32 AND BUILD_SHARED_LIBS))
-        gtest_discover_tests(${TARGET_NAME} EXTRA_ARGS ${RR_ARG_TEST_EXTRA_ARGS})
+        if(RR_ARG_PROPERTIES)
+            gtest_discover_tests(${TARGET_NAME} EXTRA_ARGS ${RR_ARG_TEST_EXTRA_ARGS} PROPERTIES ${RR_ARG_PROPERTIES})
+        else()
+            gtest_discover_tests(${TARGET_NAME} EXTRA_ARGS ${RR_ARG_TEST_EXTRA_ARGS})
+        endif()
     else()
         add_test(NAME "${TARGET_NAME}" COMMAND ${TARGET_NAME})
         set_tests_properties("${TARGET_NAME}" PROPERTIES ENVIRONMENT
                                                          "PATH=$<TARGET_FILE_DIR:RobotRaconteurCore>;$ENV{PATH}")
+        if(RR_ARG_PROPERTIES)
+            set_tests_properties("${TARGET_NAME}" PROPERTIES ${RR_ARG_PROPERTIES})
+        endif()
     endif()
 endfunction()
 

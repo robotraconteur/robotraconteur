@@ -139,8 +139,14 @@ void Endpoint::SendMessage(const RR_INTRUSIVE_PTR<Message>& m)
 
 void Endpoint::PeriodicCleanupTask() {}
 
+static void Endpoint_CheckEndpointCapability_sent(const RR_SHARED_PTR<RobotRaconteurException>& err) { RR_UNUSED(err); }
+
 void Endpoint::CheckEndpointCapabilityMessage(const RR_INTRUSIVE_PTR<Message>& m)
 {
+    // Nothing to answer. entries.at(0) below would throw before the reply entry exists
+    if (m->entries.empty())
+        return;
+
     uint32_t capability = 0;
     RR_INTRUSIVE_PTR<MessageEntry> e;
 
@@ -178,7 +184,9 @@ void Endpoint::CheckEndpointCapabilityMessage(const RR_INTRUSIVE_PTR<Message>& m
         RobotRaconteurExceptionUtil::ExceptionToMessageEntry(e, eret);
     }
 
-    SendMessage(ret);
+    // Do not wait for the reply to be written: this runs on a thread pool thread, and a peer that stops reading
+    // would otherwise hold the thread, and with enough requests every thread of the node
+    AsyncSendMessage(ret, &Endpoint_CheckEndpointCapability_sent);
 }
 
 uint32_t Endpoint::EndpointCapability(boost::string_ref name)

@@ -23,6 +23,7 @@
 #include <boost/range/adaptors.hpp>
 #include <boost/range/algorithm.hpp>
 #include <boost/algorithm/string.hpp>
+#include <set>
 
 namespace RobotRaconteur
 {
@@ -95,8 +96,38 @@ void Discovery_updatediscoverednodes::timeout_timer_callback(const TimerEvent& e
         ROBOTRACONTEUR_LOG_TRACE_COMPONENT(node, Discovery, -1,
                                            "UpdateDiscoveredNodes timed out, returning current results");
 
-        detail::InvokeHandler(node, handler);
+        // searching is now false, so the handler runs once. Call it without work_lock: the FindServiceByType
+        // handler takes its own lock, which is held while it starts this update
+        boost::function<void()> h = handler;
+        lock.unlock();
+        detail::InvokeHandler(node, h);
     }
+}
+
+void Discovery_updatediscoverednodes::node_shutdown()
+{
+    boost::function<void()> h;
+    RR_SHARED_PTR<RobotRaconteurNode> n;
+    {
+        boost::mutex::scoped_lock lock(work_lock);
+        if (!searching)
+            return;
+        searching = false;
+
+        {
+            boost::mutex::scoped_lock lock2(timeout_timer_lock);
+            if (timeout_timer)
+                timeout_timer->TryStop();
+            timeout_timer.reset();
+        }
+
+        h.swap(handler);
+        // Callbacks still queued in the stopped thread pool hold this object; they check searching before using node
+        n.swap(node);
+    }
+
+    // On the shutdown thread before the thread pool stops: invoke directly, a post could be discarded
+    detail::InvokeHandler(n, h);
 }
 
 void Discovery_updatediscoverednodes::getdetectednodes_callback(
@@ -145,7 +176,9 @@ void Discovery_updatediscoverednodes::getdetectednodes_callback(
         }
 
         ROBOTRACONTEUR_LOG_TRACE_COMPONENT(node, Discovery, -1, "UpdateDiscoveredNodes completed successfully");
-        detail::InvokeHandler(node, handler);
+        boost::function<void()> h = handler;
+        lock.unlock();
+        detail::InvokeHandler(node, h);
     }
 }
 
@@ -162,6 +195,17 @@ void Discovery_updatediscoverednodes::UpdateDiscoveredNodes(const std::vector<st
     this->handler = handler;
     this->schemes = schemes;
     searching = true;
+
+    // The timeout timer and the transports' callbacks hold this object, which holds the node. Node shutdown can leave
+    // them queued forever, so end the search from the shutdown thread
+    try
+    {
+        node->AddShutdownListener(boost::signals2::signal<void()>::slot_type(
+                                      boost::bind(&Discovery_updatediscoverednodes::node_shutdown, this))
+                                      .track(shared_from_this()));
+    }
+    catch (std::exception&)
+    {}
 
     if (timeout != RR_TIMEOUT_INFINITE)
     {
@@ -213,7 +257,16 @@ void Discovery_updatediscoverednodes::UpdateDiscoveredNodes(const std::vector<st
 
     if (done)
     {
+        searching = false;
+        {
+            // Otherwise the timeout invokes the handler a second time
+            boost::mutex::scoped_lock lock2(timeout_timer_lock);
+            if (timeout_timer)
+                timeout_timer->TryStop();
+            timeout_timer.reset();
+        }
         ROBOTRACONTEUR_LOG_TRACE_COMPONENT(node, Discovery, -1, "No transports available for node discovery");
+        lock.unlock();
         detail::InvokeHandler(node, handler);
     }
 }
@@ -530,9 +583,40 @@ void Discovery_findservicebytype::connect_callback(const RR_SHARED_PTR<RRObject>
     }
 }
 
+void Discovery_findservicebytype::node_shutdown()
+{
+    boost::function<void(const RR_SHARED_PTR<std::vector<ServiceInfo2> >&)> h;
+    RR_SHARED_PTR<std::vector<ServiceInfo2> > ret1;
+    {
+        boost::recursive_mutex::scoped_lock lock2(work_lock);
+        if (!searching)
+            return;
+        searching = false;
+
+        {
+            boost::mutex::scoped_lock lock(timeout_timer_lock);
+            if (timeout_timer)
+                timeout_timer->TryStop();
+            timeout_timer.reset();
+        }
+
+        h.swap(handler);
+        boost::mutex::scoped_lock lock(ret_lock);
+        ret1 = ret;
+    }
+
+    // On the shutdown thread before the thread pool stops: invoke directly with the services found so far, a post
+    // could be discarded
+    detail::InvokeHandler(node, h, ret1);
+}
+
 void Discovery_findservicebytype::find2()
 {
     boost::recursive_mutex::scoped_lock lock2(work_lock);
+
+    // Already completed by the timeout or by node shutdown
+    if (!searching)
+        return;
 
     std::list<std::vector<std::string> > urls;
 
@@ -570,6 +654,12 @@ void Discovery_findservicebytype::find2()
     if (urls.empty())
     {
         ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(node, Discovery, -1, "FindServiceByType could not find any candidate URLs");
+        searching = false;
+        {
+            // The timer was never started, and its handler holds this object
+            boost::mutex::scoped_lock lock4(timeout_timer_lock);
+            timeout_timer.reset();
+        }
         RR_SHARED_PTR<std::vector<ServiceInfo2> > ret = RR_MAKE_SHARED<std::vector<ServiceInfo2> >();
         detail::PostHandler(node, handler, ret, true);
         return;
@@ -650,19 +740,32 @@ void Discovery_findservicebytype::AsyncFindServiceByType(
     this->timeout = timeout;
 
     this->servicetype = RR_MOVE(servicetype.to_string());
+
+    // A search pending at node shutdown would otherwise never complete, and its timeout timer keeps this object
+    // alive. End it from the shutdown thread
+    try
+    {
+        node->AddShutdownListener(
+            boost::signals2::signal<void()>::slot_type(boost::bind(&Discovery_findservicebytype::node_shutdown, this))
+                .track(shared_from_this()));
+    }
+    catch (std::exception&)
+    {}
+
     if (timeout != RR_TIMEOUT_INFINITE)
     {
         timeout_timer = node->CreateTimer(boost::posix_time::milliseconds(timeout),
                                           boost::bind(&Discovery_findservicebytype::timeout_timer_callback,
                                                       shared_from_this(), RR_BOOST_PLACEHOLDERS(_1)),
                                           true);
-        // TODO: check this
-        // timeout_timer->Start();
+        // Started by find2 once candidate URLs are found
     }
 
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT(node, Discovery, -1, "FindServiceByType begin update detected nodes");
+    // RR_TIMEOUT_INFINITE / 4 would be a 0 ms timeout
+    int32_t update_timeout = (timeout == RR_TIMEOUT_INFINITE) ? RR_TIMEOUT_INFINITE : (timeout / 4);
     node->AsyncUpdateDetectedNodes(schemes, boost::bind(&Discovery_findservicebytype::find2, shared_from_this()),
-                                   timeout / 4);
+                                   update_timeout);
 }
 
 // class Discovery_updateserviceinfo
@@ -672,6 +775,7 @@ Discovery_updateserviceinfo::Discovery_updateserviceinfo(RR_WEAK_PTR<RobotRacont
     this->node = node;
     retry_count = 0;
     backoff = 0;
+    shutdown = false;
 }
 
 void Discovery_updateserviceinfo::handle_error(const RR_SHARED_PTR<RobotRaconteurException>& err)
@@ -692,15 +796,19 @@ void Discovery_updateserviceinfo::handle_error(const RR_SHARED_PTR<RobotRaconteu
 
     client.reset();
 
+    if (shutdown)
+        return;
+
     retry_count++;
-    if (retry_count < 3)
+    // Two attempts per update: one quick retry for a transient failure. Discovery::RetryUpdateServiceInfo spaces out
+    // further updates
+    if (retry_count < 2)
     {
         ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(node, Discovery, -1,
                                            "UpdateServiceInfo for remote node "
                                                << this->remote_nodeid.ToString()
                                                << " failed, retrying: " << err->what());
 
-        // Restart the process 3 times
         backoff = n->GetRandomInt(0, 500);
         RR_SHARED_PTR<Timer> t = n->CreateTimer(boost::posix_time::milliseconds(backoff),
                                                 boost::bind(&Discovery_updateserviceinfo::backoff_timer_handler,
@@ -924,10 +1032,11 @@ void Discovery_updateserviceinfo::connect_handler(const RR_SHARED_PTR<RRObject>&
             try
             {
                 handle_error(RR_MAKE_SHARED<ConnectionException>("Node identification mismatch"));
-                return;
             }
             catch (std::exception&)
             {}
+            // Do not query a node whose identity did not match, even if handle_error threw
+            return;
         }
 
         RR_INTRUSIVE_PTR<RobotRaconteur::MessageEntry> rr_req = RobotRaconteur::CreateMessageEntry(
@@ -960,6 +1069,8 @@ void Discovery_updateserviceinfo::backoff_timer_handler(const TimerEvent& evt)
     RR_UNUSED(evt);
     boost::mutex::scoped_lock lock(this_lock);
     timeout_timer.reset();
+    if (shutdown)
+        return;
 
     RR_SHARED_PTR<RobotRaconteurNode> n = node.lock();
     if (!n)
@@ -1025,6 +1136,19 @@ void Discovery_updateserviceinfo::AsyncUpdateServiceInfo(
     if (!n)
         return;
 
+    // The backoff timer and the connect handlers hold this object. Node shutdown can leave them queued forever, so
+    // stop the timer and further retries from the shutdown thread
+    try
+    {
+        n->AddShutdownListener(
+            boost::signals2::signal<void()>::slot_type(boost::bind(&Discovery_updateserviceinfo::node_shutdown, this))
+                .track(shared_from_this()));
+    }
+    catch (std::exception&)
+    {
+        return;
+    }
+
     backoff = n->GetRandomInt(100, 600) + extra_backoff;
     RR_SHARED_PTR<Timer> t = n->CreateTimer(
         boost::posix_time::milliseconds(backoff),
@@ -1035,6 +1159,18 @@ void Discovery_updateserviceinfo::AsyncUpdateServiceInfo(
     timeout_timer = t;
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT(node, Discovery, -1,
                                        "Begin UpdateServiceInfo using " << backoff << " ms backoff");
+}
+
+void Discovery_updateserviceinfo::node_shutdown()
+{
+    boost::mutex::scoped_lock lock(this_lock);
+    shutdown = true;
+    if (timeout_timer)
+    {
+        timeout_timer->TryStop();
+        timeout_timer.reset();
+    }
+    handler.clear();
 }
 
 // class Discovery
@@ -1221,8 +1357,6 @@ void Discovery::NodeDetected(const NodeDiscoveryInfo& info)
 
             storage->recent_service_nonce.push_back(info2->ServiceStateNonce);
 
-            storage->retry_window_start = n->NowNodeTime();
-
             m_DiscoveredNodes.insert(std::make_pair(id, storage));
 
             if (!subscriptions.empty())
@@ -1314,6 +1448,17 @@ void Discovery::NodeDetected(const NodeDiscoveryInfo& info)
                 }
                 else
                 {
+                    // A new ServiceStateNonce means the node changed (restarted, registered a service, became
+                    // ready): update it without the backoff left from earlier failures. At most once a minute:
+                    // announces are not authenticated, and a peer that puts a new nonce in every announce would
+                    // otherwise keep every subscribed client reconnecting to the node at the fastest retry rate
+                    boost::posix_time::ptime now = n->NowNodeTime();
+                    if (e1->second->retry_reset_time.is_not_a_date_time() ||
+                        now - e1->second->retry_reset_time >= boost::posix_time::seconds(60))
+                    {
+                        e1->second->retry_count.data() = 0;
+                        e1->second->retry_reset_time = now;
+                    }
                     e1->second->recent_service_nonce.push_back(info.ServiceStateNonce);
                     if (e1->second->recent_service_nonce.size() > 16)
                     {
@@ -1354,7 +1499,26 @@ void Discovery::EndUpdateServiceInfo(const RR_SHARED_PTR<Discovery_nodestorage>&
         return;
 
     if (!info)
+    {
+        // The updater gave up after its own retries. Later announces carry a nonce that is already in
+        // recent_service_nonce, so NodeDetected will not start another update: retry here, with the backoff in
+        // RetryUpdateServiceInfo, while the node is still detected and a subscription wants it
+        boost::mutex::scoped_lock lock(m_DiscoveredNodes_lock);
+        if (subscriptions.empty() || !storage->info)
+            return;
+        std::map<std::string, RR_SHARED_PTR<Discovery_nodestorage> >::iterator e1 =
+            m_DiscoveredNodes.find(storage->info->NodeID.ToString());
+        if (e1 == m_DiscoveredNodes.end() || e1->second != storage)
+            return;
+        boost::mutex::scoped_lock lock2(storage->this_lock);
+        if (!storage->updater.lock())
+        {
+            ROBOTRACONTEUR_LOG_TRACE_COMPONENT(
+                node, Discovery, -1, "UpdateServiceInfo for " << storage->info->NodeID.ToString() << " failed, retry");
+            RetryUpdateServiceInfo(storage);
+        }
         return;
+    }
 
     boost::mutex::scoped_lock lock(m_DiscoveredNodes_lock);
 
@@ -1404,27 +1568,27 @@ void Discovery::RetryUpdateServiceInfo(const RR_SHARED_PTR<Discovery_nodestorage
     if (!n)
         return;
 
-    boost::posix_time::ptime now = n->NowNodeTime();
-
-    if (now > storage->retry_window_start + boost::posix_time::seconds(60))
-    {
-        storage->retry_window_start = now;
-        storage->retry_count.data() = 0;
-    }
-
+    // retry_count only returns to 0 after a successful update (EndUpdateServiceInfo). A 60 s window reset it while
+    // updates kept failing, so the backoff restarted at 100-600 ms about once a minute and never reached the
+    // 25-35 s step
     uint32_t retry_count = storage->retry_count.data()++;
 
-    // Add progressive backoffs to prevent flooding
-
-    uint32_t backoff = n->GetRandomInt<uint32_t>(100, 600);
-    if (retry_count > 3)
-        backoff = n->GetRandomInt<uint32_t>(2000, 2500);
-    if (retry_count > 5)
-        backoff = n->GetRandomInt<uint32_t>(4500, 5500);
-    if (retry_count > 8)
-        backoff = n->GetRandomInt<uint32_t>(9000, 11000);
-    if (retry_count > 12)
-        backoff = n->GetRandomInt<uint32_t>(25000, 35000);
+    // Progressive backoff to prevent flooding: a fast first try, then 1, 2, 4, 8 and 16 s, then 30 s, each with
+    // +/-25% jitter so that clients that saw the same announce do not retry in step
+    uint32_t backoff = 0;
+    if (retry_count == 0)
+    {
+        backoff = n->GetRandomInt<uint32_t>(100, 600);
+    }
+    else
+    {
+        uint32_t base = 30000;
+        if (retry_count <= 5)
+        {
+            base = 1000U << (retry_count - 1);
+        }
+        backoff = n->GetRandomInt<uint32_t>(base - base / 4, base + base / 4);
+    }
 
     // If nonce isn't in use, add 15 seconds to delay
     if (storage->info->ServiceStateNonce.empty() && storage->last_update_nonce.empty() &&
@@ -1537,13 +1701,14 @@ void Discovery::NodeAnnouncePacketReceived(boost::string_ref packet)
 
             try
             {
+                // Compile the pattern once per packet, not for every line: a packet can hold thousands of lines
+                const boost::regex r("^\\s*([\\w+\\.\\-]+)\\s*\\:\\s*(.*)\\s*$");
                 for (size_t i = 3; i < lines.size(); i++)
                 {
                     std::string& l = lines.at(i);
                     boost::trim(l);
                     if (l.empty())
                         continue;
-                    boost::regex r("^\\s*([\\w+\\.\\-]+)\\s*\\:\\s*(.*)\\s*$");
                     boost::smatch r_match;
                     if (!boost::regex_match(l, r_match, r))
                     {
@@ -1597,6 +1762,12 @@ void Discovery::CleanDiscoveredNodes()
     if (!n)
         return;
 
+    // Schemes of URLs that expire within 15 s. Transports that do not announce periodically (IntraTransport, the
+    // hardware transports) only report their nodes through AsyncGetDetectedNodes, so ask those transports again
+    // before their nodes are dropped. Transports that announce ignore the request.
+    std::set<std::string> refresh_schemes;
+    bool start_refresh = false;
+
     {
         boost::mutex::scoped_lock lock(m_DiscoveredNodes_lock);
         boost::posix_time::ptime now = n->NowNodeTime();
@@ -1621,6 +1792,14 @@ void Discovery::CleanDiscoveredNodes()
                     if (time < 60000)
                     {
                         newurls.push_back(u);
+                        if (time >= 45000)
+                        {
+                            size_t scheme_end = u.URL.find("://");
+                            if (scheme_end != std::string::npos)
+                            {
+                                refresh_schemes.insert(u.URL.substr(0, scheme_end));
+                            }
+                        }
                     }
                 }
 
@@ -1659,7 +1838,38 @@ void Discovery::CleanDiscoveredNodes()
                                                    "Error cleaning node " << e << ": " << exp2.what());
             }
         }
+
+        if (!refresh_schemes.empty() && !expiry_refresh_active.data() && !is_shutdown.data())
+        {
+            expiry_refresh_active.data() = true;
+            start_refresh = true;
+        }
     }
+
+    // Outside m_DiscoveredNodes_lock: the results are delivered through NodeDetected, which takes it
+    if (start_refresh)
+    {
+        std::vector<std::string> schemes(refresh_schemes.begin(), refresh_schemes.end());
+        ROBOTRACONTEUR_LOG_TRACE_COMPONENT(
+            node, Discovery, -1, "Refreshing detected nodes about to expire for " << boost::join(schemes, ", "));
+        try
+        {
+            boost::function<void()> h = boost::bind(&Discovery::EndExpiryRefresh, shared_from_this());
+            AsyncUpdateDetectedNodes(schemes, h, 5000);
+        }
+        catch (std::exception& exp)
+        {
+            ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(node, Discovery, -1,
+                                               "Refreshing detected nodes about to expire failed: " << exp.what());
+            EndExpiryRefresh();
+        }
+    }
+}
+
+void Discovery::EndExpiryRefresh()
+{
+    boost::mutex::scoped_lock lock(m_DiscoveredNodes_lock);
+    expiry_refresh_active.data() = false;
 }
 
 uint32_t Discovery::GetNodeDiscoveryMaxCacheCount()
@@ -2039,6 +2249,8 @@ void Discovery::AddSubscription(const RR_SHARED_PTR<IServiceSubscription>& s)
 
 void Discovery::SubscriptionClosed(const RR_SHARED_PTR<IServiceSubscription>& subscription)
 {
+    subscription_closed(subscription);
+
     boost::mutex::scoped_lock lock(m_DiscoveredNodes_lock);
 
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT(node, Discovery, -1, "Subscription closed");

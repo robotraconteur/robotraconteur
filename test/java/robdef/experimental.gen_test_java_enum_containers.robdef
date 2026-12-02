@@ -1,0 +1,29 @@
+service experimental.gen_test_java_enum_containers
+
+stdver 0.10
+
+enum testenum
+    value1 = 0,
+    value2 = 5,
+    negvalue = -3
+end
+
+struct teststruct
+    field testenum e
+    field testenum{list} l
+    field testenum{int32} m1
+    field testenum{string} m2
+end
+
+object o1
+    property testenum{list} p1
+    property testenum{string} p2
+    property teststruct p3
+    function testenum{list} f1(testenum{int32} a, testenum b)
+    function testenum{generator} g1()
+    function void g2(testenum{generator} a)
+    event ev1(testenum{list} a)
+    callback testenum{list} cb1(testenum{string} a)
+    wire testenum w1
+    pipe testenum p4
+end

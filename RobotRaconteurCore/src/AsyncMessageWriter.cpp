@@ -400,7 +400,7 @@ AsyncMessageWriterImpl::return_type AsyncMessageWriterImpl::Write(size_t write_q
         }
         case Message_done: {
             if (distance_from_limit() != 0)
-                throw ProtocolException("Message did write all data");
+                throw ProtocolException("Message did not write all data");
             prepare_continue(work_bufs, work_bufs_used, write_bufs);
             if (boost::asio::buffer_size(write_bufs) > 0)
             {
@@ -910,13 +910,18 @@ AsyncMessageWriterImpl::return_type AsyncMessageWriterImpl::Write4(size_t write_
             }
             uint32_t n = boost::numeric_cast<uint32_t>(h->Extended.size());
             R(write_uint_x(n));
+            param2() = 0;
             state() = MessageHeader_extended2;
         }
         case MessageHeader_extended2: {
             MessageHeader* h = data<MessageHeader>();
-            if (!h->Extended.empty())
+            // Write incrementally (param2 is the number of bytes written): the field can be longer than the work
+            // buffers, so waiting for room for all of it at once would never complete
+            size_t& p = param2();
+            if (p < h->Extended.size())
             {
-                R(write_all_bytes(&h->Extended[0], h->Extended.size()));
+                p += write_some_bytes(&h->Extended[p], h->Extended.size() - p);
+                R(p == h->Extended.size());
             }
             pop_state();
             param1() = 0;
@@ -1023,13 +1028,18 @@ AsyncMessageWriterImpl::return_type AsyncMessageWriterImpl::Write4(size_t write_
             }
             uint32_t n = boost::numeric_cast<uint32_t>(ee->Extended.size());
             R(write_uint_x(n));
+            param2() = 0;
             state() = MessageEntry_extended2;
         }
         case MessageEntry_extended2: {
             MessageEntry* ee = data<MessageEntry>();
-            if (!ee->Extended.empty())
+            // Write incrementally (param2 is the number of bytes written): the field can be longer than the work
+            // buffers, so waiting for room for all of it at once would never complete
+            size_t& p = param2();
+            if (p < ee->Extended.size())
             {
-                R(write_all_bytes(&ee->Extended[0], ee->Extended.size()));
+                p += write_some_bytes(&ee->Extended[p], ee->Extended.size() - p);
+                R(p == ee->Extended.size());
             }
             state() = MessageEntry_elementcount;
         }
@@ -1126,13 +1136,18 @@ AsyncMessageWriterImpl::return_type AsyncMessageWriterImpl::Write4(size_t write_
             }
             uint32_t n = boost::numeric_cast<uint32_t>(ee->Extended.size());
             R(write_uint_x(n));
+            param2() = 0;
             state() = MessageElement_extended2;
         }
         case MessageElement_extended2: {
             MessageElement* ee = data<MessageElement>();
-            if (!ee->Extended.empty())
+            // Write incrementally (param2 is the number of bytes written): the field can be longer than the work
+            // buffers, so waiting for room for all of it at once would never complete
+            size_t& p = param2();
+            if (p < ee->Extended.size())
             {
-                R(write_all_bytes(&ee->Extended[0], ee->Extended.size()));
+                p += write_some_bytes(&ee->Extended[p], ee->Extended.size() - p);
+                R(p == ee->Extended.size());
             }
             state() = MessageElement_datacount;
         }

@@ -277,13 +277,17 @@ static void LibUsb_Functions_libusb_exit(const RR_SHARED_PTR<LibUsb_Functions>& 
     f->libusb_exit(c);
 }
 
-static void LibUsb_Functions_libusb_unref(const RR_SHARED_PTR<LibUsb_Functions>& f, libusb_device* dev)
+// ctx keeps the libusb context alive while the device is referenced: libusb_exit must run after the last unref
+static void LibUsb_Functions_libusb_unref(const RR_SHARED_PTR<LibUsb_Functions>& f,
+                                          const RR_SHARED_PTR<libusb_context>& ctx, libusb_device* dev)
 {
+    RR_UNUSED(ctx);
     f->libusb_unref_device(dev);
 }
 
 static UsbDeviceStatus LibUsbDevice_open_device(const RR_SHARED_PTR<LibUsbDeviceManager>& m,
                                                 const RR_SHARED_PTR<LibUsb_Functions>& f,
+                                                const RR_SHARED_PTR<libusb_context>& ctx,
                                                 const RR_SHARED_PTR<libusb_device>& device,
                                                 RR_SHARED_PTR<void>& device_handle)
 {
@@ -305,7 +309,7 @@ static UsbDeviceStatus LibUsbDevice_open_device(const RR_SHARED_PTR<LibUsbDevice
     RR_WEAK_PTR<LibUsbDeviceManager> m1 = m;
 
     RR_SHARED_PTR<libusb_device_handle> dev_h1(
-        dev_h, boost::bind(&LibUsbDeviceManager::LibUsbCloseDevice, m1, f, RR_BOOST_PLACEHOLDERS(_1)));
+        dev_h, boost::bind(&LibUsbDeviceManager::LibUsbCloseDevice, m1, f, ctx, RR_BOOST_PLACEHOLDERS(_1)));
 
     device_handle = dev_h1;
     return Open;
@@ -340,6 +344,19 @@ bool LibUsbDeviceManager::InitUpdateDevices()
             static_cast<libusb_hotplug_flag>(0), LIBUSB_HOTPLUG_MATCH_ANY, LIBUSB_HOTPLUG_MATCH_ANY,
             LIBUSB_HOTPLUG_MATCH_ANY, &LibUsbDeviceManager::OnUsbHotplugEvent, this, &hotplug_cb_handle);
 
+        // An event thread that ended after a libusb failure has finished or is about to; it can't be replaced
+        // while joinable
+        if (usb_thread.joinable())
+        {
+            if (usb_thread.get_id() == boost::this_thread::get_id())
+            {
+                usb_thread.detach();
+            }
+            else
+            {
+                usb_thread.join();
+            }
+        }
         running = true;
         usb_thread = boost::thread(boost::bind(&LibUsbDeviceManager::UsbThread,
                                                RR_STATIC_POINTER_CAST<LibUsbDeviceManager>(shared_from_this())));
@@ -556,8 +573,8 @@ std::list<UsbDeviceManager_detected_device> LibUsbDeviceManager::GetDetectedDevi
         if (!rr_found)
             continue;
 
-        RR_SHARED_PTR<libusb_device> dev_sp(list1[i],
-                                            boost::bind(&LibUsb_Functions_libusb_unref, f, RR_BOOST_PLACEHOLDERS(_1)));
+        RR_SHARED_PTR<libusb_device> dev_sp(
+            list1[i], boost::bind(&LibUsb_Functions_libusb_unref, f, context, RR_BOOST_PLACEHOLDERS(_1)));
         f->libusb_ref_device(dev_sp.get());
         UsbDeviceManager_detected_device d;
         d.handle = dev_sp;
@@ -597,7 +614,8 @@ void LibUsbDeviceManager::UsbThread()
         int rv = f->libusb_handle_events(context.get());
         if (rv < 0)
         {
-            if (rv != LIBUSB_ERROR_TIMEOUT)
+            // A signal during poll is transient
+            if (rv != LIBUSB_ERROR_TIMEOUT && rv != LIBUSB_ERROR_INTERRUPTED)
             {
                 {
                     boost::mutex::scoped_lock lock(this_lock);
@@ -609,6 +627,17 @@ void LibUsbDeviceManager::UsbThread()
 
                     devices.clear();
 
+                    // Reset the shared context and the running flag too, not only this thread's copy, so the next
+                    // InitUpdateDevices creates a new context and event thread
+                    {
+                        boost::mutex::scoped_lock lock2(manager_transfer_lock);
+                        running = false;
+                    }
+                    if (hotplug_cb_handle != 0)
+                    {
+                        f->libusb_hotplug_deregister_callback(context.get(), hotplug_cb_handle);
+                    }
+                    this->context.reset();
                     context.reset();
                     hotplug_cb_handle = 0;
                     try
@@ -627,13 +656,16 @@ void LibUsbDeviceManager::UsbThread()
     }
 }
 
-void LibUsb_Functions_libusb_close(const RR_SHARED_PTR<LibUsb_Functions>& f, libusb_device_handle* h)
+void LibUsb_Functions_libusb_close(const RR_SHARED_PTR<LibUsb_Functions>& f, const RR_SHARED_PTR<libusb_context>& ctx,
+                                   libusb_device_handle* h)
 {
+    RR_UNUSED(ctx);
     f->libusb_close(h);
 }
 
 void LibUsbDeviceManager::LibUsbCloseDevice(RR_WEAK_PTR<LibUsbDeviceManager> d,
-                                            const RR_SHARED_PTR<LibUsb_Functions>& f, libusb_device_handle* h)
+                                            const RR_SHARED_PTR<LibUsb_Functions>& f,
+                                            const RR_SHARED_PTR<libusb_context>& ctx, libusb_device_handle* h)
 {
     RR_SHARED_PTR<LibUsbDeviceManager> d1 = d.lock();
     if (!d1)
@@ -651,7 +683,8 @@ void LibUsbDeviceManager::LibUsbCloseDevice(RR_WEAK_PTR<LibUsbDeviceManager> d,
     if (boost::this_thread::get_id() == d1->usb_thread.get_id())
     {
         // Send the close request to the thread pool to avoid deadlock
-        RobotRaconteurNode::TryPostToThreadPool(d1->node, boost::bind(&LibUsb_Functions_libusb_close, f, h), true);
+        // The posted close keeps the context alive, so libusb_exit runs after it, not concurrently
+        RobotRaconteurNode::TryPostToThreadPool(d1->node, boost::bind(&LibUsb_Functions_libusb_close, f, ctx, h), true);
     }
     else
     {
@@ -762,9 +795,6 @@ void LibUsbDeviceManager::transfer_complete(libusb_transfer* transfer)
 void LibUsbDeviceManager::DrawDownRequests(const RR_SHARED_PTR<libusb_device_handle>& h,
                                            boost::function<void()> handler)
 {
-    // TODO: draw down requests
-    // GetNode()->GetThreadPool()->Post(handler);
-
     boost::mutex::scoped_lock lock(manager_transfer_lock);
 
     if (closing_device_handles.find(h.get()) != closing_device_handles.end())
@@ -811,9 +841,21 @@ void LibUsbDeviceManager::Shutdown()
         {
             f->libusb_hotplug_deregister_callback(context.get(), hotplug_cb_handle);
         }
-        usb_thread.join();
-        context.reset();
     }
+    // Join the event thread even if it already ended after a libusb failure (running is then false): a joinable
+    // boost::thread must not be destroyed
+    if (usb_thread.joinable())
+    {
+        if (usb_thread.get_id() == boost::this_thread::get_id())
+        {
+            usb_thread.detach();
+        }
+        else
+        {
+            usb_thread.join();
+        }
+    }
+    context.reset();
 }
 
 // End LibUsbDeviceManager
@@ -861,7 +903,8 @@ UsbDeviceStatus LibUsbDevice_Initialize::OpenDevice(RR_SHARED_PTR<void>& dev_h)
     RR_SHARED_PTR<LibUsbDeviceManager> m1 = m.lock();
     if (!m1)
         return Error;
-    return LibUsbDevice_open_device(m1, f, RR_STATIC_POINTER_CAST<libusb_device>(detected_device.handle), dev_h);
+    return LibUsbDevice_open_device(m1, f, m1->context, RR_STATIC_POINTER_CAST<libusb_device>(detected_device.handle),
+                                    dev_h);
 }
 
 // Call with lock
@@ -983,7 +1026,7 @@ void LibUsbDevice_Claim::AsyncControlTransferNoLock(
         dev_h2 = device_handle;
     }
 
-    if (!device_handle)
+    if (!dev_h2)
     {
         RobotRaconteurNode::TryPostToThreadPool(node, boost::bind(handler, boost::asio::error::broken_pipe, 0), true);
         return;
@@ -1051,8 +1094,8 @@ UsbDeviceStatus LibUsbDevice_Claim::ClaimDevice(RR_SHARED_PTR<void>& dev_h)
     RR_SHARED_PTR<LibUsbDeviceManager> m1 = m.lock();
     if (!m1)
         return Error;
-    UsbDeviceStatus res =
-        LibUsbDevice_open_device(m1, f, RR_STATIC_POINTER_CAST<libusb_device>(detected_device.handle), dev_h);
+    UsbDeviceStatus res = LibUsbDevice_open_device(
+        m1, f, m1->context, RR_STATIC_POINTER_CAST<libusb_device>(detected_device.handle), dev_h);
     if (res != Open)
     {
         return res;

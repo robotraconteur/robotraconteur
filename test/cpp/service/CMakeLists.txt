@@ -52,6 +52,33 @@ rr_service_test_add_test(service3 SRC service_test3.cpp ${RR_THUNK_SRCS})
 
 rr_service_test_add_test(special_request_single_entry SRC special_request_single_entry_test.cpp)
 
+rr_service_test_add_test(node_setup_connect_during_setup SRC node_setup_connect_during_setup_test.cpp)
+
+rr_service_test_add_test(transport_not_registered_connect SRC transport_not_registered_connect_test.cpp)
+
+rr_service_test_add_test(released_skel_async_reply SRC released_skel_async_reply_test.cpp)
+
+rr_service_test_add_test(services_lock_callback SRC services_lock_callback_test.cpp)
+
+rr_service_test_add_test(subscription_retry_after_giveup SRC subscription_retry_after_giveup_test.cpp)
+
+rr_service_test_add_test(client_logout_user SRC client_logout_user_test.cpp)
+
+rr_service_test_add_test(subscription_manager_duplicate SRC subscription_manager_duplicate_test.cpp)
+
+rr_service_test_add_test(skel_init_error SRC skel_init_error_test.cpp)
+
+rr_service_test_add_test(rrnamedarray_iterators SRC rrnamedarray_iterators_test.cpp)
+
+rr_service_test_add_test(objectlock_skel_order SRC objectlock_skel_order_test.cpp)
+
+rr_service_test_add_test(endpoint_user_race SRC endpoint_user_race_test.cpp)
+
+rr_service_test_add_test(monitor_exit_lock SRC monitor_exit_lock_test.cpp)
+rr_service_test_add_test(node_setup_require_tls_window SRC node_setup_require_tls_window_test.cpp)
+
+rr_service_test_add_test(monitor_exit_spin SRC monitor_exit_spin_test.cpp)
+
 rr_service_test_add_exe(server SRC test_server.cpp service_test_utils.cpp)
 
 rr_service_test_add_exe(findservicebytype SRC findservicebytype.cpp)

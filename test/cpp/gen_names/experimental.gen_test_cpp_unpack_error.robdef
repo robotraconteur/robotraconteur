@@ -1,0 +1,9 @@
+service experimental.gen_test_cpp_unpack_error
+
+stdver 0.10
+
+object testobj
+    property double p
+    function double f()
+    function double{generator} g()
+end

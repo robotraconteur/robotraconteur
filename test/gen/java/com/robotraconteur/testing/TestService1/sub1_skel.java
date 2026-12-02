@@ -53,7 +53,7 @@ public class sub1_skel extends ServiceSkel {
     }
     if(membername.equals( "i_ind"))
     {
-    obj.set_i_ind((MessageElementUtil.<int[]>castDataAndDispose(m))[0]);
+    obj.set_i_ind((DataTypeUtil.verifyArrayLength(MessageElementUtil.<int[]>castDataAndDispose(m), 1, false))[0]);
     return;
     }
     throw new MemberNotFoundException("Member not found");

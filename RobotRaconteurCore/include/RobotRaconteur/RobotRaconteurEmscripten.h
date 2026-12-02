@@ -148,6 +148,14 @@ class thread_specific_ptr
 
     void reset() { reset(0); }
 
+    // Returns the value and clears it without deleting it, as boost::thread_specific_ptr::release() does
+    T* release()
+    {
+        T* val = val_;
+        val_ = 0;
+        return val;
+    }
+
     T* get() { return val_; }
 
     T& operator*() { return *val_; }

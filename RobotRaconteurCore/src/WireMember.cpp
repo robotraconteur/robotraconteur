@@ -143,12 +143,13 @@ void WireConnectionBase::WirePacketReceived(TimeSpec timespec, const RR_INTRUSIV
         boost::mutex::scoped_lock lock(recvlock);
         RR_SHARED_PTR<RobotRaconteurNode> n = node.lock();
 
+        // ignore_inval is guarded by inval_lock (SetIgnoreInValue)
+        boost::mutex::scoped_lock lock2(inval_lock);
+
         if (ignore_inval)
         {
             return;
         }
-
-        boost::mutex::scoped_lock lock2(inval_lock);
 
         if (lasttime_recv == TimeSpec(0, 0) || timespec > lasttime_recv)
         {
@@ -614,7 +615,11 @@ void WireClientBase::WirePacketReceived(const RR_INTRUSIVE_PTR<MessageEntry>& m,
                 c = connection;
                 connection.reset();
             }
-            c->RemoteClose();
+            // The wire may not be connected, or may already be closed locally
+            if (c)
+            {
+                c->RemoteClose();
+            }
         }
         catch (std::exception& exp)
         {
@@ -741,7 +746,7 @@ void WireClientBase::AsyncConnect_internal(
             connection.reset();
             ROBOTRACONTEUR_LOG_DEBUG_COMPONENT_PATH(node, Member, endpoint, service_path, m_MemberName,
                                                     "Wire connect failed: " << e.what());
-            throw e;
+            throw;
         }
     }
 }
@@ -1499,7 +1504,5 @@ void WireBroadcasterBase::SetOutValueLifespan(int32_t millis)
     boost::mutex::scoped_lock lock(connected_wires_lock);
     out_value_lifespan = millis;
 }
-
-void SetOutValueLifespan(int32_t millis);
 
 } // namespace RobotRaconteur

@@ -286,8 +286,11 @@ public class MessageElementUtil
 
     public static <T> T unpackPodFromArray(MessageElement m)
     {
-        return (RobotRaconteurNode.s().<T[]>unpackStructure(
-            MessageElementUtil.<MessageElementNestedElementList>castDataAndDispose(m)))[0];
+        T[] a = RobotRaconteurNode.s().<T[]>unpackStructure(
+            MessageElementUtil.<MessageElementNestedElementList>castDataAndDispose(m));
+        if (a.length != 1)
+            throw new DataTypeException("Invalid array size for scalar structure");
+        return a[0];
     }
 
     public static <T> T[] unpackPodArray(MessageElement m)
@@ -304,8 +307,11 @@ public class MessageElementUtil
 
     public static <T> T unpackNamedArrayFromArray(MessageElement m)
     {
-        return (RobotRaconteurNode.s().<T[]>unpackStructure(
-            MessageElementUtil.<MessageElementNestedElementList>castDataAndDispose(m)))[0];
+        T[] a = RobotRaconteurNode.s().<T[]>unpackStructure(
+            MessageElementUtil.<MessageElementNestedElementList>castDataAndDispose(m));
+        if (a.length != 1)
+            throw new DataTypeException("Invalid array size for scalar structure");
+        return a[0];
     }
 
     public static <T> T[] unpackNamedArray(MessageElement m)

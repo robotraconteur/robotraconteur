@@ -171,46 +171,6 @@ class ROBOTRACONTEUR_CORE_API NodeDirectoriesUtil
     static bool IsLogonUserRoot();
 
     /**
-     * @brief Create directories with user permissions
-     *
-     * Parent directories are created, existing directories ignored
-     *
-     * @param dir The directories tree to create
-     */
-    // TODO
-    // static void CreateUserNodeDirectory(const boost::filesystem::path& dir);
-
-    /**
-     * @brief Create directories with private system permissions
-     *
-     * Parent directories are created, existing directories ignored
-     *
-     * @param dir The directories tree to create
-     */
-    // TODO
-    // static void CreateSystemPrivateNodeDirectory(const boost::filesystem::path& dir);
-
-    /**
-     * @brief Create directories with public system permissions
-     *
-     * Parent directories are created, existing directories ignored
-     * Typically these directories will allow the "robotraconteur" group
-     * ("RobotRaconteur" on Windows) access.
-     *
-     * @param dir The directories tree to create
-     */
-    // TODO
-    // static void CreateSystemPublicNodeDirectory(const boost::filesystem::path& dir);
-
-    /**
-     * @brief Create a directory with user run permissions
-     *
-     * @param node_dirs The directories to create
-     */
-    // TODO
-    // static void CreateUserRunDirectory(const NodeDirectories& node_dirs);
-
-    /**
      * @brief Read an info file with key-value pairs
      *
      * @param fname The file to read

@@ -21,7 +21,7 @@ public class obj5_stub extends ServiceStub implements obj5, async_obj5 {
     rr_m3=new ArrayMemoryClient<int[]>(innerstub.getArrayMemory("m3"));
     }
     public double get_p1() {
-    return (MessageElementUtil.<double[]>castDataAndDispose(rr_innerstub.propertyGet("p1")))[0];
+    return (DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(rr_innerstub.propertyGet("p1")), 1, false))[0];
     }
     public void set_p1(double value) {
     MessageElement m=null;
@@ -34,7 +34,7 @@ public class obj5_stub extends ServiceStub implements obj5, async_obj5 {
     }
     }
     public double get_p2() {
-    return (MessageElementUtil.<double[]>castDataAndDispose(rr_innerstub.propertyGet("p2")))[0];
+    return (DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(rr_innerstub.propertyGet("p2")), 1, false))[0];
     }
     public void set_p2(double value) {
     MessageElement m=null;
@@ -47,7 +47,7 @@ public class obj5_stub extends ServiceStub implements obj5, async_obj5 {
     }
     }
     public double get_p3() {
-    return (MessageElementUtil.<double[]>castDataAndDispose(rr_innerstub.propertyGet("p3")))[0];
+    return (DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(rr_innerstub.propertyGet("p3")), 1, false))[0];
     }
     public void set_p3(double value) {
     MessageElement m=null;
@@ -64,7 +64,7 @@ public class obj5_stub extends ServiceStub implements obj5, async_obj5 {
     MessageElement rr_me=null;
     try {
     rr_me=rr_innerstub.functionCall("f1",rr_param);
-    return (MessageElementUtil.<int[]>castDataAndDispose(rr_me))[0];
+    return (DataTypeUtil.verifyArrayLength(MessageElementUtil.<int[]>castDataAndDispose(rr_me), 1, false))[0];
     }
     finally {
     rr_param.delete();
@@ -76,7 +76,7 @@ public class obj5_stub extends ServiceStub implements obj5, async_obj5 {
     MessageElement rr_me=null;
     try {
     rr_me=rr_innerstub.functionCall("f2",rr_param);
-    return (MessageElementUtil.<int[]>castDataAndDispose(rr_me))[0];
+    return (DataTypeUtil.verifyArrayLength(MessageElementUtil.<int[]>castDataAndDispose(rr_me), 1, false))[0];
     }
     finally {
     rr_param.delete();
@@ -125,7 +125,7 @@ public class obj5_stub extends ServiceStub implements obj5, async_obj5 {
     }
     Double rr_ret;
     try {
-    rr_ret=(MessageElementUtil.<double[]>castDataAndDispose(value))[0];
+    rr_ret=(DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(value), 1, false))[0];
     } catch (RuntimeException err2) {
     rr_handler.action(0.0,err2);
     return;
@@ -171,7 +171,7 @@ public class obj5_stub extends ServiceStub implements obj5, async_obj5 {
     }
     Double rr_ret;
     try {
-    rr_ret=(MessageElementUtil.<double[]>castDataAndDispose(value))[0];
+    rr_ret=(DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(value), 1, false))[0];
     } catch (RuntimeException err2) {
     rr_handler.action(0.0,err2);
     return;
@@ -217,7 +217,7 @@ public class obj5_stub extends ServiceStub implements obj5, async_obj5 {
     }
     Double rr_ret;
     try {
-    rr_ret=(MessageElementUtil.<double[]>castDataAndDispose(value))[0];
+    rr_ret=(DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(value), 1, false))[0];
     } catch (RuntimeException err2) {
     rr_handler.action(0.0,err2);
     return;
@@ -269,7 +269,7 @@ public class obj5_stub extends ServiceStub implements obj5, async_obj5 {
     }
     Integer rr_ret;
     try {
-    rr_ret=(MessageElementUtil.<int[]>castDataAndDispose(ret))[0];
+    rr_ret=(DataTypeUtil.verifyArrayLength(MessageElementUtil.<int[]>castDataAndDispose(ret), 1, false))[0];
     } catch (RuntimeException err2) {
     rr_handler.action((int)0,err2);
     return;
@@ -298,7 +298,7 @@ public class obj5_stub extends ServiceStub implements obj5, async_obj5 {
     }
     Integer rr_ret;
     try {
-    rr_ret=(MessageElementUtil.<int[]>castDataAndDispose(ret))[0];
+    rr_ret=(DataTypeUtil.verifyArrayLength(MessageElementUtil.<int[]>castDataAndDispose(ret), 1, false))[0];
     } catch (RuntimeException err2) {
     rr_handler.action((int)0,err2);
     return;

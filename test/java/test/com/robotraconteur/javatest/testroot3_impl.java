@@ -721,11 +721,25 @@ public class testroot3_impl implements testroot3
         throw new com.robotraconteur.testing.TestService3.test_exception4("test error2", "my_error2", params_);
     }
 
-    public Generator2<testenum1[]> enum_generator1()
+    // Enums in generators are int[] in Java (int32[1] on the wire)
+    public Generator2<int[]> enum_generator1()
     {
-        throw new UnsupportedOperationException();
+        return new SyncGenerator2<int[]>() {
+            int i = 0;
+            @Override public int[] next()
+            {
+                int[] v = new int[] {testenum1.anothervalue.getValue(), testenum1.hexval1.getValue()};
+                if (i >= v.length)
+                    throw new StopIterationException("");
+                return new int[] {v[i++]};
+            }
+            @Override public void abort()
+            {}
+            @Override public void close()
+            {}
+        };
     }
-    public Generator1<testenum1[], testenum1[]> enum_generator2(int a, int b)
+    public Generator1<int[], int[]> enum_generator2(int a, int b)
     {
         throw new UnsupportedOperationException();
     }

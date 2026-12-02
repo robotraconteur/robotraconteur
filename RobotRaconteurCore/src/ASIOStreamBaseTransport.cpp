@@ -62,6 +62,7 @@ ASIOStreamBaseTransport::ASIOStreamBaseTransport(const RR_SHARED_PTR<RobotRacont
 
     tlastrecv.store(node->NowNodeTime());
     tlastsend.store(node->NowNodeTime());
+    tlastheartbeat.store(node->NowNodeTime());
 
     this->ReceiveTimeout = 15000;
     this->SendHeartbeat = true;
@@ -106,6 +107,7 @@ ASIOStreamBaseTransport::ASIOStreamBaseTransport(const RR_SHARED_PTR<RobotRacont
     active_capabilities_message2_basic = 0;
     active_capabilities_message4_basic = 0;
     active_capabilities_message4_stringtable = 0;
+    create_connection_complete = false;
 }
 
 void ASIOStreamBaseTransport::AsyncAttachStream(
@@ -168,7 +170,10 @@ void ASIOStreamBaseTransport::AsyncAttachStream(
     {
         ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(node, Transport, GetLocalEndpoint(),
                                            "AsyncAttachStream failed: " << e.what());
-        detail::InvokeHandlerWithException(node, callback, e, MessageErrorType_ConnectionError);
+        // Post, do not invoke: the caller may hold a lock that the handler takes (TcpConnector::connected_callback
+        // holds this_lock while attaching, and its handler calls handle_error). If the node is already released
+        // there is no one left to notify, so do not throw.
+        detail::PostHandlerWithException(node, callback, e, MessageErrorType_ConnectionError, true, false);
     }
 }
 
@@ -243,6 +248,15 @@ void ASIOStreamBaseTransport::AsyncAttachStream1(
 
 // Maximum number of messages waiting in send_queue
 static const size_t ASIOStreamBaseTransport_max_send_queue = 16384;
+
+// A reply to a protocol request (StreamOp, EndpointCheckCapability)
+static bool ASIOStreamBaseTransport_is_protocol_reply(const RR_INTRUSIVE_PTR<Message>& m)
+{
+    if (m->entries.size() != 1)
+        return false;
+    uint16_t t = m->entries[0]->EntryType;
+    return t == MessageEntryType_StreamOpRet || t == MessageEntryType_EndpointCheckCapabilityRet;
+}
 
 void ASIOStreamBaseTransport::AsyncSendMessage(
     const RR_INTRUSIVE_PTR<Message>& m,
@@ -321,6 +335,26 @@ void ASIOStreamBaseTransport::AsyncSendMessage(
         // if in queue to prevent packet flooding.
 
         bool replaced = false;
+
+        // A peer has at most one protocol request outstanding: it waits for the reply before sending the next. If
+        // the reply to an earlier one has not even started to be written, the peer sent another without reading,
+        // and each such request would queue one more reply for as long as it keeps sending. Close the connection.
+        if (ASIOStreamBaseTransport_is_protocol_reply(m))
+        {
+            for (std::list<message_queue_entry>::iterator ee = send_queue.begin(); ee != send_queue.end(); ++ee)
+            {
+                if (ASIOStreamBaseTransport_is_protocol_reply(ee->message))
+                {
+                    lock.unlock();
+                    ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(
+                        node, Transport, GetLocalEndpoint(),
+                        "Protocol request received while the reply to an earlier one is still queued, closing");
+                    RobotRaconteurNode::TryPostToThreadPool(
+                        node, boost::bind(&ASIOStreamBaseTransport::Close, shared_from_this()));
+                    throw ProtocolException("Protocol request received before the previous reply was read");
+                }
+            }
+        }
 
         for (std::list<message_queue_entry>::iterator ee = send_queue.begin(); ee != send_queue.end();)
         {
@@ -577,6 +611,7 @@ void ASIOStreamBaseTransport::EndSendMessage2(
     const boost::system::error_code& error, size_t bytes_transferred,
     const boost::function<void(const RR_SHARED_PTR<RobotRaconteurException>&)>& callback)
 {
+    bool send_failed = false;
     try
     {
         if (error)
@@ -646,6 +681,7 @@ void ASIOStreamBaseTransport::EndSendMessage2(
         Close();
         detail::InvokeHandlerWithException(
             node, callback, RR_MAKE_SHARED<ConnectionException>("Send message error: " + std::string(exp.what())));
+        send_failed = true;
     }
 
     try
@@ -658,6 +694,10 @@ void ASIOStreamBaseTransport::EndSendMessage2(
                                            "Error sending next message: " << exp.what());
         Close();
     }
+
+    // The callback already received the error above; don't report success as well
+    if (send_failed)
+        return;
 
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT(node, Transport, GetLocalEndpoint(), "Message sent");
     detail::InvokeHandler(node, callback);
@@ -1139,6 +1179,13 @@ void ASIOStreamBaseTransport::EndReceiveMessage3(const RR_INTRUSIVE_PTR<Message>
 
             tlastrecv.store(GetNode()->NowNodeTime());
         }
+        else
+        {
+            // Ignore a message with no entries, but keep receiving
+            ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(node, Transport, GetLocalEndpoint(),
+                                               "Received message with no entries, ignoring");
+            EndReceiveMessage4();
+        }
     }
     catch (std::exception& exp)
     {
@@ -1295,6 +1342,7 @@ void ASIOStreamBaseTransport::EndReceiveMessage5(const boost::system::error_code
 
             size_t bufs_read = 0;
             mutable_buffers continue_bufs;
+            size_t async_recv_pos_start = async_recv_pos;
 
             AsyncMessageReader::return_type ret = AsyncMessageReader::ReadReturn_continue_buffers;
 
@@ -1486,7 +1534,14 @@ void ASIOStreamBaseTransport::EndReceiveMessage5(const boost::system::error_code
 
             if (recvbuf_pos != recvbuf_end)
             {
-                // Still some data in the buffer, process it
+                // Still some data in the buffer, process it. If the reader consumed nothing, offering the same
+                // data again would loop forever without reading from the stream
+                if (async_recv_pos == async_recv_pos_start)
+                {
+                    ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(node, Transport, GetLocalEndpoint(),
+                                                       "Received message protocol error: reader made no progress");
+                    throw ProtocolException("Received message protocol error");
+                }
                 size_t l1 = recvbuf_end - recvbuf_pos;
                 size_t l2 = recvbuf_len - recvbuf_pos;
                 if (l2 < 128)
@@ -1630,11 +1685,14 @@ void ASIOStreamBaseTransport::Close()
 
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT(node, Transport, GetLocalEndpoint(), "Close requested");
 
-    if (heartbeat_timer)
     {
+        // Check under the lock: heartbeat_timer_func uses it under the lock, and a concurrent Close() resets it
         boost::mutex::scoped_lock lock(heartbeat_timer_lock);
-        heartbeat_timer->cancel();
-        heartbeat_timer.reset();
+        if (heartbeat_timer)
+        {
+            heartbeat_timer->cancel();
+            heartbeat_timer.reset();
+        }
     }
 
     try
@@ -1715,7 +1773,7 @@ void ASIOStreamBaseTransport::Close()
     while (!streamop_queue.empty())
     {
         boost::tuple<
-            std::string, const RR_SHARED_PTR<RRObject>&,
+            std::string, RR_SHARED_PTR<RRObject>,
             boost::function<void(const RR_SHARED_PTR<RRObject>&, const RR_SHARED_PTR<RobotRaconteurException>&)> >
             d = streamop_queue.front();
         streamop_queue.pop();
@@ -1757,9 +1815,17 @@ void ASIOStreamBaseTransport::heartbeat_timer_func(const boost::system::error_co
 
         try
         {
-            boost::posix_time::ptime t = tlastsend.load();
+            boost::posix_time::time_duration heartbeat_interval = boost::posix_time::milliseconds(heartbeat_period2);
 
-            if ((GetNode()->NowNodeTime() - t).total_milliseconds() > heartbeat_period2 && SendHeartbeat)
+            // Send a heartbeat if no message was sent and no heartbeat was queued within the heartbeat period.
+            // tlastsend only changes when a send completes, so a queued heartbeat counts from when it was queued.
+            // Load before reading the clock: a send that completes in between then only makes since_last_send
+            // larger. A time in the future means the clock stepped back: send rather than wait for it to catch up.
+            boost::posix_time::ptime tlast = std::max(tlastsend.load(), tlastheartbeat.load());
+            boost::posix_time::ptime now = GetNode()->NowNodeTime();
+            boost::posix_time::time_duration since_last_send = now - tlast;
+            bool heartbeat_queued = false;
+            if (SendHeartbeat && (since_last_send >= heartbeat_interval || since_last_send.is_negative()))
             {
                 RR_INTRUSIVE_PTR<Message> m = CreateMessage();
                 m->header = CreateMessageHeader();
@@ -1770,6 +1836,8 @@ void ASIOStreamBaseTransport::heartbeat_timer_func(const boost::system::error_co
                 boost::function<void(const RR_SHARED_PTR<RobotRaconteurException>&)> h = boost::bind(
                     &ASIOStreamBaseTransport::SimpleAsyncEndSendMessage,
                     RR_STATIC_POINTER_CAST<ASIOStreamBaseTransport>(shared_from_this()), RR_BOOST_PLACEHOLDERS(_1));
+                tlastheartbeat.store(now);
+                heartbeat_queued = true;
                 AsyncSendMessage(m, h);
                 ROBOTRACONTEUR_LOG_TRACE_COMPONENT(node, Transport, GetLocalEndpoint(), "Heartbeat request sent");
             }
@@ -1788,16 +1856,25 @@ void ASIOStreamBaseTransport::heartbeat_timer_func(const boost::system::error_co
                 if (!heartbeat_timer)
                     return;
 
-                boost::posix_time::time_duration t =
-                    boost::posix_time::milliseconds(heartbeat_period2 + 10) - (GetNode()->NowNodeTime() - tlastsend);
-                // tlastsend is only updated when a send completes; if it is older than the heartbeat period (a
-                // heartbeat was just queued, or sends are stalled) the delay is negative and the timer would spin
-                if (t < boost::posix_time::milliseconds(10))
+                // Wake when the next heartbeat is due: one period after a heartbeat was queued, otherwise one
+                // period after the last send, at least 10 ms and never more than one period. Without heartbeats,
+                // wake once per period for the receive timeout check.
+                boost::posix_time::time_duration next_wake = heartbeat_interval;
+                if (SendHeartbeat && !heartbeat_queued)
                 {
-                    t = boost::posix_time::milliseconds(heartbeat_period2);
+                    boost::posix_time::time_duration since_last = GetNode()->NowNodeTime() - tlast;
+                    next_wake = heartbeat_interval - since_last;
+                    if (next_wake > heartbeat_interval)
+                    {
+                        next_wake = heartbeat_interval;
+                    }
+                    if (next_wake < boost::posix_time::milliseconds(10))
+                    {
+                        next_wake = boost::posix_time::milliseconds(10);
+                    }
                 }
 
-                heartbeat_timer->expires_from_now(t);
+                heartbeat_timer->expires_from_now(next_wake);
                 heartbeat_timer->async_wait(
                     boost::bind(&ASIOStreamBaseTransport::heartbeat_timer_func,
                                 RR_STATIC_POINTER_CAST<ASIOStreamBaseTransport>(shared_from_this()),
@@ -2284,7 +2361,7 @@ void ASIOStreamBaseTransport::StreamOp_EndSendMessage(const RR_SHARED_PTR<RobotR
             }
             if (!streamop_queue.empty())
             {
-                boost::tuple<std::string, const RR_SHARED_PTR<RRObject>&,
+                boost::tuple<std::string, RR_SHARED_PTR<RRObject>,
                              boost::function<void(const RR_SHARED_PTR<RRObject>&,
                                                   const RR_SHARED_PTR<RobotRaconteurException>&)> >
                     d = streamop_queue.front();
@@ -2326,7 +2403,7 @@ void ASIOStreamBaseTransport::StreamOp_timercallback(RR_WEAK_PTR<ASIOStreamBaseT
 
             while (!t2->streamop_queue.empty())
             {
-                boost::tuple<std::string, const RR_SHARED_PTR<RRObject>&,
+                boost::tuple<std::string, RR_SHARED_PTR<RRObject>,
                              boost::function<void(const RR_SHARED_PTR<RRObject>&,
                                                   const RR_SHARED_PTR<RobotRaconteurException>&)> >
                     d = t2->streamop_queue.front();
@@ -2350,6 +2427,14 @@ RR_INTRUSIVE_PTR<MessageEntry> ASIOStreamBaseTransport::ProcessStreamOpRequest(
         {}
         else if (command == "CreateConnection")
         {
+            // The negotiated capabilities are applied only once the node check below succeeds
+            bool caps_negotiated = false;
+            bool caps_message4 = false;
+            bool caps_string_table4 = false;
+            uint32_t caps_message2_basic = 0;
+            uint32_t caps_message4_basic = 0;
+            std::vector<uint32_t> caps_string_table_flags;
+
             RR_INTRUSIVE_PTR<MessageElement> elem_caps;
             if (request->TryFindElement("capabilities", elem_caps))
             {
@@ -2399,25 +2484,23 @@ RR_INTRUSIVE_PTR<MessageEntry> ASIOStreamBaseTransport::ProcessStreamOpRequest(
                 {
                     message2_basic_caps |= TransportCapabilityCode_MESSAGE2_BASIC_PAGE;
                     ret_caps.push_back(message2_basic_caps);
-                    active_capabilities_message2_basic = message2_basic_caps;
+                    caps_message2_basic = message2_basic_caps;
+                    caps_negotiated = true;
                 }
 
                 if ((message4_basic_caps & TransportCapabilityCode_MESSAGE4_BASIC_ENABLE) && !disable_message4)
                 {
-                    send_version4.store(true);
+                    caps_message4 = true;
                     message4_basic_caps |= TransportCapabilityCode_MESSAGE4_BASIC_PAGE;
                     ret_caps.push_back(message4_basic_caps);
-                    active_capabilities_message4_basic = message4_basic_caps;
+                    caps_message4_basic = message4_basic_caps;
                     if ((message4_string_caps & TransportCapabilityCode_MESSAGE4_STRINGTABLE_ENABLE) &&
                         !disable_string_table)
                     {
                         message4_string_caps |= TransportCapabilityCode_MESSAGE4_STRINGTABLE_PAGE;
-                        std::vector<uint32_t> string_table_flags;
-                        string_table_flags.push_back(message4_string_caps);
-                        string_table4->SetTableFlags(RR_MOVE(string_table_flags));
+                        caps_string_table_flags.push_back(message4_string_caps);
                         ret_caps.push_back(message4_string_caps);
-                        active_capabilities_message4_stringtable = message4_string_caps;
-                        use_string_table4.store(true);
+                        caps_string_table4 = true;
                     }
                 }
 
@@ -2425,28 +2508,59 @@ RR_INTRUSIVE_PTR<MessageEntry> ASIOStreamBaseTransport::ProcessStreamOpRequest(
                                                    "Server transport negotiated capabilities: "
                                                        << ASIOStreamBaseTransport_log_caps(ret_caps)
                                                        << " client requested capabilities: "
-                                                       << ASIOStreamBaseTransport_log_caps(ret_caps));
+                                                       << ASIOStreamBaseTransport_log_caps(caps_array1));
                 mmret->AddElement("capabilities", VectorToRRArray<uint32_t>(ret_caps));
             }
 
             boost::unique_lock<boost::shared_mutex> lock(RemoteNodeID_lock);
+            if (create_connection_complete)
+            {
+                lock.unlock();
+                ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(node, Transport, GetLocalEndpoint(),
+                                                   "CreateConnection received on an established connection");
+                throw ProtocolException("Connection already created");
+            }
+
+            bool node_found = false;
             if (RemoteNodeID.IsAnyNode() || RemoteNodeID == header->SenderNodeID)
             {
                 if (header->ReceiverNodeID.IsAnyNode() &&
                     (header->ReceiverNodeName == "" || header->ReceiverNodeName == GetNode()->NodeName()))
                 {
-                    RemoteNodeID = header->SenderNodeID;
-                    return mmret;
+                    node_found = true;
                 }
 
                 if (header->ReceiverNodeID == GetNode()->NodeID())
                 {
                     if (header->ReceiverNodeName == "" || header->ReceiverNodeName == GetNode()->NodeName())
                     {
-                        RemoteNodeID = header->SenderNodeID;
-                        return mmret;
+                        node_found = true;
                     }
                 }
+            }
+
+            if (node_found)
+            {
+                RemoteNodeID = header->SenderNodeID;
+                create_connection_complete = true;
+                lock.unlock();
+
+                if (caps_negotiated)
+                {
+                    active_capabilities_message2_basic = caps_message2_basic;
+                    if (caps_message4)
+                    {
+                        send_version4.store(true);
+                        active_capabilities_message4_basic = caps_message4_basic;
+                    }
+                    if (caps_string_table4)
+                    {
+                        active_capabilities_message4_stringtable = caps_string_table_flags.at(0);
+                        string_table4->SetTableFlags(RR_MOVE(caps_string_table_flags));
+                        use_string_table4.store(true);
+                    }
+                }
+                return mmret;
             }
 
             lock.unlock();
@@ -2519,6 +2633,8 @@ void ASIOStreamBaseTransport::StreamOpMessageReceived(const RR_INTRUSIVE_PTR<Mes
         if (streamop_waiting)
         {
             streamop_waiting = false;
+            // Close() takes streamop_lock: a close requested by the callback runs after the lock is released
+            bool close_transport = false;
 
             const MessageStringPtr& command = mm->MemberName;
 
@@ -2553,7 +2669,7 @@ void ASIOStreamBaseTransport::StreamOpMessageReceived(const RR_INTRUSIVE_PTR<Mes
                                                        "Error in StreamOp \"" << m->entries.at(0)->MemberName
                                                                               << "\" handler: " << exp.what()
                                                                               << ", closing transport connection");
-                    Close();
+                    close_transport = true;
                 }
             }
             streamop_callback.clear();
@@ -2564,7 +2680,7 @@ void ASIOStreamBaseTransport::StreamOpMessageReceived(const RR_INTRUSIVE_PTR<Mes
             }
             while (!streamop_queue.empty())
             {
-                boost::tuple<std::string, const RR_SHARED_PTR<RRObject>&,
+                boost::tuple<std::string, RR_SHARED_PTR<RRObject>,
                              boost::function<void(const RR_SHARED_PTR<RRObject>&,
                                                   const RR_SHARED_PTR<RobotRaconteurException>&)> >
                     d = streamop_queue.front();
@@ -2578,6 +2694,12 @@ void ASIOStreamBaseTransport::StreamOpMessageReceived(const RR_INTRUSIVE_PTR<Mes
                 {
                     detail::InvokeHandlerWithException(node, d.get<2>(), exp);
                 }
+            }
+
+            if (close_transport)
+            {
+                lock.unlock();
+                Close();
             }
         }
     }
@@ -2757,7 +2879,7 @@ RR_SHARED_PTR<RRObject> ASIOStreamBaseTransport::UnpackStreamOpResponse(const RR
 
             if (message4_basic_caps)
             {
-                active_capabilities_message4_basic = message4_basic_caps | TransportCapabilityCode_MESSAGE2_BASIC_PAGE;
+                active_capabilities_message4_basic = message4_basic_caps | TransportCapabilityCode_MESSAGE4_BASIC_PAGE;
                 send_version4.store(true);
                 if (message4_string_caps)
                 {

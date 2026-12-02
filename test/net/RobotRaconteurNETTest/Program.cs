@@ -14,6 +14,29 @@ using System.Threading.Tasks;
 
 namespace RobotRaconteurNETTest
 {
+// RobotRaconteurNodeSetup creates every ServiceFactory found in the loaded assemblies with the default
+// constructor, so that instance must stay a valid TestService1 factory
+class InvalidDefStringFactory
+    : com.robotraconteur.testing.TestService1.com__robotraconteur__testing__TestService1Factory
+{
+    bool invalid;
+
+    public InvalidDefStringFactory() : this(false)
+    {}
+
+    public InvalidDefStringFactory(bool invalid)
+    {
+        this.invalid = invalid;
+    }
+
+    public override string DefString()
+    {
+        if (!invalid)
+            return base.DefString();
+        return "service example.invaliddef\n\nstdver 0.10\n\nobject O\nproperty !bad\nend\n";
+    }
+}
+
 class TestCustomAuthenticator : IUserAuthenticator
 {
     PasswordFileUserAuthenticator native_authenticator =
@@ -132,6 +155,234 @@ class Program
                 subscription.Close();
             }
             Console.WriteLine("Test completed");
+            return;
+        }
+
+        if (command == "subscription_manager_default_details")
+        {
+            using (var setup = new ClientNodeSetup())
+            {
+                // UrlUsername, UrlCredentials, ServiceTypes and Filter are left at their defaults (null)
+                var details = new ServiceSubscriptionManagerDetails();
+                details.Name = "sub1";
+                details.ConnectionMethod = ServiceSubscriptionManager_CONNECTION_METHOD.CONNECTION_METHOD_URL;
+                details.Urls = new string[] { "rr+tcp://localhost:1/?service=missing" };
+                details.Enabled = false;
+                var manager = new ServiceSubscriptionManager(new ServiceSubscriptionManagerDetails[] { details });
+                RRAssert.IsTrue(manager.GetSubscription("sub1") != null);
+                var details2 = new ServiceSubscriptionManagerDetails();
+                details2.Name = "sub2";
+                details2.Enabled = false;
+                manager.AddSubscription(details2);
+                RRAssert.IsTrue(manager.GetSubscription("sub2") != null);
+                manager.Close();
+            }
+            Console.WriteLine("Test completed");
+            return;
+        }
+
+        if (command == "servicefactory_servicedef_parse_error")
+        {
+            // The definition was stored before it was parsed, so after a parse error the next call returned the
+            // partially parsed definition
+            var f = new InvalidDefStringFactory(true);
+            for (int i = 0; i < 2; i++)
+            {
+                bool err = false;
+                try
+                {
+                    f.ServiceDef();
+                }
+                catch (RobotRaconteurException)
+                {
+                    err = true;
+                }
+                RRAssert.IsTrue(err);
+            }
+            var f2 = new com.robotraconteur.testing.TestService1.com__robotraconteur__testing__TestService1Factory();
+            var d1 = f2.ServiceDef();
+            RRAssert.IsTrue(d1.Name == "com.robotraconteur.testing.TestService1");
+            RRAssert.IsTrue(Object.ReferenceEquals(f2.ServiceDef(), d1));
+            RobotRaconteurNode.s.Shutdown();
+            Console.WriteLine("Test completed");
+            return;
+        }
+
+        if (command == "async_connect_listener_stub")
+        {
+            using (var setup = new ServerNodeSetup("com.robotraconteur.testing.TestService2", 0,
+                                                   RobotRaconteurNodeSetupFlags.ENABLE_TCP_TRANSPORT |
+                                                       RobotRaconteurNodeSetupFlags.TCP_TRANSPORT_START_SERVER))
+            {
+                var port = setup.TcpTransport.GetListenPort();
+                RobotRaconteurTestServiceSupport2 sup = new RobotRaconteurTestServiceSupport2();
+                sup.RegisterServices(setup.TcpTransport);
+                string url = "rr+tcp://localhost:" + port.ToString() + "/?service=RobotRaconteurTestService2";
+
+                // The listener must receive the connected client, as it does with ConnectService
+                object closed_client = null;
+                var closed = new System.Threading.ManualResetEvent(false);
+                RobotRaconteurNode.ClientServiceListenerDelegate listener =
+                    delegate(ServiceStub client, ClientServiceListenerEventType ev, object param)
+                {
+                    if (ev == ClientServiceListenerEventType.ClientClosed)
+                    {
+                        closed_client = client;
+                        closed.Set();
+                    }
+                };
+                var c = RobotRaconteurNode.s.AsyncConnectService(url, null, null, listener, null, 10000).Result;
+                RobotRaconteurNode.s.DisconnectService(c);
+                RRAssert.IsTrue(closed.WaitOne(10000));
+                RRAssert.IsTrue(Object.ReferenceEquals(closed_client, c));
+
+                var c2 =
+                    RobotRaconteurNode.s.AsyncConnectService(new string[] { url }, null, null, listener, null, 10000)
+                        .Result;
+                closed.Reset();
+                RobotRaconteurNode.s.DisconnectService(c2);
+                RRAssert.IsTrue(closed.WaitOne(10000));
+                RRAssert.IsTrue(Object.ReferenceEquals(closed_client, c2));
+            }
+            Console.WriteLine("Test completed");
+            return;
+        }
+
+        if (command == "subscription_manager_remove_no_close")
+        {
+            using (var setup = new ClientNodeSetup())
+            {
+                var details = new ServiceSubscriptionManagerDetails();
+                details.Name = "sub1";
+                details.ConnectionMethod = ServiceSubscriptionManager_CONNECTION_METHOD.CONNECTION_METHOD_URL;
+                details.Urls = new string[] { "rr+tcp://localhost:1/?service=missing" };
+                details.UrlUsername = "";
+                details.Enabled = false;
+                var manager = new ServiceSubscriptionManager(new ServiceSubscriptionManagerDetails[] { details });
+                var s1 = manager.GetSubscription("sub1");
+                RRAssert.IsTrue(s1 != null);
+                // The removed subscription is no longer managed, even when it is left open
+                manager.RemoveSubscription("sub1", false);
+                manager.AddSubscription(details);
+                var s2 = manager.GetSubscription("sub1");
+                RRAssert.IsTrue(s2 != null);
+                RRAssert.IsTrue(!Object.ReferenceEquals(s1, s2));
+                s1.Close();
+                manager.Close();
+            }
+            Console.WriteLine("Test completed");
+            return;
+        }
+
+        if (command == "subscription_connect_failed_throw")
+        {
+            using (var setup = new ClientNodeSetup())
+            {
+                // Nothing listens on port 1: every attempt fails and the handler throws each time
+                var subscription = RobotRaconteurNode.s.SubscribeService("rr+tcp://localhost:1/?service=missing");
+                subscription.ConnectRetryDelay = 100;
+                int count = 0;
+                subscription.ClientConnectFailed += (sub, id, url, err) =>
+                {
+                    System.Threading.Interlocked.Increment(ref count);
+                    throw new InvalidOperationException("handler error");
+                };
+                for (int i = 0; i < 200 && System.Threading.Volatile.Read(ref count) < 3; i++)
+                {
+                    System.Threading.Thread.Sleep(100);
+                }
+                RRAssert.IsTrue(System.Threading.Volatile.Read(ref count) >= 3);
+                subscription.Close();
+            }
+            Console.WriteLine("Test completed");
+            return;
+        }
+
+        if (command == "subscription_disconnect_stub")
+        {
+            using (var setup = new ServerNodeSetup("com.robotraconteur.testing.TestService2", 0,
+                                                   RobotRaconteurNodeSetupFlags.ENABLE_TCP_TRANSPORT |
+                                                       RobotRaconteurNodeSetupFlags.TCP_TRANSPORT_START_SERVER))
+            {
+                var port = setup.TcpTransport.GetListenPort();
+                RobotRaconteurTestServiceSupport2 sup = new RobotRaconteurTestServiceSupport2();
+                sup.RegisterServices(setup.TcpTransport);
+                string url = "rr+tcp://localhost:" + port.ToString() + "/?service=RobotRaconteurTestService2";
+
+                // No ClientDisconnected handler: the stub of a disconnected client must still be dropped
+                var subscription = RobotRaconteurNode.s.SubscribeService(url);
+                var stubs_field = typeof(ServiceSubscription)
+                                      .GetField("client_stubs", System.Reflection.BindingFlags.NonPublic |
+                                                                    System.Reflection.BindingFlags.Instance);
+                var stubs = (Dictionary<int, object>)stubs_field.GetValue(subscription);
+                var c1 = subscription.GetDefaultClientWait(10000);
+                RRAssert.IsTrue(stubs.Count == 1);
+                subscription.UpdateServiceURL(url, null, null, null, true);
+                bool ok = false;
+                for (int i = 0; i < 100; i++)
+                {
+                    object c2;
+                    if (subscription.TryGetDefaultClientWait(out c2, 1000) && !Object.ReferenceEquals(c2, c1))
+                    {
+                        int n;
+                        lock (subscription)
+                        {
+                            n = stubs.Count;
+                        }
+                        if (n == 1)
+                        {
+                            ok = true;
+                            break;
+                        }
+                    }
+                    System.Threading.Thread.Sleep(100);
+                }
+                RRAssert.IsTrue(ok);
+                subscription.Close();
+            }
+            Console.WriteLine("Test completed");
+            return;
+        }
+
+        if (command == "subscription_async_default_client")
+        {
+            using (var setup = new ServerNodeSetup("com.robotraconteur.testing.TestService2", 0,
+                                                   RobotRaconteurNodeSetupFlags.ENABLE_TCP_TRANSPORT |
+                                                       RobotRaconteurNodeSetupFlags.TCP_TRANSPORT_START_SERVER))
+            {
+                var port = setup.TcpTransport.GetListenPort();
+                RobotRaconteurTestServiceSupport2 sup = new RobotRaconteurTestServiceSupport2();
+                sup.RegisterServices(setup.TcpTransport);
+                string url = "rr+tcp://localhost:" + port.ToString() + "/?service=RobotRaconteurTestService2";
+
+                // The stub returned by AsyncGetDefaultClient must be the one the subscription hands out later
+                var subscription = RobotRaconteurNode.s.SubscribeService(url);
+                var c1 = subscription.AsyncGetDefaultClient(10000).Result;
+                var c2 = subscription.GetDefaultClient();
+                RRAssert.IsTrue(Object.ReferenceEquals(c1, c2));
+                foreach (var c3 in subscription.GetConnectedClients().Values)
+                {
+                    RRAssert.IsTrue(Object.ReferenceEquals(c1, c3));
+                }
+
+                // A sub object already returned by an objref must not get a second stub from a sub object
+                // subscription
+                var o4 = ((com.robotraconteur.testing.TestService3.testroot3)c2).get_o4();
+                var so = subscription.SubscribeSubObject("*.o4");
+                var o4b = so.GetDefaultClientWait(10000);
+                RRAssert.IsTrue(Object.ReferenceEquals(o4, o4b));
+                subscription.Close();
+            }
+            Console.WriteLine("Test completed");
+            return;
+        }
+
+        if (command == "exit_without_shutdown")
+        {
+            // Main set an exception handler; returning without RobotRaconteurNode.s.Shutdown() must not crash
+            // when the native node is destroyed at process exit
+            var v = new RobotRaconteurVersion(1, 2, 3, 4);
+            Console.WriteLine("Test completed " + v.ToString());
             return;
         }
 

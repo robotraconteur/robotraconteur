@@ -111,6 +111,11 @@ Sdp_Functions::~Sdp_Functions()
 
 // BluezBluetoothConnector
 
+static void BluezBluetoothConnector_dbus_unref(const RR_SHARED_PTR<DBus_Functions>& f, DBusConnection* conn)
+{
+    f->dbus_connection_unref(conn);
+}
+
 BluezBluetoothConnector::BluezBluetoothConnector(const RR_SHARED_PTR<HardwareTransport>& parent,
                                                  const RR_SHARED_PTR<void>& dbus_f, const RR_SHARED_PTR<void>& sdp_f)
     : BluetoothConnector(parent)
@@ -139,6 +144,10 @@ std::list<sockaddr_rc> BluezBluetoothConnector::GetDeviceAddresses()
         return o;
     }
 
+    // Release the reference from dbus_bus_get on every return
+    RR_SHARED_PTR<DBusConnection> conn_ref(
+        conn, boost::bind(&BluezBluetoothConnector_dbus_unref, dbus_f, RR_BOOST_PLACEHOLDERS(_1)));
+
     dbus_f->dbus_connection_set_exit_on_disconnect(conn, FALSE);
 
     dbus_bool_t hcid_exists = 0;
@@ -158,7 +167,6 @@ std::list<sockaddr_rc> BluezBluetoothConnector::GetDeviceAddresses()
         dbus_f->dbus_message_new_method_call("org.bluez", "/", "org.bluez.Manager", "DefaultAdapter");
     if (message == NULL)
     {
-        dbus_f->dbus_connection_unref(conn);
         return o;
     }
 
@@ -169,7 +177,6 @@ std::list<sockaddr_rc> BluezBluetoothConnector::GetDeviceAddresses()
     if (dbus_f->dbus_error_is_set(&err))
     {
         dbus_f->dbus_error_free(&err);
-        dbus_f->dbus_connection_unref(conn);
         /* No adapter */
         return o;
     }
@@ -179,7 +186,6 @@ std::list<sockaddr_rc> BluezBluetoothConnector::GetDeviceAddresses()
     if (dbus_f->dbus_message_iter_get_arg_type(&reply_iter) != DBUS_TYPE_OBJECT_PATH)
     {
         dbus_f->dbus_message_unref(reply);
-        dbus_f->dbus_connection_unref(conn);
         return o;
     }
 
@@ -189,7 +195,6 @@ std::list<sockaddr_rc> BluezBluetoothConnector::GetDeviceAddresses()
     if (adapter1 == NULL)
     {
         dbus_f->dbus_message_unref(reply);
-        dbus_f->dbus_connection_unref(conn);
         return o;
     }
 
@@ -208,13 +213,6 @@ std::list<sockaddr_rc> BluezBluetoothConnector::GetDeviceAddresses()
     if (dbus_f->dbus_error_is_set(&err))
     {
         dbus_f->dbus_error_free(&err);
-        return o;
-    }
-
-    dbus_f->dbus_message_iter_init(reply, &reply_iter);
-    if (dbus_f->dbus_message_iter_get_arg_type(&reply_iter) != DBUS_TYPE_ARRAY)
-    {
-        dbus_f->dbus_message_unref(reply);
         return o;
     }
 
@@ -401,6 +399,7 @@ std::list<BluezBluetoothConnector::device_info> BluezBluetoothConnector::GetDevi
     sdp_f->sdp_list_free(search_list, NULL);
     sdp_f->sdp_list_free(attrid_list, NULL);
 
+    sdp_list_t* r_list = r;
     for (; r; r = r->next)
     {
 
@@ -439,6 +438,8 @@ std::list<BluezBluetoothConnector::device_info> BluezBluetoothConnector::GetDevi
         sdp_f->sdp_record_free(rec);
     }
 
+    // The records were freed in the loop; free the list nodes
+    sdp_f->sdp_list_free(r_list, NULL);
     sdp_f->sdp_close(session);
     return o;
 }
@@ -559,9 +560,14 @@ void HardwareTransport_linux_discovery::NetlinkMessageReceived(const boost::syst
 
     if (ec || bytes_transferred == 0)
     {
-        if (running)
+        // Errors such as ENOBUFS (uevent buffer overflow) must not stop the receive loop
+        if (running && ec != boost::asio::error::operation_aborted && netlink_sock && netlink_sock->is_open())
         {
-            throw OperationFailedException("Failure reading for device changes");
+            netlink_sock->async_receive(
+                boost::asio::buffer(msg.get(), NL_MAX_PAYLOAD),
+                boost::bind(&HardwareTransport_linux_discovery::NetlinkMessageReceived,
+                            RR_STATIC_POINTER_CAST<HardwareTransport_linux_discovery>(shared_from_this()),
+                            boost::asio::placeholders::error, boost::asio::placeholders::bytes_transferred));
         }
         return;
     }

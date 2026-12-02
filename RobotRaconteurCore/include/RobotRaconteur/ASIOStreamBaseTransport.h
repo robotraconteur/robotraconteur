@@ -73,6 +73,8 @@ class ASIOStreamBaseTransport : public ITransportConnection, public RR_ENABLE_SH
 
     boost::atomic<boost::posix_time::ptime> tlastsend;
     boost::atomic<boost::posix_time::ptime> tlastrecv;
+    // When the last heartbeat was queued (tlastsend only changes when a send completes)
+    boost::atomic<boost::posix_time::ptime> tlastheartbeat;
 
     boost::array<uint8_t, 8> streammagic;
     uint32_t recv_message_size;
@@ -110,7 +112,7 @@ class ASIOStreamBaseTransport : public ITransportConnection, public RR_ENABLE_SH
     boost::function<void(const RR_SHARED_PTR<RRObject>&, const RR_SHARED_PTR<RobotRaconteurException>&)>
         streamop_callback;
     std::queue<boost::tuple<
-        std::string, const RR_SHARED_PTR<RRObject>&,
+        std::string, RR_SHARED_PTR<RRObject>,
         boost::function<void(const RR_SHARED_PTR<RRObject>&, const RR_SHARED_PTR<RobotRaconteurException>&)> > >
         streamop_queue;
 
@@ -164,6 +166,9 @@ class ASIOStreamBaseTransport : public ITransportConnection, public RR_ENABLE_SH
     uint32_t active_capabilities_message2_basic;
     uint32_t active_capabilities_message4_basic;
     uint32_t active_capabilities_message4_stringtable;
+
+    // Server: a CreateConnection request has been accepted (protected by RemoteNodeID_lock)
+    bool create_connection_complete;
 
     ASIOStreamBaseTransport(const RR_SHARED_PTR<RobotRaconteurNode>& node);
 

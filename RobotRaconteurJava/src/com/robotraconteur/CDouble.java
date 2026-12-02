@@ -20,4 +20,10 @@ public class CDouble
         }
         return false;
     }
+
+    // Consistent with equals, which compares with ==: 0.0 and -0.0 are equal, so they must hash the same
+    @Override public int hashCode()
+    {
+        return 31 * Double.hashCode(real == 0.0 ? 0.0 : real) + Double.hashCode(imag == 0.0 ? 0.0 : imag);
+    }
 }

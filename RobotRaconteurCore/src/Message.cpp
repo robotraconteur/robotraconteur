@@ -151,11 +151,7 @@ uint32_t Message::ComputeSize4()
 
     header->UpdateHeader4(boost::numeric_cast<uint32_t>(s), boost::numeric_cast<uint16_t>(entries.size()));
 
-    uint32_t s1 = header->MessageSize;
-
-    if (s1 > std::numeric_limits<uint32_t>::max())
-        throw ProtocolException("Message exceeds maximum length");
-    return boost::numeric_cast<uint32_t>(s1);
+    return header->MessageSize;
 }
 
 void Message::Write4(ArrayBinaryWriter& w)
@@ -401,6 +397,8 @@ void MessageHeader::UpdateHeader4(uint32_t message_entry_size, uint16_t entry_co
 
     EntryCount = entry_count;
     HeaderSize = ComputeSize4();
+    if (message_entry_size > std::numeric_limits<uint32_t>::max() - HeaderSize)
+        throw ProtocolException("Message exceeds maximum length");
     MessageSize = message_entry_size + HeaderSize;
 }
 
@@ -863,11 +861,11 @@ void MessageEntry::UpdateData4()
 
     if (Extended.empty())
     {
-        EntryFlags &= ~MessageFlags_EXTENDED;
+        EntryFlags &= ~MessageEntryFlags_EXTENDED;
     }
     else
     {
-        EntryFlags |= MessageFlags_EXTENDED;
+        EntryFlags |= MessageEntryFlags_EXTENDED;
     }
 
     EntrySize = ComputeSize4();
@@ -919,7 +917,7 @@ void MessageEntry::Write4(ArrayBinaryWriter& w)
         w.WriteString8WithXLen(MetaData);
     }
 
-    if (EntryFlags & MessageFlags_EXTENDED)
+    if (EntryFlags & MessageEntryFlags_EXTENDED)
     {
         w.WriteUintX(Extended.size());
         if (!Extended.empty())
@@ -987,7 +985,7 @@ void MessageEntry::Read4(ArrayBinaryReader& r)
         MetaData = r.ReadString8(metadata_s);
     }
 
-    if (EntryFlags & MessageFlags_EXTENDED)
+    if (EntryFlags & MessageEntryFlags_EXTENDED)
     {
         size_t l = r.ReadUintX();
         if (l > static_cast<size_t>(r.DistanceFromLimit()))
@@ -1877,6 +1875,7 @@ RR_INTRUSIVE_PTR<Message> ShallowCopyMessage(const RR_INTRUSIVE_PTR<Message>& m)
         h2->MessageID = h->MessageID;
         h2->MessageResID = h->MessageResID;
         h2->StringTable = h->StringTable;
+        h2->Priority = h->Priority;
         h2->Extended = h->Extended;
         m2->header = h2;
     }

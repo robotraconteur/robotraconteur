@@ -550,9 +550,21 @@ class ROBOTRACONTEUR_CORE_API GeneratorServerBase : private boost::noncopyable
             return;
         }
 
-        RR_INTRUSIVE_PTR<MessageElement> v3 =
-            CreateMessageElement("", skel1->RRGetNode()->template PackAnyType<typename RRPrimUtil<Return>::BoxedType>(
-                                         RRPrimUtil<Return>::PrePack(v2)));
+        RR_INTRUSIVE_PTR<MessageElement> v3;
+        try
+        {
+            v3 = CreateMessageElement("",
+                                      skel1->RRGetNode()->template PackAnyType<typename RRPrimUtil<Return>::BoxedType>(
+                                          RRPrimUtil<Return>::PrePack(v2)));
+        }
+        catch (std::exception& exp)
+        {
+            // Reply with the error: an exception thrown here would go to the generator's caller, and the client
+            // would wait for a reply until its request timed out
+            GeneratorServerBase::EndAsyncCallNext(skel, RR_INTRUSIVE_PTR<MessageElement>(),
+                                                  RobotRaconteurExceptionUtil::ExceptionToSharedPtr(exp), index, m, ep);
+            return;
+        }
         GeneratorServerBase::EndAsyncCallNext(skel, v3, err, index, m, ep);
     }
 

@@ -39,6 +39,8 @@ class ServiceSubscription_client : private boost::noncopyable
 
     boost::initialized<bool> connecting;
     boost::initialized<uint32_t> error_count;
+    // Set when ConnectRetry stopped retrying after too many errors
+    boost::initialized<bool> gave_up;
 
     std::string username;
     RR_INTRUSIVE_PTR<RRMap<std::string, RRValue> > credentials;

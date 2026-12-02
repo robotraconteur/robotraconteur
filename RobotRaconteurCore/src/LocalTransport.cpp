@@ -32,7 +32,7 @@
 #include <boost/assign/list_of.hpp>
 
 #ifdef ROBOTRACONTEUR_WINDOWS
-#include <Shlobj.h>
+#include <shlobj.h>
 #else
 #include <unistd.h>
 #include <sys/file.h>
@@ -598,6 +598,15 @@ void LocalTransport::StartServerAsNodeName(boost::string_ref name, bool public_)
         return;
     }
 
+    if (TransportID == 0)
+    {
+        ROBOTRACONTEUR_LOG_WARNING_COMPONENT(
+            node, Transport, -1,
+            "LocalTransport server started before the transport was registered with the "
+            "node. Call RobotRaconteurNode::RegisterTransport() before starting the "
+            "server: client connections are refused until the transport is registered");
+    }
+
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT(node, Transport, -1,
                                        "LocalTransport starting server with NodeName \"" << name << "\"");
 
@@ -800,6 +809,15 @@ void LocalTransport::StartServerAsNodeID(const NodeID& nodeid1, bool public_)
                 throw;
         }
         return;
+    }
+
+    if (TransportID == 0)
+    {
+        ROBOTRACONTEUR_LOG_WARNING_COMPONENT(
+            node, Transport, -1,
+            "LocalTransport server started before the transport was registered with the "
+            "node. Call RobotRaconteurNode::RegisterTransport() before starting the "
+            "server: client connections are refused until the transport is registered");
     }
 
     const NodeID& nodeid = nodeid1;
@@ -1362,6 +1380,25 @@ void LocalTransportConnection::MessageReceived(const RR_INTRUSIVE_PTR<Message>& 
     RR_SHARED_PTR<LocalTransport> p = parent.lock();
     if (!p)
         return;
+
+    // A connection carries one client/service endpoint pair. Refuse a second connect request, closing the connection
+    // as the check after SpecialRequest does, before SpecialRequest creates a server endpoint nothing could reach
+    if (m->entries.size() == 1 && (m->entries[0]->EntryType == MessageEntryType_ConnectClient ||
+                                   m->entries[0]->EntryType == MessageEntryType_ConnectClientCombined))
+    {
+        bool already_connected = false;
+        {
+            boost::shared_lock<boost::shared_mutex> lock(RemoteNodeID_lock);
+            already_connected = (m_LocalEndpoint != 0);
+        }
+        if (already_connected)
+        {
+            ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(node, Transport, m_LocalEndpoint,
+                                               "Connect request received on a connected transport, closing");
+            Close();
+            return;
+        }
+    }
 
     RR_INTRUSIVE_PTR<Message> ret = p->SpecialRequest(m, shared_from_this());
     if (ret != 0)

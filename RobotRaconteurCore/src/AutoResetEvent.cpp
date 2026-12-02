@@ -18,8 +18,10 @@
 
 #include "RobotRaconteur/AutoResetEvent.h"
 
+#include <boost/chrono/chrono.hpp>
+
 #ifdef ROBOTRACONTEUR_WINDOWS
-#include <Windows.h>
+#include <windows.h>
 #endif
 
 namespace RobotRaconteur
@@ -132,14 +134,17 @@ bool AutoResetEvent::WaitOne(int32_t timeout)
         return true;
     }
 
-    boost::system_time const timeout1 =
-        boost::posix_time::microsec_clock::universal_time() + boost::posix_time::milliseconds(timeout);
+    // Measure the timeout on the steady clock: a deadline on the wall clock moves when the system time is changed,
+    // so a backward step would stretch the wait
+    boost::chrono::steady_clock::time_point const deadline =
+        boost::chrono::steady_clock::now() + boost::chrono::milliseconds(timeout);
     boost::unique_lock<boost::mutex> lock(m_mutex);
     while (!m_bSet)
     {
-        m_setCondition.timed_wait(lock, timeout1);
-        if (!m_bSet && boost::posix_time::microsec_clock::universal_time() > timeout1)
+        boost::chrono::steady_clock::time_point const now = boost::chrono::steady_clock::now();
+        if (now >= deadline)
             return false;
+        m_setCondition.wait_for(lock, deadline - now);
     }
 
     m_bSet = false;

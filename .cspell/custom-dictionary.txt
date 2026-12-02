@@ -16,6 +16,7 @@ rrconfiguretest
 wason
 subsasgn
 SQOS
+Blazor
 Bluez
 skel
 innerskel
@@ -112,6 +113,7 @@ indexa
 indexb
 nolintnextline
 sslv
+tlastheartbeat
 tlastrecv
 quic
 wstest
@@ -306,7 +308,10 @@ myhex
 myint
 myneg
 mystr
+ncdiscnoreply
 ncdiscthrow
+ncdisctimeout
+ncfindnoreply
 ncfastfail
 nopen
 nosuch
@@ -314,3 +319,14 @@ Reauthentication
 rrmutex
 rrtest
 vnull
+secur
+sddl
+emsdk
+lwebsocket
+DHAVE
+embind
+giveup
+asfortranarray
+rrnamedarray
+ISFORTRAN
+streamop

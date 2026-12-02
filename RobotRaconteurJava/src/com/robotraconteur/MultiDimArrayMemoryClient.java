@@ -10,6 +10,11 @@ public class MultiDimArrayMemoryClient<T> extends MultiDimArrayMemory<T>
         this.innermem = innermem;
     }
 
+    @Override public void attach(MultiDimArray memory)
+    {
+        throw new IllegalStateException("Invalid for memory client");
+    }
+
     @Override public long dimCount()
     {
 

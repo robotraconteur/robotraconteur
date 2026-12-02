@@ -405,13 +405,9 @@ def InitStub(stub):
                 w._obj = outerstub
 
         director = WrappedServiceStubDirectorPython(outerstub, stub)
+        # Disown before passing it on: the stub can release the director from another thread as soon as it has it
+        director.__disown__()
         stub.SetRRDirector(director, 0)
-        director_lock = stub.GetRRDirectorLock()
-        try:
-            if director_lock.valid():
-                director.__disown__()
-        finally:
-            del director_lock
 
         stub.SetPyStub(outerstub)
 
@@ -1025,8 +1021,8 @@ class PipeAsyncConnectHandlerImpl(RobotRaconteurPython.AsyncPipeEndpointReturnDi
             outerendpoint = PipeEndpoint(
                 innerendpoint, self.__innerpipe.Type, self.__obj)
             director = PipeEndpointDirector(outerendpoint)
-            innerendpoint.SetRRDirector(director, 0)
             director.__disown__()
+            innerendpoint.SetRRDirector(director, 0)
         except Exception as err2:
             self._handler(None, err2)
             return
@@ -1091,8 +1087,8 @@ class Pipe(object):
         outerendpoint = PipeEndpoint(
             innerendpoint, self._innerpipe.Type, self._obj)
         director = PipeEndpointDirector(outerendpoint)
-        innerendpoint.SetRRDirector(director, 0)
         director.__disown__()
+        innerendpoint.SetRRDirector(director, 0)
         return outerendpoint
 
     def AsyncConnect(self, *args):
@@ -1177,8 +1173,8 @@ class Pipe(object):
     def PipeConnectCallback(self, c):
         wrappedp = WrappedPipeServerConnectDirectorPython(
             self, self._innerpipe.Type, c)
-        self._innerpipe.SetWrappedPipeConnectCallback(wrappedp, 0)
         wrappedp.__disown__()
+        self._innerpipe.SetWrappedPipeConnectCallback(wrappedp, 0)
 
     def GetNode(self):
         return self._innerpipe.GetNode()
@@ -1195,8 +1191,8 @@ class WrappedPipeServerConnectDirectorPython(RobotRaconteurPython.WrappedPipeSer
 
         outerendpoint = PipeEndpoint(innerendpoint, self.type)
         director = PipeEndpointDirector(outerendpoint)
-        innerendpoint.SetRRDirector(director, 0)
         director.__disown__()
+        innerendpoint.SetRRDirector(director, 0)
         self.callback(outerendpoint)
 
 
@@ -1567,8 +1563,8 @@ class WireAsyncConnectHandlerImpl(RobotRaconteurPython.AsyncWireConnectionReturn
                 innerendpoint, self.__innerpipe.Type, self.__obj)
             director = WireConnectionDirector(
                 outerendpoint, self.__innerpipe.Type, self.__obj, innerendpoint)
-            innerendpoint.SetRRDirector(director, 0)
             director.__disown__()
+            innerendpoint.SetRRDirector(director, 0)
         except Exception as err2:
             self._handler(None, err2)
             return
@@ -1699,8 +1695,8 @@ class Wire(object):
             innerendpoint, self._innerpipe.Type, self._obj)
         director = WireConnectionDirector(
             outerendpoint, self._innerpipe.Type, self._obj, innerendpoint)
-        innerendpoint.SetRRDirector(director, 0)
         director.__disown__()
+        innerendpoint.SetRRDirector(director, 0)
         return outerendpoint
 
     def AsyncConnect(self, handler, timeout=RobotRaconteurPython.RR_TIMEOUT_INFINITE):
@@ -1769,8 +1765,8 @@ class Wire(object):
     def WireConnectCallback(self, c):
         wrappedp = WrappedWireServerConnectDirectorPython(
             self, self._innerpipe.Type, c)
-        self._innerpipe.SetWrappedWireConnectCallback(wrappedp, 0)
         wrappedp.__disown__()
+        self._innerpipe.SetWrappedWireConnectCallback(wrappedp, 0)
 
     def PeekInValue(self):
         """
@@ -1905,8 +1901,8 @@ class Wire(object):
     def PeekInValueCallback(self, c):
         cb = WrappedWireServerPeekValueDirectorImpl(
             c, self._innerpipe, self._obj)
-        self._innerpipe.SetPeekInValueCallback(cb, 0)
         cb.__disown__()
+        self._innerpipe.SetPeekInValueCallback(cb, 0)
 
     @property
     def PeekOutValueCallback(self):
@@ -1935,8 +1931,8 @@ class Wire(object):
     def PeekOutValueCallback(self, c):
         cb = WrappedWireServerPeekValueDirectorImpl(
             c, self._innerpipe, self._obj)
-        self._innerpipe.SetPeekOutValueCallback(cb, 0)
         cb.__disown__()
+        self._innerpipe.SetPeekOutValueCallback(cb, 0)
 
     @property
     def PokeOutValueCallback(self):
@@ -1966,8 +1962,8 @@ class Wire(object):
     def PokeOutValueCallback(self, c):
         cb = WrappedWireServerPokeValueDirectorImpl(
             c, self._innerpipe, self._obj)
-        self._innerpipe.SetPokeOutValueCallback(cb, 0)
         cb.__disown__()
+        self._innerpipe.SetPokeOutValueCallback(cb, 0)
 
     def GetNode(self):
         return self._innerpipe.GetNode()
@@ -1985,8 +1981,8 @@ class WrappedWireServerConnectDirectorPython(RobotRaconteurPython.WrappedWireSer
         outerendpoint = WireConnection(innerendpoint, self.type)
         director = WireConnectionDirector(
             outerendpoint, self.type, innerep=innerendpoint)
-        innerendpoint.SetRRDirector(director, 0)
         director.__disown__()
+        innerendpoint.SetRRDirector(director, 0)
         self.callback(outerendpoint)
 
 
@@ -2114,6 +2110,9 @@ class PodArrayMemoryClient_bufferdirector(RobotRaconteurPython.WrappedPodArrayMe
         m.DataCount = len(res1.Elements)
 
         res1 = UnpackMessageElement(m, self._type, self._obj, self._node)
+        # A reply of another length would be broadcast (one element) or raise a numpy error
+        if len(res1) != count:
+            raise RobotRaconteurPythonError.DataTypeException("Invalid memory read return")
         self._buffer[bufferpos:(bufferpos + count)] = res1
 
     def PackWriteRequest(self, bufferpos, count):
@@ -2164,6 +2163,9 @@ class PodMultiDimArrayMemoryClient_bufferdirector(RobotRaconteurPython.WrappedPo
         m.DataCount = len(res1.Elements)
 
         res2 = UnpackMessageElement(m, self._type, self._obj, self._node)
+        # A reply of another shape would be broadcast or raise a numpy error
+        if tuple(res2.shape) != tuple(count):
+            raise RobotRaconteurPythonError.DataTypeException("Invalid memory read return")
         bufind = [(slice(bufferpos[i], (bufferpos[i] + count[i])))
                   for i in range(len(count))]
         self._buffer[tuple(bufind)] = res2
@@ -2222,6 +2224,9 @@ class NamedArrayMemoryClient_bufferdirector(RobotRaconteurPython.WrappedNamedArr
         m.DataCount = len(res1.Elements)
 
         res1 = UnpackMessageElement(m, self._type, self._obj, self._node)
+        # A reply of another length would be broadcast (one element) or raise a numpy error
+        if len(res1) != count:
+            raise RobotRaconteurPythonError.DataTypeException("Invalid memory read return")
         self._buffer[bufferpos:(bufferpos + count)] = res1
 
     def PackWriteRequest(self, bufferpos, count):
@@ -2272,6 +2277,9 @@ class NamedMultiDimArrayMemoryClient_bufferdirector(RobotRaconteurPython.Wrapped
         m.DataCount = len(res1.Elements)
 
         res2 = UnpackMessageElement(m, self._type, self._obj, self._node)
+        # A reply of another shape would be broadcast or raise a numpy error
+        if tuple(res2.shape) != tuple(count):
+            raise RobotRaconteurPythonError.DataTypeException("Invalid memory read return")
         bufind = [(slice(bufferpos[i], (bufferpos[i] + count[i])))
                   for i in range(len(count))]
         self._buffer[tuple(bufind)] = res2
@@ -2578,8 +2586,8 @@ class WrappedServiceSkelDirectorPython(RobotRaconteurPython.WrappedServiceSkelDi
                 gen_param_type = type2.Parameters[-1]
             gen = WrappedGeneratorServerDirectorPython(
                 ret, gen_return_type, gen_param_type, self.skel.RRGetNode())
-            ind = self.skel.RegisterGeneratorServer(type2.Name, gen)
             gen.__disown__()
+            ind = self.skel.RegisterGeneratorServer(type2.Name, gen)
             return PackMessageElement(ind, "int32 index", node=self.skel.RRGetNode())
 
         if (ret is None):
@@ -2601,8 +2609,8 @@ class WrappedServiceSkelDirectorPython(RobotRaconteurPython.WrappedServiceSkelDi
             obj, objecttype = getattr(self.obj, 'get_' + name)()
 
         director = WrappedServiceSkelDirectorPython(obj)
-        rrobj = RobotRaconteurPython.WrappedRRObject(objecttype, director, 0)
         director.__disown__()
+        rrobj = RobotRaconteurPython.WrappedRRObject(objecttype, director, 0)
         return rrobj
 
     def _GetArrayMemory(self, name):
@@ -3306,8 +3314,8 @@ class PipeBroadcaster(object):
         :type f: Callable[[RobotRaconteur.PipeBroadcaster,int,int],bool]
         """
         p = WrappedPipeBroadcasterPredicateDirectorPython(f)
-        self._innerpipe.SetPredicateDirector(p, 0)
         p.__disown__()
+        self._innerpipe.SetPredicateDirector(p, 0)
 
     @property
     def MaxBacklog(self):
@@ -3437,8 +3445,8 @@ class WireBroadcaster(object):
         :type f: Callable[[RobotRaconteur.WireBroadcaster,int],bool]
         """
         p = WrappedWireBroadcasterPredicateDirectorPython(f)
-        self._innerpipe.SetPredicateDirector(p, 0)
         p.__disown__()
+        self._innerpipe.SetPredicateDirector(p, 0)
 
     @property
     def OutValueLifespan(self):
@@ -3483,8 +3491,8 @@ class WireBroadcaster(object):
     def PeekInValueCallback(self, c):
         cb = WrappedWireBroadcasterPeekValueDirectorImpl(
             c, self._type, self._node, self._obj)
-        self._innerpipe.SetPeekInValueCallback(cb, 0)
         cb.__disown__()
+        self._innerpipe.SetPeekInValueCallback(cb, 0)
 
 
 class WrappedWireUnicastReceiverInValueChangedImpl(RobotRaconteurPython.WrappedWireServerPokeValueDirector):
@@ -3544,8 +3552,8 @@ class WireUnicastReceiver(object):
         self._type = wire._innerpipe.Type
         self._InValueChanged = EventHook()
         cb = WrappedWireUnicastReceiverInValueChangedImpl(self)
-        self._innerpipe.AddInValueChangedListener(cb, 0)
         cb.__disown__()
+        self._innerpipe.AddInValueChangedListener(cb, 0)
 
     @property
     def InValue(self):
@@ -4057,8 +4065,8 @@ class ServiceInfo2Subscription(object):
         self._ServiceDetected = EventHook()
         self._ServiceLost = EventHook()
         director = WrappedServiceInfo2SubscriptionDirectorPython(self)
-        subscription.SetRRDirector(director, 0)
         director.__disown__()
+        subscription.SetRRDirector(director, 0)
 
     def GetDetectedServiceInfo2(self):
         """
@@ -4217,8 +4225,8 @@ class ServiceSubscription(object):
         self._ClientDisconnected = EventHook()
         self._ClientConnectFailed = EventHook()
         director = WrappedServiceSubscriptionDirectorPython(self)
-        subscription.SetRRDirector(director, 0)
         director.__disown__()
+        subscription.SetRRDirector(director, 0)
 
     def _GetClientStub(self, innerstub):
         if (innerstub is None):
@@ -4619,8 +4627,8 @@ class WireSubscription(object):
     def __init__(self, subscription):
         self._subscription = subscription
         director = WrappedWireSubscriptionDirectorPython(self)
-        subscription.SetRRDirector(director, 0)
         director.__disown__()
+        subscription.SetRRDirector(director, 0)
         self._WireValueChanged = EventHook()
 
     def _UnpackValue(self, m):
@@ -4833,8 +4841,8 @@ class PipeSubscription(object):
     def __init__(self, subscription):
         self._subscription = subscription
         director = WrappedPipeSubscriptionDirectorPython(self)
-        subscription.SetRRDirector(director, 0)
         director.__disown__()
+        subscription.SetRRDirector(director, 0)
         self._PipePacketReceived = EventHook()
 
     def _UnpackValue(self, m):
@@ -5106,8 +5114,8 @@ def _SubscribeService_LoadFilter(node, filter_):
         if (filter_.Predicate is not None):
             director = WrappedServiceSubscriptionFilterPredicateDirectorPython(
                 filter_.Predicate)
-            filter2.SetRRPredicateDirector(director, 0)
             director.__disown__()
+            filter2.SetRRPredicateDirector(director, 0)
     return filter2
 
 
@@ -5788,8 +5796,8 @@ class UserLogRecordHandler(RobotRaconteurPython.UserLogRecordHandlerBase):
     def __init__(self, handler):
         super(UserLogRecordHandler, self).__init__()
         director = UserLogRecordHandlerDirectorPython(handler)
-        self._SetHandler(director, 0)
         director.__disown__()
+        self._SetHandler(director, 0)
 
 
 class TapFileReader(object):

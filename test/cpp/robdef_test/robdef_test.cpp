@@ -491,3 +491,469 @@ int main(int argc, char* argv[])
 
     return RUN_ALL_TESTS();
 }
+
+TEST(RobDef, LineContinuationLineNumbers)
+{
+    // The lines joined by a line continuation were counted as one line, so every later line number was low
+    std::string def_text = "service example.continuation\n" // 1
+                           "\n"                             // 2
+                           "stdver 0.10\n"                  // 3
+                           "\n"                             // 4
+                           "constant double[] c {1, \\\n"   // 5
+                           " 2}\n"                          // 6
+                           "object O\n"                     // 7
+                           "function void f(double a, \\\n" // 8
+                           "  double b, \\\n"               // 9
+                           "  double c)\n"                  // 10
+                           "property double p\n"            // 11
+                           "end\n";                         // 12
+    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+    ASSERT_NO_THROW(def->FromString(def_text));
+    ASSERT_EQ(def->Objects.size(), 1u);
+    EXPECT_EQ(def->Objects[0]->ParseInfo.LineNumber, 7);
+    ASSERT_EQ(def->Objects[0]->Members.size(), 2u);
+
+    RR_SHARED_PTR<ServiceDefinition> def2 = RR_MAKE_SHARED<ServiceDefinition>();
+    try
+    {
+        def2->FromString(def_text + "struct S\nfield !bad\nend\n");
+        FAIL() << "Expected ServiceDefinitionParseException";
+    }
+    catch (ServiceDefinitionParseException& e)
+    {
+        EXPECT_EQ(e.ParseInfo.LineNumber, 14);
+    }
+}
+
+TEST(RobDef, RecursionCheckUsesQualifiedNames)
+{
+    // A pod or namedarray that contains a type with the same name from another service definition is not
+    // recursive
+    RR_SHARED_PTR<ServiceDefinition> def1 = RR_MAKE_SHARED<ServiceDefinition>();
+    ASSERT_NO_THROW(def1->FromString("service example.samename1\n\nstdver 0.10\n\n"
+                                     "pod A\nfield double x\nend\n\n"
+                                     "namedarray V\nfield double x\nfield double y\nend\n"));
+    RR_SHARED_PTR<ServiceDefinition> def2 = RR_MAKE_SHARED<ServiceDefinition>();
+    ASSERT_NO_THROW(def2->FromString("service example.samename2\n\nstdver 0.10\n\nimport example.samename1\n\n"
+                                     "pod A\nfield example.samename1.A a\nend\n\n"
+                                     "namedarray V\nfield example.samename1.V v\nfield double z\nend\n"));
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+    defs.push_back(def1);
+    defs.push_back(def2);
+    EXPECT_NO_THROW(VerifyServiceDefinitions(defs));
+    EXPECT_EQ(GetNamedArrayElementTypeAndCount(def2->NamedArrays.at(0), defs).get<1>(), 3u);
+
+    // Recursion is still detected
+    RR_SHARED_PTR<ServiceDefinition> def3 = RR_MAKE_SHARED<ServiceDefinition>();
+    ASSERT_NO_THROW(def3->FromString("service example.samename3\n\nstdver 0.10\n\n"
+                                     "pod A\nfield B b\nend\n\npod B\nfield A a\nend\n"));
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs3;
+    defs3.push_back(def3);
+    EXPECT_THROW(VerifyServiceDefinitions(defs3), ServiceDefinitionVerifyException);
+    RR_SHARED_PTR<ServiceDefinition> def4 = RR_MAKE_SHARED<ServiceDefinition>();
+    ASSERT_NO_THROW(def4->FromString("service example.samename4\n\nstdver 0.10\n\n"
+                                     "namedarray V\nfield W w\nend\n\nnamedarray W\nfield V v\nend\n"));
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs4;
+    defs4.push_back(def4);
+    EXPECT_THROW(VerifyServiceDefinitions(defs4), ServiceDefinitionVerifyException);
+}
+
+TEST(RobDef, EnumImplicitValueOverflow)
+{
+    // The implicit value after 2147483647 overflowed int32_t
+    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+    EXPECT_THROW(def->FromString("service example.enumoverflow\n\nstdver 0.10\n\nenum E\na = 2147483647,\nb\nend\n"),
+                 ServiceDefinitionParseException);
+    RR_SHARED_PTR<ServiceDefinition> def2 = RR_MAKE_SHARED<ServiceDefinition>();
+    ASSERT_NO_THROW(
+        def2->FromString("service example.enumoverflow\n\nstdver 0.10\n\nenum E\na = 2147483646,\nb\nend\n"));
+    EXPECT_EQ(def2->Enums.at(0)->Values.at(1).Value, 2147483647);
+}
+
+TEST(RobDef, NamedArrayElementCountNotZero)
+{
+    // A zero length field gave the namedarray an element count of zero
+    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+    ASSERT_NO_THROW(
+        def->FromString("service example.namedarrayzero\n\nstdver 0.10\n\nnamedarray N\nfield double[0] a\nend\n"));
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+    defs.push_back(def);
+    EXPECT_THROW(GetNamedArrayElementTypeAndCount(def->NamedArrays.at(0), defs), ServiceDefinitionException);
+    EXPECT_THROW(VerifyServiceDefinitions(defs), ServiceDefinitionVerifyException);
+
+    // 65536^4 elements wrapped to an element count of zero
+    RR_SHARED_PTR<ServiceDefinition> def2 = RR_MAKE_SHARED<ServiceDefinition>();
+    ASSERT_NO_THROW(def2->FromString("service example.namedarraywrap\n\nstdver 0.10\n\n"
+                                     "namedarray N1\nfield double[65536] a\nend\n"
+                                     "namedarray N2\nfield N1[65536] a\nend\n"
+                                     "namedarray N3\nfield N2[65536] a\nend\n"
+                                     "namedarray N4\nfield N3[65536] a\nend\n"));
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs2;
+    defs2.push_back(def2);
+    if (sizeof(size_t) == 8)
+    {
+        boost::tuple<DataTypes, size_t> c3 = GetNamedArrayElementTypeAndCount(def2->NamedArrays.at(2), defs2);
+        EXPECT_EQ(c3.get<1>(), static_cast<size_t>(1) << 48);
+    }
+    EXPECT_THROW(GetNamedArrayElementTypeAndCount(def2->NamedArrays.at(3), defs2), ServiceDefinitionException);
+    EXPECT_THROW(VerifyServiceDefinitions(defs2), ServiceDefinitionVerifyException);
+
+    // Ordinary namedarrays are unchanged
+    RR_SHARED_PTR<ServiceDefinition> def3 = RR_MAKE_SHARED<ServiceDefinition>();
+    ASSERT_NO_THROW(def3->FromString("service example.validnamedarray\n\nstdver 0.10\n\n"
+                                     "namedarray V\nfield double x\nfield double[3] y\nend\n"
+                                     "namedarray T\nfield V[2] v\nfield V w\nfield double s\nend\n"));
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs3;
+    defs3.push_back(def3);
+    EXPECT_NO_THROW(VerifyServiceDefinitions(defs3));
+    EXPECT_EQ(GetNamedArrayElementTypeAndCount(def3->NamedArrays.at(1), defs3).get<1>(), 13u);
+}
+
+static bool RobDefTest_ParseMember(const std::string& member, std::vector<std::string>* modifiers = NULL,
+                                   size_t* param_count = NULL)
+{
+    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+    try
+    {
+        def->FromString("service example.commalist\n\nstdver 0.10\n\nobject O\n" + member + "\nend\n");
+    }
+    catch (ServiceDefinitionParseException&)
+    {
+        return false;
+    }
+    RR_SHARED_PTR<MemberDefinition> m = def->Objects.at(0)->Members.at(0);
+    if (modifiers)
+        *modifiers = m->Modifiers;
+    RR_SHARED_PTR<FunctionDefinition> f = RR_DYNAMIC_POINTER_CAST<FunctionDefinition>(m);
+    if (param_count && f)
+        *param_count = f->Parameters.size();
+    return true;
+}
+
+TEST(RobDef, MemberCommaLists)
+{
+    // The accepted forms of parameter and modifier lists
+    size_t param_count = 100;
+    EXPECT_TRUE(RobDefTest_ParseMember("function void f()", NULL, &param_count));
+    EXPECT_EQ(param_count, 0u);
+    EXPECT_TRUE(RobDefTest_ParseMember("function void f(  )", NULL, &param_count));
+    EXPECT_EQ(param_count, 0u);
+    EXPECT_TRUE(
+        RobDefTest_ParseMember("function void f( double a ,double[3,3] b,  varvalue{string} c )", NULL, &param_count));
+    EXPECT_EQ(param_count, 3u);
+    EXPECT_FALSE(RobDefTest_ParseMember("function void f(double a,)"));
+    EXPECT_FALSE(RobDefTest_ParseMember("function void f(double a, )"));
+    EXPECT_FALSE(RobDefTest_ParseMember("function void f(,double a)"));
+    EXPECT_FALSE(RobDefTest_ParseMember("function void f(double a,,double b)"));
+    EXPECT_FALSE(RobDefTest_ParseMember("function void f(double a double b)"));
+    EXPECT_FALSE(RobDefTest_ParseMember("function void f(double a;)"));
+
+    std::vector<std::string> modifiers;
+    EXPECT_TRUE(RobDefTest_ParseMember("property double p [readonly]", &modifiers));
+    ASSERT_EQ(modifiers.size(), 1u);
+    EXPECT_EQ(modifiers[0], "readonly");
+    EXPECT_TRUE(RobDefTest_ParseMember("property double p [ readonly ,urgent(1, 2), nolock,]", &modifiers));
+    ASSERT_EQ(modifiers.size(), 3u);
+    EXPECT_EQ(modifiers[0], "readonly");
+    EXPECT_EQ(modifiers[1], "urgent(1, 2)");
+    EXPECT_EQ(modifiers[2], "nolock");
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [readonly ]"));
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [,readonly]"));
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [readonly,,nolock]"));
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [readonly nolock]"));
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [readonly_]"));
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p []"));
+}
+
+TEST(RobDef, MemberCommaListsLong)
+{
+    // Long lists used to take one stack frame and one pass over the remaining text per element
+    std::stringstream modifiers_ss;
+    modifiers_ss << "property double p [";
+    for (int i = 0; i < 400000; i++)
+    {
+        modifiers_ss << (i ? "," : "") << "a";
+    }
+    modifiers_ss << "]";
+    std::vector<std::string> modifiers;
+    EXPECT_TRUE(RobDefTest_ParseMember(modifiers_ss.str(), &modifiers));
+    EXPECT_EQ(modifiers.size(), 400000u);
+
+    std::stringstream params_ss;
+    params_ss << "function void f(";
+    for (int i = 0; i < 3000; i++)
+    {
+        params_ss << (i ? ", " : "") << "double a" << i;
+    }
+    params_ss << ")";
+    size_t param_count = 0;
+    EXPECT_TRUE(RobDefTest_ParseMember(params_ss.str(), NULL, &param_count));
+    EXPECT_EQ(param_count, 3000u);
+}
+
+TEST(RobDef, MemberParseInfoKeptAndTypeLineIsTypeText)
+{
+    // Members passed their own ParseInfo to the format helper, which cleared it with Reset() before copying it back,
+    // so every member and member type had line number 0 and no service name, and member errors had no location
+    std::stringstream ss;
+    ss << "service example.memberinfo\n" // 1
+       << "\n"                           // 2
+       << "stdver 0.10\n"                // 3
+       << "\n"                           // 4
+       << "object O\n"                   // 5
+       << "property double p\n"          // 6
+       << "function double f(";          // 7
+    for (int i = 0; i < 2000; i++)
+    {
+        ss << (i ? ", " : "") << "double a" << i;
+    }
+    ss << ")\nend\n";
+    std::string def_text = ss.str();
+    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+    ASSERT_NO_THROW(def->FromString(def_text));
+    RR_SHARED_PTR<MemberDefinition> p = def->Objects.at(0)->Members.at(0);
+    EXPECT_EQ(p->ParseInfo.LineNumber, 6);
+    EXPECT_EQ(p->ParseInfo.ServiceName, "example.memberinfo");
+    EXPECT_EQ(p->ParseInfo.Line, "property double p");
+
+    RR_SHARED_PTR<FunctionDefinition> f =
+        RR_DYNAMIC_POINTER_CAST<FunctionDefinition>(def->Objects.at(0)->Members.at(1));
+    ASSERT_TRUE(f);
+    EXPECT_EQ(f->ParseInfo.LineNumber, 7);
+    EXPECT_EQ(f->ReturnType->ParseInfo.LineNumber, 7);
+    EXPECT_EQ(f->ReturnType->ParseInfo.ServiceName, "example.memberinfo");
+    ASSERT_EQ(f->Parameters.size(), 2000u);
+    EXPECT_EQ(f->Parameters[1999]->ParseInfo.LineNumber, 7);
+    EXPECT_EQ(f->Parameters[1999]->ParseInfo.ServiceName, "example.memberinfo");
+
+    // Each parameter type keeps its own text, not a copy of the member line, so the memory used stays linear in the
+    // number of parameters
+    EXPECT_EQ(f->Parameters[0]->ParseInfo.Line, "double a0");
+    EXPECT_EQ(f->Parameters[1999]->ParseInfo.Line, "double a1999");
+    size_t line_total = 0;
+    for (size_t i = 0; i < f->Parameters.size(); i++)
+    {
+        line_total += f->Parameters[i]->ParseInfo.Line.size();
+    }
+    EXPECT_LT(line_total, def_text.size());
+
+    // Verify errors for members and member types report the service name and line
+    const char* verify_cases[][2] = {
+        {"object O\nproperty double p\nproperty double get_x\nend\n",
+         "Verify error on line 7 in example.memberverify: Name \"get_x\" is reserved or invalid"},
+        {"object O\nproperty double p\nfunction void f(double a, Unknown b)\nend\n",
+         "Verify error on line 7 in example.memberverify: could not resolve named type \"Unknown\""},
+    };
+    for (size_t i = 0; i < 2; i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def2 = RR_MAKE_SHARED<ServiceDefinition>();
+        ASSERT_NO_THROW(
+            def2->FromString(std::string("service example.memberverify\n\nstdver 0.10\n\n") + verify_cases[i][0]));
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs2;
+        defs2.push_back(def2);
+        try
+        {
+            VerifyServiceDefinitions(defs2);
+            ADD_FAILURE() << "Expected ServiceDefinitionVerifyException: " << verify_cases[i][0];
+        }
+        catch (ServiceDefinitionVerifyException& e)
+        {
+            EXPECT_EQ(std::string(e.what()), verify_cases[i][1]);
+        }
+    }
+
+    // Member format errors report the service name and line (an event with a return type)
+    RR_SHARED_PTR<ServiceDefinition> def3 = RR_MAKE_SHARED<ServiceDefinition>();
+    try
+    {
+        def3->FromString("service example.eventformat\n\nstdver 0.10\n\nobject O\nevent double e(double a)\nend\n");
+        ADD_FAILURE() << "Expected ServiceDefinitionParseException";
+    }
+    catch (ServiceDefinitionParseException& e)
+    {
+        EXPECT_EQ(e.ParseInfo.LineNumber, 6);
+        EXPECT_EQ(e.ParseInfo.ServiceName, "example.eventformat");
+    }
+
+    // A type parsed on its own reports its own text
+    TypeDefinition t;
+    try
+    {
+        t.FromString("double[x a");
+        ADD_FAILURE() << "Expected ServiceDefinitionParseException";
+    }
+    catch (ServiceDefinitionParseException& e)
+    {
+        EXPECT_EQ(std::string(e.what()), "Parse error in \"double[x a\": Could not parse type \"double[x a\"");
+    }
+}
+
+TEST(RobDef, VerifyUniqueNamesLargeDefinition)
+{
+    // The uniqueness checks compared every name with every other name
+    std::stringstream ss;
+    ss << "service example.uniquenames\n\nstdver 0.10\n\nenum E\n";
+    for (int i = 0; i < 200000; i++)
+    {
+        ss << "v" << i << " = " << i << ",\n";
+    }
+    ss << "vlast = -1\nend\n\nobject O\n";
+    for (int i = 0; i < 100000; i++)
+    {
+        ss << "property double p" << i << "\n";
+    }
+    ss << "end\n";
+    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+    ASSERT_NO_THROW(def->FromString(ss.str()));
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+    defs.push_back(def);
+    EXPECT_NO_THROW(VerifyServiceDefinitions(defs));
+}
+
+TEST(RobDef, VerifyUniqueNamesStillChecked)
+{
+    const char* invalid_defs[] = {
+        "enum E\na = 1,\nb = 2,\na = 3\nend\n",
+        "enum E\na = 1,\nb = 2,\nc = 1\nend\n",
+        "object O\nproperty double a\nproperty double b\nfunction void a()\nend\n",
+        "object O\nfunction void f(double a, int32 b, double a)\nend\n",
+        "object O\nconstant double a 1\nproperty double b\nproperty double a\nend\n",
+        "struct S\nfield double a\nfield double b\nfield double a\nend\n",
+        "constant double a 1\nstruct a\nfield double b\nend\n",
+        "struct S\nfield double b\nend\nobject S\nend\n",
+        "exception E\nenum E\na = 1\nend\n",
+    };
+    for (size_t i = 0; i < sizeof(invalid_defs) / sizeof(invalid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        bool rejected = false;
+        try
+        {
+            def->FromString(std::string("service example.duplicatenames\n\nstdver 0.10\n\n") + invalid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }
+        catch (ServiceDefinitionException&)
+        {
+            rejected = true;
+        }
+        EXPECT_TRUE(rejected) << invalid_defs[i];
+    }
+}
+
+// Each of the following definitions has a chain of N types where every type uses the earlier types through
+// more than one path. Walking every path takes 2^N steps, so the verifier must visit each type once.
+
+TEST(RobDef, VerifyImplementsChainNotExponential)
+{
+    std::stringstream ss;
+    ss << "service example.implementschain\n\nstdver 0.10\n\n";
+    for (int i = 0; i < 40; i++)
+    {
+        ss << "object O" << i << "\n";
+        for (int j = 0; j < i; j++)
+        {
+            ss << "implements O" << j << "\n";
+        }
+        ss << "end\n\n";
+    }
+    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+    ASSERT_NO_THROW(def->FromString(ss.str()));
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+    defs.push_back(def);
+    EXPECT_NO_THROW(VerifyServiceDefinitions(defs));
+
+    // An inherited type that is not implemented directly is still rejected
+    RR_SHARED_PTR<ServiceDefinition> def2 = RR_MAKE_SHARED<ServiceDefinition>();
+    ASSERT_NO_THROW(def2->FromString("service example.implementsmissing\n\nstdver 0.10\n\n"
+                                     "object A\nend\n\nobject B\nimplements A\nend\n\n"
+                                     "object C\nimplements B\nend\n\nobject D\nimplements B\nimplements A\nend\n"));
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs2;
+    defs2.push_back(def2);
+    EXPECT_THROW(VerifyServiceDefinitions(defs2), ServiceDefinitionVerifyException);
+}
+
+TEST(RobDef, VerifyConstantStructChainNotExponential)
+{
+    std::stringstream ss;
+    ss << "service example.constantchain\n\nstdver 0.10\n\nconstant double c0 1.0\n";
+    ss << "constant S s0 {a: c0, b: c0}\n";
+    for (int i = 1; i < 40; i++)
+    {
+        ss << "constant S s" << i << " {a: s" << (i - 1) << ", b: s" << (i - 1) << "}\n";
+    }
+    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+    ASSERT_NO_THROW(def->FromString(ss.str()));
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+    defs.push_back(def);
+    EXPECT_NO_THROW(VerifyServiceDefinitions(defs));
+
+    // A recursive struct constant is still rejected
+    RR_SHARED_PTR<ServiceDefinition> def2 = RR_MAKE_SHARED<ServiceDefinition>();
+    ASSERT_NO_THROW(def2->FromString("service example.constantcycle\n\nstdver 0.10\n\nconstant double c0 1.0\n"
+                                     "constant S s0 {a: c0, b: s2}\nconstant S s1 {a: s0, b: s0}\n"
+                                     "constant S s2 {a: s1, b: s1}\nconstant S s3 {a: s2, b: s2}\n"));
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs2;
+    defs2.push_back(def2);
+    EXPECT_THROW(VerifyServiceDefinitions(defs2), ServiceDefinitionVerifyException);
+}
+
+static RR_SHARED_PTR<ServiceDefinition> RobDefTest_TypeChain(const std::string& keyword, int count)
+{
+    std::stringstream ss;
+    ss << "service example.typechain" << keyword << "\n\nstdver 0.10\n\n";
+    ss << keyword << " P0\nfield double a\nend\n\n";
+    for (int i = 1; i < count; i++)
+    {
+        ss << keyword << " P" << i << "\nfield P" << (i - 1) << " a\nfield P" << (i - 1) << " b\nend\n\n";
+    }
+    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+    def->FromString(ss.str());
+    return def;
+}
+
+TEST(RobDef, VerifyPodChainNotExponential)
+{
+    RR_SHARED_PTR<ServiceDefinition> def = RobDefTest_TypeChain("pod", 40);
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+    defs.push_back(def);
+    EXPECT_NO_THROW(VerifyServiceDefinitions(defs));
+
+    // The memoized size is the same as the size computed along every path
+    RR_SHARED_PTR<ServiceDefinition> def_small = RobDefTest_TypeChain("pod", 3);
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs_small;
+    defs_small.push_back(def_small);
+    size_t s0 = EstimatePodPackedElementSize(def_small->Pods.at(0), defs_small);
+    size_t s1 = EstimatePodPackedElementSize(def_small->Pods.at(1), defs_small);
+    size_t s2 = EstimatePodPackedElementSize(def_small->Pods.at(2), defs_small);
+    EXPECT_EQ(s0, 16u + 2u + 16u + 1u + 8u);
+    EXPECT_EQ(s1, 16u + 2u + 2u * (16u + 1u + 23u + s0));
+    EXPECT_EQ(s2, 16u + 2u + 2u * (16u + 1u + 23u + s1));
+
+    // The packed size of P39 is above 2^39 bytes: computed on 64-bit, an overflow error with a 32-bit size_t
+    if (sizeof(size_t) >= 8)
+    {
+        size_t s39 = 0;
+        EXPECT_NO_THROW(s39 = EstimatePodPackedElementSize(def->Pods.at(39), defs));
+        EXPECT_GT(s39, static_cast<size_t>(1) << 39);
+    }
+    else
+    {
+        EXPECT_THROW(EstimatePodPackedElementSize(def->Pods.at(39), defs), DataTypeException);
+    }
+}
+
+TEST(RobDef, VerifyNamedArrayChainNotExponential)
+{
+    // 30 types: the element count of P29 is 2^29, which fits a 32-bit size_t; walking every path takes 2^30 steps
+    RR_SHARED_PTR<ServiceDefinition> def = RobDefTest_TypeChain("namedarray", 30);
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+    defs.push_back(def);
+    EXPECT_NO_THROW(VerifyServiceDefinitions(defs));
+
+    boost::tuple<DataTypes, size_t> c;
+    EXPECT_NO_THROW(c = GetNamedArrayElementTypeAndCount(def->NamedArrays.at(29), defs));
+    EXPECT_EQ(c.get<0>(), DataTypes_double_t);
+    EXPECT_EQ(c.get<1>(), static_cast<size_t>(1) << 29);
+}

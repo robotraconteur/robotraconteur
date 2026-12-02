@@ -188,17 +188,17 @@ public class testroot3_skel extends ServiceSkel {
     public void callSetProperty(String membername, MessageElement m) {
     if(membername.equals( "writeme"))
     {
-    obj.set_writeme((MessageElementUtil.<int[]>castDataAndDispose(m))[0]);
+    obj.set_writeme((DataTypeUtil.verifyArrayLength(MessageElementUtil.<int[]>castDataAndDispose(m), 1, false))[0]);
     return;
     }
     if(membername.equals( "unknown_modifier"))
     {
-    obj.set_unknown_modifier((MessageElementUtil.<int[]>castDataAndDispose(m))[0]);
+    obj.set_unknown_modifier((DataTypeUtil.verifyArrayLength(MessageElementUtil.<int[]>castDataAndDispose(m), 1, false))[0]);
     return;
     }
     if(membername.equals( "testenum1_prop"))
     {
-    obj.set_testenum1_prop(testenum1.intToEnum((MessageElementUtil.<int[]>castDataAndDispose(m)[0])));
+    obj.set_testenum1_prop(testenum1.intToEnum((DataTypeUtil.verifyArrayLength(MessageElementUtil.<int[]>castDataAndDispose(m), 1, false)[0])));
     return;
     }
     if(membername.equals( "testpod1_prop"))
@@ -268,7 +268,7 @@ public class testroot3_skel extends ServiceSkel {
     }
     if(membername.equals( "c1"))
     {
-    obj.set_c1((MessageElementUtil.<CDouble[]>castDataAndDispose(m))[0]);
+    obj.set_c1((DataTypeUtil.verifyArrayLength(MessageElementUtil.<CDouble[]>castDataAndDispose(m), 1, false))[0]);
     return;
     }
     if(membername.equals( "c2"))
@@ -298,7 +298,7 @@ public class testroot3_skel extends ServiceSkel {
     }
     if(membername.equals( "c7"))
     {
-    obj.set_c7((MessageElementUtil.<CSingle[]>castDataAndDispose(m))[0]);
+    obj.set_c7((DataTypeUtil.verifyArrayLength(MessageElementUtil.<CSingle[]>castDataAndDispose(m), 1, false))[0]);
     return;
     }
     if(membername.equals( "c8"))
@@ -328,7 +328,7 @@ public class testroot3_skel extends ServiceSkel {
     }
     if(membername.equals( "b1"))
     {
-    obj.set_b1((MessageElementUtil.<boolean[]>castDataAndDispose(m))[0]);
+    obj.set_b1((DataTypeUtil.verifyArrayLength(MessageElementUtil.<boolean[]>castDataAndDispose(m), 1, false))[0]);
     return;
     }
     if(membername.equals( "b2"))
@@ -414,16 +414,16 @@ public class testroot3_skel extends ServiceSkel {
     }
     if(rr_membername.equals( "enum_generator1"))
     {
-    Generator2<testenum1[]> rr_ret=this.obj.enum_generator1();
-    int generator_index = innerskel.registerGeneratorServer("enum_generator1", new WrappedGenerator2ServerDirectorJava<testenum1[]>(rr_ret));
+    Generator2<int[]> rr_ret=this.obj.enum_generator1();
+    int generator_index = innerskel.registerGeneratorServer("enum_generator1", new WrappedGenerator2ServerDirectorJava<int[]>(rr_ret));
     return new MessageElement("index",generator_index);
     }
     if(rr_membername.equals( "enum_generator2"))
     {
-    int a=(MessageElementUtil.<int[]>castDataAndDispose(vectorptr_messageelement_util.findElement(rr_m,"a")))[0];
-    int b=(MessageElementUtil.<int[]>castDataAndDispose(vectorptr_messageelement_util.findElement(rr_m,"b")))[0];
-    Generator1<testenum1[],testenum1[]> rr_ret=this.obj.enum_generator2(a, b);
-    int generator_index = innerskel.registerGeneratorServer("enum_generator2", new WrappedGenerator1ServerDirectorJava<testenum1[],testenum1[]>(rr_ret));
+    int a=(DataTypeUtil.verifyArrayLength(MessageElementUtil.<int[]>castDataAndDispose(vectorptr_messageelement_util.findElement(rr_m,"a")), 1, false))[0];
+    int b=(DataTypeUtil.verifyArrayLength(MessageElementUtil.<int[]>castDataAndDispose(vectorptr_messageelement_util.findElement(rr_m,"b")), 1, false))[0];
+    Generator1<int[],int[]> rr_ret=this.obj.enum_generator2(a, b);
+    int generator_index = innerskel.registerGeneratorServer("enum_generator2", new WrappedGenerator1ServerDirectorJava<int[],int[]>(rr_ret));
     return new MessageElement("index",generator_index);
     }
     throw new MemberNotFoundException("Member not found");
