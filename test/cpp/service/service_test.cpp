@@ -787,6 +787,59 @@ TEST_F(ServiceTest, MonitorHeldWhenThreadExitsAndStubDestroyed)
     root.reset();
 }
 
+// A client that disconnects while holding a monitor lock can never exit it. The service releases the lock when the
+// client disconnects, so another client can use the object right away instead of after the 30 s monitor timeout
+TEST_F(ServiceTest, MonitorReleasedWhenClientDisconnects)
+{
+    RobotRaconteurNode::s()->SetLogLevelFromEnvVariable();
+
+    RR_SHARED_PTR<com::robotraconteur::testing::TestService1::testroot> root1;
+    ASSERT_NO_THROW(root1 = rr_cast<com::robotraconteur::testing::TestService1::testroot>(
+                        RobotRaconteurNode::s()->ConnectService(service_url)));
+    RR_SHARED_PTR<com::robotraconteur::testing::TestService1::sub1> o1;
+    ASSERT_NO_THROW(o1 = root1->get_o1());
+
+    boost::atomic<int> result(0);
+    boost::thread t(boost::bind(&ServiceTest_MonitorEnterNoExitThread, RR_SHARED_PTR<RRObject>(o1), &result));
+    ASSERT_TRUE(t.try_join_for(boost::chrono::seconds(30)));
+    ASSERT_EQ(result.load(), 1);
+
+    EXPECT_NO_THROW(RobotRaconteurNode::s()->DisconnectService(root1));
+    o1.reset();
+    root1.reset();
+
+    RR_SHARED_PTR<com::robotraconteur::testing::TestService1::testroot> root2;
+    ASSERT_NO_THROW(root2 = rr_cast<com::robotraconteur::testing::TestService1::testroot>(
+                        RobotRaconteurNode::s()->ConnectService(service_url)));
+    RR_SHARED_PTR<com::robotraconteur::testing::TestService1::sub1> o2;
+    ASSERT_NO_THROW(o2 = root2->get_o1());
+
+    double d1[] = {1.0};
+    RR_INTRUSIVE_PTR<RRArray<double> > d = AttachRRArrayCopy(d1, 1);
+    // The service releases the monitor on its monitor thread, so allow a moment
+    bool set_ok = false;
+    std::string last_error;
+    boost::posix_time::ptime deadline =
+        boost::posix_time::microsec_clock::universal_time() + boost::posix_time::seconds(10);
+    while (boost::posix_time::microsec_clock::universal_time() < deadline)
+    {
+        try
+        {
+            o2->set_d1(d);
+            set_ok = true;
+            break;
+        }
+        catch (InvalidOperationException& e)
+        {
+            last_error = e.what();
+        }
+        boost::this_thread::sleep(boost::posix_time::milliseconds(100));
+    }
+    EXPECT_TRUE(set_ok) << "o1 still monitor locked after the client that held it disconnected: " << last_error;
+
+    EXPECT_NO_THROW(RobotRaconteurNode::s()->DisconnectService(root2));
+}
+
 namespace
 {
 class ArrayMemoryClientUnpackTest : public ArrayMemoryClient<double>
