@@ -1931,6 +1931,29 @@ void ServerContext::RemoveClient(const RR_SHARED_PTR<ServerEndpoint>& cendpoint)
     catch (std::exception&)
     {}
 
+    // The client can no longer exit the monitor locks it holds. Release them now, like its object locks above,
+    // instead of when the monitor thread's 30 s refresh wait expires. Shutdown only wakes the monitor thread, which
+    // calls the object's RobotRaconteurMonitorExit and removes the entry from monitorlocks
+    std::vector<RR_SHARED_PTR<ServerContext_MonitorObjectSkel> > endpoint_monitors;
+    try
+    {
+        boost::mutex::scoped_lock lock(skels_lock);
+        BOOST_FOREACH (const RR_SHARED_PTR<ServiceSkel>& s, skels | boost::adaptors::map_values)
+        {
+            boost::mutex::scoped_lock lock2(s->monitorlocks_lock);
+            RR_UNORDERED_MAP<uint32_t, RR_SHARED_PTR<ServerContext_MonitorObjectSkel> >::iterator e =
+                s->monitorlocks.find(ce);
+            if (e != s->monitorlocks.end())
+                endpoint_monitors.push_back(e->second);
+        }
+    }
+    catch (std::exception&)
+    {}
+    BOOST_FOREACH (const RR_SHARED_PTR<ServerContext_MonitorObjectSkel>& m, endpoint_monitors)
+    {
+        m->Shutdown();
+    }
+
     try
     {
         GetNode()->DeleteEndpoint(cendpoint);
