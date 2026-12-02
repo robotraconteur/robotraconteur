@@ -628,9 +628,10 @@ bool NodeDirectoriesFD::read_info()
     std::vector<std::string> lines;
     boost::split(lines, in, boost::is_any_of("\n"), boost::algorithm::token_compress_on);
     info.clear();
+    // Compile the pattern once, not for every line
+    const boost::regex r("^\\s*([\\w+\\.\\-]+)\\s*\\:\\s*(.*)\\s*$");
     BOOST_FOREACH (std::string& l, lines)
     {
-        boost::regex r("^\\s*([\\w+\\.\\-]+)\\s*\\:\\s*(.*)\\s*$");
         boost::smatch r_match;
         if (!boost::regex_match(l, r_match, r))
         {

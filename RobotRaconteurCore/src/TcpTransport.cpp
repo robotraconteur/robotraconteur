@@ -2754,6 +2754,17 @@ void TcpTransport::StartServer(const std::vector<boost::asio::ip::tcp::endpoint>
 
     try
     {
+        // All acceptors of the transport share one count for MaxConnectionCount
+        RR_SHARED_PTR<detail::TcpAcceptCounter> accept_counter;
+        if (!acceptors.empty())
+        {
+            accept_counter = acceptors.front()->counter;
+        }
+        else
+        {
+            accept_counter = RR_MAKE_SHARED<detail::TcpAcceptCounter>();
+        }
+
         BOOST_FOREACH (const boost::asio::ip::tcp::endpoint& e, listen_endpoints)
         {
 
@@ -2793,7 +2804,7 @@ void TcpTransport::StartServer(const std::vector<boost::asio::ip::tcp::endpoint>
             RR_SHARED_PTR<boost::asio::ip::tcp::socket> socket(
                 new boost::asio::ip::tcp::socket(GetNode()->GetThreadPool()->get_io_context()));
 
-            RR_SHARED_PTR<detail::TcpSocketAcceptor> a2 = RR_MAKE_SHARED<detail::TcpSocketAcceptor>(a);
+            RR_SHARED_PTR<detail::TcpSocketAcceptor> a2 = RR_MAKE_SHARED<detail::TcpSocketAcceptor>(a, accept_counter);
             a2->accept_filter = accept_filter;
             a->async_accept(*socket, boost::bind(&TcpTransport::handle_accept, shared_from_this(), a2, socket,
                                                  boost::asio::placeholders::error));
@@ -3130,49 +3141,49 @@ void TcpTransport::handle_accept(const RR_SHARED_PTR<TcpTransport>& parent,
     {
         socket->set_option(boost::asio::ip::tcp::socket::linger(true, 5));
 
-        if (acceptor->accept_filter)
+        if (acceptor->accept_filter && !acceptor->accept_filter(socket->remote_endpoint()))
         {
-            if (!acceptor->accept_filter(socket->remote_endpoint()))
+            ROBOTRACONTEUR_LOG_INFO_COMPONENT(parent->node, Transport, -1,
+                                              "Connection from endpoint " << socket->remote_endpoint()
+                                                                          << " filtered by user");
+            // Close only this socket; the accept below must still be started for the next connection
+            boost::system::error_code ec;
+            socket->close(ec);
+        }
+        else
+        {
+            // Every accepted socket holds a slot until its connection closes (or the accept fails), including sockets
+            // that are still in the handshake. Connections over MaxConnectionCount are refused.
+            RR_SHARED_PTR<detail::TcpAcceptCounterToken> accept_token =
+                detail::TcpAcceptCounterToken::TryAcquire(acceptor->counter, parent->GetMaxConnectionCount());
+            if (!accept_token)
             {
                 ROBOTRACONTEUR_LOG_INFO_COMPONENT(parent->node, Transport, -1,
-                                                  "Connection from endpoint " << socket->remote_endpoint()
-                                                                              << " filtered by user");
-                socket->close();
-                return;
+                                                  "TcpTransport refusing connection from "
+                                                      << socket->remote_endpoint()
+                                                      << " due to exceeding MaxConnectionCount");
+                boost::system::error_code ec;
+                socket->close(ec);
+            }
+            else
+            {
+                RR_SHARED_PTR<detail::TcpAcceptor> a = RR_MAKE_SHARED<detail::TcpAcceptor>(parent, "", 0);
+                boost::function<void(RR_SHARED_PTR<boost::asio::ip::tcp::socket>,
+                                     const RR_SHARED_PTR<ITransportConnection>&,
+                                     const RR_SHARED_PTR<RobotRaconteurException>&)>
+                    h = boost::bind(&TcpTransport_connected_callback2, parent, RR_BOOST_PLACEHOLDERS(_1),
+                                    RR_BOOST_PLACEHOLDERS(_2), RR_BOOST_PLACEHOLDERS(_3),
+                                    RR_SHARED_PTR<void>(accept_token));
+                a->AcceptSocket(socket, h);
             }
         }
-
-        RR_SHARED_PTR<detail::TcpAcceptor> a = RR_MAKE_SHARED<detail::TcpAcceptor>(parent, "", 0);
-        boost::function<void(RR_SHARED_PTR<boost::asio::ip::tcp::socket>, const RR_SHARED_PTR<ITransportConnection>&,
-                             const RR_SHARED_PTR<RobotRaconteurException>&)>
-            h = boost::bind(&TcpTransport_connected_callback2, parent, RR_BOOST_PLACEHOLDERS(_1),
-                            RR_BOOST_PLACEHOLDERS(_2), RR_BOOST_PLACEHOLDERS(_3));
-        a->AcceptSocket(socket, h);
     }
     catch (std::exception& exp)
     {
         RobotRaconteurNode::TryHandleException(parent->node, &exp);
     }
 
-    int32_t connection_count = 0;
-    {
-        boost::mutex::scoped_lock lock(parent->TransportConnections_lock);
-        connection_count = boost::numeric_cast<int32_t>(parent->TransportConnections.size());
-    }
-
-    int32_t max_connection_count = parent->GetMaxConnectionCount();
-
     boost::mutex::scoped_lock lock(parent->acceptor_lock);
-    if (max_connection_count > 0)
-    {
-        if (connection_count > max_connection_count)
-        {
-            ROBOTRACONTEUR_LOG_INFO_COMPONENT(parent->node, Transport, -1,
-                                              "TcpTransport pausing IPv4 accept due to exceeding MaxConnectionCount");
-            acceptor->paused = true;
-            return;
-        }
-    }
 
     RR_SHARED_PTR<boost::asio::ip::tcp::socket> socket2(
         new boost::asio::ip::tcp::socket(parent->GetNode()->GetThreadPool()->get_io_context()));
@@ -3512,9 +3523,20 @@ bool TcpTransport::IsTlsNodeCertificateLoaded()
 void TcpTransport_connected_callback2(const RR_SHARED_PTR<TcpTransport>& parent,
                                       const RR_SHARED_PTR<boost::asio::ip::tcp::socket>& socket,
                                       const RR_SHARED_PTR<ITransportConnection>& connection,
-                                      const RR_SHARED_PTR<RobotRaconteurException>& err)
+                                      const RR_SHARED_PTR<RobotRaconteurException>& err,
+                                      const RR_SHARED_PTR<void>& accept_counter_token)
 {
-    // This is just an empty method.  The connected transport will register when it has a local endpoint.
+    RR_UNUSED(parent);
+    RR_UNUSED(socket);
+    // The connected transport will register when it has a local endpoint. Move the MaxConnectionCount slot to the
+    // connection so it is held until the connection closes; on error it is released with this handler.
+    if (err || !accept_counter_token)
+        return;
+    RR_SHARED_PTR<TcpTransportConnection> c = RR_DYNAMIC_POINTER_CAST<TcpTransportConnection>(connection);
+    if (c)
+    {
+        c->SetAcceptCounterToken(accept_counter_token);
+    }
 }
 
 void TcpTransport_attach_transport(
@@ -3582,40 +3604,6 @@ void TcpTransport::erase_transport(const RR_SHARED_PTR<ITransportConnection>& co
     }
     catch (std::exception&)
     {}
-
-    int32_t connection_count = 0;
-    {
-        boost::mutex::scoped_lock lock(TransportConnections_lock);
-        connection_count = boost::numeric_cast<int32_t>(TransportConnections.size());
-    }
-
-    int32_t max_connection_count = GetMaxConnectionCount();
-
-    boost::mutex::scoped_lock lock(acceptor_lock);
-    if (max_connection_count > 0)
-    {
-        if (connection_count < max_connection_count)
-        {
-            bool any_resumed = false;
-
-            BOOST_FOREACH (RR_SHARED_PTR<detail::TcpSocketAcceptor>& a, acceptors)
-            {
-                if (a->paused)
-                {
-                    RR_SHARED_PTR<boost::asio::ip::tcp::socket> socket2(
-                        new boost::asio::ip::tcp::socket(GetNode()->GetThreadPool()->get_io_context()));
-                    a->paused = false;
-                    a->acceptor->async_accept(*socket2, boost::bind(&TcpTransport::handle_accept, shared_from_this(), a,
-                                                                    socket2, boost::asio::placeholders::error));
-                    any_resumed = true;
-                }
-            }
-            if (any_resumed)
-            {
-                ROBOTRACONTEUR_LOG_INFO_COMPONENT(node, Transport, -1, "TcpTransport resuming accept");
-            }
-        }
-    }
 
     if (other_connection_registered)
     {
@@ -4817,12 +4805,10 @@ void TcpTransportConnection::do_starttls5_1(
     {
         ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(node, Transport, m_LocalEndpoint,
                                            "Client failed creating connection after activating TLS: " << err->what());
-        try
-        {
-            Close();
-        }
-        catch (std::exception&)
-        {}
+        // Called with streamop_lock held, which Close() locks. Close from the thread pool.
+        RobotRaconteurNode::TryPostToThreadPool(
+            node, boost::bind(&TcpTransportConnection::Close,
+                              RR_STATIC_POINTER_CAST<TcpTransportConnection>(shared_from_this())));
         RobotRaconteurNode::TryPostToThreadPool(node, boost::bind(callback, err), true);
         return;
     }
@@ -5238,6 +5224,25 @@ void TcpTransportConnection::MessageReceived(const RR_INTRUSIVE_PTR<Message>& m)
     if (!p)
         return;
 
+    // A connection carries one client/service endpoint pair. Refuse a second connect request, closing the connection
+    // as the check after SpecialRequest does, before SpecialRequest creates a server endpoint nothing could reach
+    if (m->entries.size() == 1 && (m->entries[0]->EntryType == MessageEntryType_ConnectClient ||
+                                   m->entries[0]->EntryType == MessageEntryType_ConnectClientCombined))
+    {
+        bool already_connected = false;
+        {
+            boost::shared_lock<boost::shared_mutex> lock(RemoteNodeID_lock);
+            already_connected = (m_LocalEndpoint != 0);
+        }
+        if (already_connected)
+        {
+            ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(node, Transport, m_LocalEndpoint,
+                                               "Connect request received on a connected transport, closing");
+            Close();
+            return;
+        }
+    }
+
     RR_INTRUSIVE_PTR<Message> ret = p->SpecialRequest(m, shared_from_this());
     if (ret != 0)
     {
@@ -5536,10 +5541,20 @@ void TcpTransportConnection::StreamOpMessageReceived(const RR_INTRUSIVE_PTR<Mess
                         node, Transport, m_LocalEndpoint,
                         "Server returned an error during STARTTLS request: " << ee->what());
 
-                    boost::function<void(const RR_SHARED_PTR<RobotRaconteurException>&)> starttls_handler1 =
-                        starttls_handler;
-                    starttls_handler.clear();
-                    detail::InvokeHandlerWithException(node, starttls_handler1, ee);
+                    boost::function<void(const RR_SHARED_PTR<RobotRaconteurException>&)> starttls_handler1;
+                    {
+                        // do_starttls4 (the STARTTLS timeout) takes and clears the handler under streamop_lock too.
+                        // Mark the handshake finished so that it returns without reporting a second time
+                        boost::mutex::scoped_lock lock(streamop_lock);
+                        if (tls_handshake_complete)
+                            return;
+                        tls_handshaking = false;
+                        tls_handshake_complete = true;
+                        starttls_handler1.swap(starttls_handler);
+                        starttls_timer.reset();
+                    }
+                    if (starttls_handler1)
+                        detail::InvokeHandlerWithException(node, starttls_handler1, ee);
                     return;
                 }
 
@@ -5695,6 +5710,8 @@ void TcpTransportConnection::Close()
     if (closing)
         return;
     closing = true;
+    // Free the server's MaxConnectionCount slot
+    accept_counter_token.reset();
     {
         ROBOTRACONTEUR_LOG_INFO_COMPONENT(node, Transport, m_LocalEndpoint,
                                           "TcpTransport closing transport connection to "
@@ -6032,9 +6049,11 @@ bool TcpTransportConnection::IsSecurePeerIdentityVerified()
 
 std::string TcpTransportConnection::GetSecurePeerIdentity()
 {
-    boost::shared_lock<boost::shared_mutex> lock2(RemoteNodeID_lock);
+    // IsSecurePeerIdentityVerified takes RemoteNodeID_lock itself. Taking the shared lock twice on one thread
+    // deadlocks once a writer is waiting for it, so check before taking the lock here
     if (!IsSecurePeerIdentityVerified())
         throw AuthenticationException("Peer identity is not verified");
+    boost::shared_lock<boost::shared_mutex> lock2(RemoteNodeID_lock);
     return RemoteNodeID.ToString();
 }
 
@@ -6044,6 +6063,14 @@ bool TcpTransportConnection::IsLargeTransferAuthorized()
     if (m_RemoteEndpoint == 0 || m_LocalEndpoint == 0)
         return false;
     return GetNode()->IsEndpointLargeTransferAuthorized(m_LocalEndpoint);
+}
+
+void TcpTransportConnection::SetAcceptCounterToken(const RR_SHARED_PTR<void>& token)
+{
+    boost::recursive_mutex::scoped_lock lock(close_lock);
+    if (closing)
+        return;
+    accept_counter_token = token;
 }
 
 RR_SHARED_PTR<Transport> TcpTransportConnection::GetTransport()
@@ -6945,6 +6972,7 @@ TcpTransportPortSharerClient::TcpTransportPortSharerClient(const RR_SHARED_PTR<T
     delay_event = RR_MAKE_SHARED<AutoResetEvent>();
     port = 0;
     sharer_connected = false;
+    accept_counter = RR_MAKE_SHARED<detail::TcpAcceptCounter>();
 }
 
 void TcpTransportPortSharerClient::Start()
@@ -7338,13 +7366,27 @@ void TcpTransportPortSharerClient::IncomingSocket(const RR_SHARED_PTR<boost::asi
     RR_SHARED_PTR<TcpTransport> parent1 = GetParent();
     try
     {
+        // Count the connection against MaxConnectionCount like a connection accepted by StartServer
+        RR_SHARED_PTR<detail::TcpAcceptCounterToken> accept_token =
+            detail::TcpAcceptCounterToken::TryAcquire(accept_counter, parent1->GetMaxConnectionCount());
+        if (!accept_token)
+        {
+            ROBOTRACONTEUR_LOG_INFO_COMPONENT(node, Transport, -1,
+                                              "TcpTransport refusing port sharer connection from "
+                                                  << TcpTransport_socket_remote_endpoint(socket)
+                                                  << " due to exceeding MaxConnectionCount");
+            boost::system::error_code ec;
+            socket->close(ec);
+            return;
+        }
+
         socket->set_option(boost::asio::ip::tcp::socket::linger(true, 5));
 
         RR_SHARED_PTR<detail::TcpAcceptor> a = RR_MAKE_SHARED<detail::TcpAcceptor>(parent1, "", 0);
         boost::function<void(RR_SHARED_PTR<boost::asio::ip::tcp::socket>, const RR_SHARED_PTR<ITransportConnection>&,
                              const RR_SHARED_PTR<RobotRaconteurException>&)>
             h = boost::bind(&TcpTransport_connected_callback2, parent1, RR_BOOST_PLACEHOLDERS(_1),
-                            RR_BOOST_PLACEHOLDERS(_2), RR_BOOST_PLACEHOLDERS(_3));
+                            RR_BOOST_PLACEHOLDERS(_2), RR_BOOST_PLACEHOLDERS(_3), RR_SHARED_PTR<void>(accept_token));
         a->AcceptSocket(socket, h);
     }
     catch (std::exception& exp)

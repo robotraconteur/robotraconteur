@@ -81,6 +81,23 @@ void RobotRaconteurNodeSetup::DoSetup(const RR_SHARED_PTR<RobotRaconteurNode>& n
         // Register the transport before starting its server. A client that connects before the transport is
         // registered gets a server endpoint without a valid transport ID, and never receives a reply to its requests
         node->RegisterTransport(local_transport);
+
+        // Set the options before starting the server: a connection copies them when it is accepted
+        if (config->GetOptionOrDefaultAsBool("disable-message4"))
+        {
+            local_transport->SetDisableMessage4(true);
+        }
+
+        if (config->GetOptionOrDefaultAsBool("disable-stringtable"))
+        {
+            local_transport->SetDisableStringTable(true);
+        }
+
+        if (config->GetOptionOrDefaultAsBool("jumbo-message"))
+        {
+            local_transport->SetMaxMessageSize(100 * 1024 * 1024);
+        }
+
         if (config->GetOptionOrDefaultAsBool("local-start-server"))
         {
             bool public_server = config->GetOptionOrDefaultAsBool("local-server-public");
@@ -114,21 +131,6 @@ void RobotRaconteurNodeSetup::DoSetup(const RR_SHARED_PTR<RobotRaconteurNode>& n
         if (config->GetOptionOrDefaultAsBool("discovery-listening-enable"))
         {
             local_transport->EnableNodeDiscoveryListening();
-        }
-
-        if (config->GetOptionOrDefaultAsBool("disable-message4"))
-        {
-            local_transport->SetDisableMessage4(true);
-        }
-
-        if (config->GetOptionOrDefaultAsBool("disable-stringtable"))
-        {
-            local_transport->SetDisableStringTable(true);
-        }
-
-        if (config->GetOptionOrDefaultAsBool("jumbo-message"))
-        {
-            local_transport->SetMaxMessageSize(100 * 1024 * 1024);
         }
     }
 
@@ -172,15 +174,6 @@ void RobotRaconteurNodeSetup::DoSetup(const RR_SHARED_PTR<RobotRaconteurNode>& n
         // Register the transport before starting its server. A client that connects before the transport is
         // registered gets a server endpoint without a valid transport ID, and never receives a reply to its requests
         node->RegisterTransport(tcp_transport);
-        if (config->GetOptionOrDefaultAsBool("tcp-start-server-sharer"))
-        {
-            tcp_transport->StartServerUsingPortSharer();
-        }
-        else if (config->GetOptionOrDefaultAsBool("tcp-start-server"))
-        {
-            bool localhost_only = config->GetOptionOrDefaultAsBool("tcp-listen-localhost");
-            tcp_transport->StartServer(tcp_port, localhost_only);
-        }
 
         if (config->GetOptionOrDefaultAsBool("disable-message4"))
         {
@@ -195,44 +188,6 @@ void RobotRaconteurNodeSetup::DoSetup(const RR_SHARED_PTR<RobotRaconteurNode>& n
         if (config->GetOptionOrDefaultAsBool("jumbo-message"))
         {
             tcp_transport->SetMaxMessageSize(100 * 1024 * 1024);
-        }
-
-        if (config->GetOptionOrDefaultAsBool("discovery-listening-enable"))
-        {
-            uint32_t listen_flags = 0;
-
-            if (config->GetOptionOrDefaultAsBool("tcp-ipv4-discovery"))
-            {
-                listen_flags |= IPNodeDiscoveryFlags_IPV4_BROADCAST;
-            }
-            if (config->GetOptionOrDefaultAsBool("tcp-ipv6-discovery"))
-            {
-                listen_flags |= IPNodeDiscoveryFlags_LINK_LOCAL;
-            }
-
-            if (listen_flags != 0)
-            {
-                tcp_transport->EnableNodeDiscoveryListening(listen_flags);
-            }
-        }
-
-        if (config->GetOptionOrDefaultAsBool("discovery-announce-enable"))
-        {
-            uint32_t announce_flags = 0;
-
-            if (config->GetOptionOrDefaultAsBool("tcp-ipv4-discovery"))
-            {
-                announce_flags |= IPNodeDiscoveryFlags_IPV4_BROADCAST;
-            }
-            if (config->GetOptionOrDefaultAsBool("tcp-ipv6-discovery"))
-            {
-                announce_flags |= IPNodeDiscoveryFlags_LINK_LOCAL;
-            }
-
-            if (announce_flags != 0)
-            {
-                tcp_transport->EnableNodeAnnounce(announce_flags);
-            }
         }
 
         if (config->GetOptionOrDefaultAsBool("load-tls"))
@@ -299,6 +254,56 @@ void RobotRaconteurNodeSetup::DoSetup(const RR_SHARED_PTR<RobotRaconteurNode>& n
                                                        "Removing tcp-ws-remove-origins failed " << ws_origin << ": "
                                                                                                 << exp.what());
                 }
+            }
+        }
+
+        // Start the server only after every option above is set: a connection copies the transport's settings
+        // (require-tls, message size and format, websocket origins) when it is accepted
+        if (config->GetOptionOrDefaultAsBool("tcp-start-server-sharer"))
+        {
+            tcp_transport->StartServerUsingPortSharer();
+        }
+        else if (config->GetOptionOrDefaultAsBool("tcp-start-server"))
+        {
+            bool localhost_only = config->GetOptionOrDefaultAsBool("tcp-listen-localhost");
+            tcp_transport->StartServer(tcp_port, localhost_only);
+        }
+
+        if (config->GetOptionOrDefaultAsBool("discovery-listening-enable"))
+        {
+            uint32_t listen_flags = 0;
+
+            if (config->GetOptionOrDefaultAsBool("tcp-ipv4-discovery"))
+            {
+                listen_flags |= IPNodeDiscoveryFlags_IPV4_BROADCAST;
+            }
+            if (config->GetOptionOrDefaultAsBool("tcp-ipv6-discovery"))
+            {
+                listen_flags |= IPNodeDiscoveryFlags_LINK_LOCAL;
+            }
+
+            if (listen_flags != 0)
+            {
+                tcp_transport->EnableNodeDiscoveryListening(listen_flags);
+            }
+        }
+
+        if (config->GetOptionOrDefaultAsBool("discovery-announce-enable"))
+        {
+            uint32_t announce_flags = 0;
+
+            if (config->GetOptionOrDefaultAsBool("tcp-ipv4-discovery"))
+            {
+                announce_flags |= IPNodeDiscoveryFlags_IPV4_BROADCAST;
+            }
+            if (config->GetOptionOrDefaultAsBool("tcp-ipv6-discovery"))
+            {
+                announce_flags |= IPNodeDiscoveryFlags_LINK_LOCAL;
+            }
+
+            if (announce_flags != 0)
+            {
+                tcp_transport->EnableNodeAnnounce(announce_flags);
             }
         }
     }

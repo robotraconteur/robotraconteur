@@ -167,6 +167,9 @@ class ASIOStreamBaseTransport : public ITransportConnection, public RR_ENABLE_SH
     uint32_t active_capabilities_message4_basic;
     uint32_t active_capabilities_message4_stringtable;
 
+    // Server: a CreateConnection request has been accepted (protected by RemoteNodeID_lock)
+    bool create_connection_complete;
+
     ASIOStreamBaseTransport(const RR_SHARED_PTR<RobotRaconteurNode>& node);
 
     RR_WEAK_PTR<RobotRaconteurNode> node;

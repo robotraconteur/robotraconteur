@@ -1543,7 +1543,7 @@ class UnpackMessageElementImpl
                     }
 
                     PyArray_Dims dims3;
-                    dims3.ptr = &dims2[0];
+                    dims3.ptr = dims2.empty() ? NULL : &dims2[0];
                     dims3.len = (int)dims2.size();
 
                     PyAutoPtr<PyObject> el3(PyArray_Newshape((PyArrayObject*)el1, &dims3, NPY_FORTRANORDER));
@@ -2180,7 +2180,7 @@ class UnpackMessageElementImpl
             }
 
             PyArray_Dims dims3;
-            dims3.ptr = &dims2[0];
+            dims3.ptr = dims2.empty() ? NULL : &dims2[0];
             dims3.len = (int)dims2.size();
 
             PyAutoPtr<PyObject> ret2(PyArray_Newshape((PyArrayObject*)ret.get(), &dims3, NPY_FORTRANORDER));
@@ -2230,7 +2230,7 @@ class UnpackMessageElementImpl
             }
 
             PyArray_Dims dims3;
-            dims3.ptr = &dims2[0];
+            dims3.ptr = dims2.empty() ? NULL : &dims2[0];
             dims3.len = (int)dims2.size();
 
             PyAutoPtr<PyObject> ret2(PyArray_Newshape((PyArrayObject*)ret.get(), &dims3, NPY_FORTRANORDER));
@@ -3212,7 +3212,9 @@ PyObject* UnpackFromRRMultiDimArray_numpy(const boost::intrusive_ptr<MessageElem
     case DataTypes_csingle_t:
     case DataTypes_bool_t: {
         PyArray_Descr* npy_type = RRTypeIdToNumPyDataType(rr_type);
-        return UnpackFromRRMultiDimArray_numpy1(array, npy_type, npy_dims.size(), &npy_dims[0]);
+        // A 0-d array has no dims; &npy_dims[0] of an empty vector is invalid (aborts with libstdc++ assertions)
+        return UnpackFromRRMultiDimArray_numpy1(array, npy_type, npy_dims.size(),
+                                                npy_dims.empty() ? NULL : &npy_dims[0]);
     }
     // TODO: bool
     default:

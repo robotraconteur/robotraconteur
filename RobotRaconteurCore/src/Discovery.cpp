@@ -1449,8 +1449,16 @@ void Discovery::NodeDetected(const NodeDiscoveryInfo& info)
                 else
                 {
                     // A new ServiceStateNonce means the node changed (restarted, registered a service, became
-                    // ready): update it without the backoff left from earlier failures
-                    e1->second->retry_count.data() = 0;
+                    // ready): update it without the backoff left from earlier failures. At most once a minute:
+                    // announces are not authenticated, and a peer that puts a new nonce in every announce would
+                    // otherwise keep every subscribed client reconnecting to the node at the fastest retry rate
+                    boost::posix_time::ptime now = n->NowNodeTime();
+                    if (e1->second->retry_reset_time.is_not_a_date_time() ||
+                        now - e1->second->retry_reset_time >= boost::posix_time::seconds(60))
+                    {
+                        e1->second->retry_count.data() = 0;
+                        e1->second->retry_reset_time = now;
+                    }
                     e1->second->recent_service_nonce.push_back(info.ServiceStateNonce);
                     if (e1->second->recent_service_nonce.size() > 16)
                     {
@@ -1693,13 +1701,14 @@ void Discovery::NodeAnnouncePacketReceived(boost::string_ref packet)
 
             try
             {
+                // Compile the pattern once per packet, not for every line: a packet can hold thousands of lines
+                const boost::regex r("^\\s*([\\w+\\.\\-]+)\\s*\\:\\s*(.*)\\s*$");
                 for (size_t i = 3; i < lines.size(); i++)
                 {
                     std::string& l = lines.at(i);
                     boost::trim(l);
                     if (l.empty())
                         continue;
-                    boost::regex r("^\\s*([\\w+\\.\\-]+)\\s*\\:\\s*(.*)\\s*$");
                     boost::smatch r_match;
                     if (!boost::regex_match(l, r_match, r))
                     {

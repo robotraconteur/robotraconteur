@@ -560,6 +560,12 @@ void ServiceSkel::CallGeneratorNext(const RR_INTRUSIVE_PTR<MessageEntry>& m, con
             throw InvalidOperationException("Invalid generator");
         }
         gen = e->second;
+        // Check the owner before touching the generator: another client must not refresh it or schedule it for
+        // destruction
+        if (gen->GetEndpoint() != ep->GetLocalEndpoint())
+        {
+            throw InvalidOperationException("Invalid generator");
+        }
         gen->last_access_time = detail::GeneratorServer_AccessTime();
         if (m->Error != MessageErrorType_None)
         {
@@ -570,10 +576,6 @@ void ServiceSkel::CallGeneratorNext(const RR_INTRUSIVE_PTR<MessageEntry>& m, con
         }
     }
 
-    if (gen->GetEndpoint() != ep->GetLocalEndpoint())
-    {
-        throw InvalidOperationException("Invalid generator");
-    }
     gen->CallNext(m);
 }
 
@@ -1146,8 +1148,14 @@ RR_SHARED_PTR<ServiceSkel> ServerContext::GetObjectSkel(MessageStringRef service
                     }
 
                     skel1 = GetServiceDef()->CreateSkel(obj1->RRType(), ppath, obj1, shared_from_this());
-                    boost::mutex::scoped_lock lock2(skel->objectlock_lock);
-                    RR_SHARED_PTR<ServerContext_ObjectLock> lock = skel->objectlock.lock();
+                    // Release the parent's objectlock_lock before AddSkel, which takes the object lock's skels_lock:
+                    // ReleaseLock takes them in the opposite order. If the lock is released in between,
+                    // the new skel only refers to an unlocked object lock, which IsLocked() treats as unlocked
+                    RR_SHARED_PTR<ServerContext_ObjectLock> lock;
+                    {
+                        boost::mutex::scoped_lock lock2(skel->objectlock_lock);
+                        lock = skel->objectlock.lock();
+                    }
                     if (lock)
                     {
                         lock->AddSkel(skel1);
@@ -2193,6 +2201,8 @@ void ServerContext::ClientLockOp(const RR_INTRUSIVE_PTR<MessageEntry>& m, const 
                     throw InvalidOperationException("Not monitor locked");
                 s = e1->second;
             }
+            // Do not hold ClientLockOp_lockobj while waiting for the object's RobotRaconteurMonitorExit
+            lock.unlock();
             std::string retcode = s->MonitorExit(ServerEndpoint::GetCurrentEndpoint()->GetLocalEndpoint());
             ROBOTRACONTEUR_LOG_INFO_COMPONENT_PATH(node, Service,
                                                    ServerEndpoint::GetCurrentEndpoint()->GetLocalEndpoint(),
@@ -2543,6 +2553,31 @@ void ServerContext::ReleaseServicePath(boost::string_ref path, const std::vector
     }
 }
 
+namespace
+{
+// The send of a synchronous request completes through this handler, so the caller waits for the write only as long as
+// the request timeout. A blocking send would wait for a peer that stops reading forever, holding the calling thread
+// (a node thread pool thread when called from a request handler or callback).
+struct ServerContext_sync_send_state
+{
+    boost::mutex lock;
+    RR_SHARED_PTR<RobotRaconteurException> err;
+};
+
+void ServerContext_sync_send_handler(const RR_SHARED_PTR<ServerContext_sync_send_state>& state,
+                                     const RR_SHARED_PTR<AutoResetEvent>& evt,
+                                     const RR_SHARED_PTR<RobotRaconteurException>& err)
+{
+    if (!err)
+        return;
+    {
+        boost::mutex::scoped_lock lock(state->lock);
+        state->err = err;
+    }
+    evt->Set();
+}
+} // namespace
+
 RR_INTRUSIVE_PTR<MessageEntry> ServerContext::ProcessCallbackRequest(const RR_INTRUSIVE_PTR<MessageEntry>& m,
                                                                      uint32_t endpointid)
 {
@@ -2588,7 +2623,9 @@ RR_INTRUSIVE_PTR<MessageEntry> ServerContext::ProcessCallbackRequest(const RR_IN
                                                 "ProcessCallbackRequest sending message with requestid "
                                                     << myrequestid << " EntryType " << m->EntryType);
 
-        SendMessage(m, e);
+        RR_SHARED_PTR<ServerContext_sync_send_state> send_state = RR_MAKE_SHARED<ServerContext_sync_send_state>();
+        AsyncSendMessage(m, e,
+                         boost::bind(&ServerContext_sync_send_handler, send_state, t->evt, RR_BOOST_PLACEHOLDERS(_1)));
 
         boost::posix_time::ptime request_start = GetNode()->NowNodeTime();
         uint32_t request_timeout = GetNode()->GetRequestTimeout();
@@ -2601,6 +2638,11 @@ RR_INTRUSIVE_PTR<MessageEntry> ServerContext::ProcessCallbackRequest(const RR_IN
                     break;
                 if (ServerContext_requests_closed(outstanding_requests))
                     throw ConnectionException("Service closed");
+            }
+            {
+                boost::mutex::scoped_lock lock(send_state->lock);
+                if (send_state->err)
+                    RobotRaconteurExceptionUtil::DownCastAndThrowException(send_state->err);
             }
             GetNode()->CheckConnection(e->GetLocalEndpoint());
 
@@ -2814,12 +2856,24 @@ RR_SHARED_PTR<AuthenticatedUser> ServerEndpoint::GetCurrentAuthenticatedUser()
     return out;
 }
 
+// endpoint_authenticated_user is replaced by AuthenticateUser and LogoutUser while other requests of the same
+// connection, dispatched concurrently, and other threads read it. A file-level lock keeps the class layout unchanged
+static boost::mutex ServerEndpoint_authenticated_user_lock;
+
+static RR_SHARED_PTR<AuthenticatedUser> ServerEndpoint_get_authenticated_user(
+    const RR_SHARED_PTR<AuthenticatedUser>& user)
+{
+    boost::mutex::scoped_lock lock(ServerEndpoint_authenticated_user_lock);
+    return user;
+}
+
 const std::string ServerEndpoint::GetAuthenticatedUsername() const
 {
-    if (endpoint_authenticated_user == 0)
+    RR_SHARED_PTR<AuthenticatedUser> user = ServerEndpoint_get_authenticated_user(endpoint_authenticated_user);
+    if (user == 0)
         return "";
 
-    return endpoint_authenticated_user->GetUsername();
+    return user->GetUsername();
 }
 
 void ServerEndpoint::MessageReceived(const RR_INTRUSIVE_PTR<Message>& m)
@@ -2838,9 +2892,10 @@ void ServerEndpoint::MessageReceived(const RR_INTRUSIVE_PTR<Message>& m)
     }
     // NOLINTBEGIN(cppcoreguidelines-owning-memory)
     m_CurrentEndpoint.reset(new RR_SHARED_PTR<ServerEndpoint>(shared_from_this()));
-    m_CurrentAuthenticatedUser.reset(new RR_SHARED_PTR<AuthenticatedUser>(endpoint_authenticated_user));
-    if (endpoint_authenticated_user != 0)
-        endpoint_authenticated_user->UpdateLastAccess();
+    RR_SHARED_PTR<AuthenticatedUser> user = ServerEndpoint_get_authenticated_user(endpoint_authenticated_user);
+    m_CurrentAuthenticatedUser.reset(new RR_SHARED_PTR<AuthenticatedUser>(user));
+    if (user != 0)
+        user->UpdateLastAccess();
     try
     {
         service->MessageReceived(m, shared_from_this());
@@ -2862,21 +2917,44 @@ void ServerEndpoint::AuthenticateUser(boost::string_ref username,
 {
 
     RR_SHARED_PTR<AuthenticatedUser> u = service->AuthenticateUser(username, credentials, shared_from_this());
-    endpoint_authenticated_user = u;
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    m_CurrentAuthenticatedUser.reset(new RR_SHARED_PTR<AuthenticatedUser>(u));
+    {
+        boost::mutex::scoped_lock lock(ServerEndpoint_authenticated_user_lock);
+        endpoint_authenticated_user = u;
+    }
+    // Update the thread's current user only during this endpoint's own request. A combined connect authenticates
+    // outside of one, and leaving the user on the pool thread would authorize later unauthenticated requests
+    if (m_CurrentEndpoint.get() && *m_CurrentEndpoint == shared_from_this())
+    {
+        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
+        m_CurrentAuthenticatedUser.reset(new RR_SHARED_PTR<AuthenticatedUser>(u));
+    }
 }
 
 void ServerEndpoint::LogoutUser()
 {
-    endpoint_authenticated_user.reset();
+    RR_SHARED_PTR<AuthenticatedUser> old_user;
+    {
+        boost::mutex::scoped_lock lock(ServerEndpoint_authenticated_user_lock);
+        old_user.swap(endpoint_authenticated_user);
+    }
     m_CurrentAuthenticatedUser.reset(0);
 }
 
+// How long a server endpoint whose transport connection is gone is kept, in milliseconds since its last message
+static const uint32_t ServerEndpoint_DETACHED_TIMEOUT = 10000;
+
 void ServerEndpoint::PeriodicCleanupTask()
 {
-    if ((GetNode()->NowNodeTime() - GetLastMessageReceivedTime()).total_milliseconds() >
-        GetNode()->GetEndpointInactivityTimeout())
+    uint32_t timeout = GetNode()->GetEndpointInactivityTimeout();
+    // A server endpoint is never attached to a new transport connection (ReconnectClient is reserved and not
+    // handled), so once its connection is gone the endpoint cannot be used again. Remove it soon instead of after the
+    // full inactivity timeout, or dropped connections accumulate endpoints
+    if (!GetTransportConnection())
+    {
+        timeout = (std::min)(timeout, ServerEndpoint_DETACHED_TIMEOUT);
+    }
+
+    if ((GetNode()->NowNodeTime() - GetLastMessageReceivedTime()).total_milliseconds() > timeout)
     {
         service->RemoveClient(shared_from_this());
     }

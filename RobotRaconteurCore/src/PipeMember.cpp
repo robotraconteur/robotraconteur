@@ -1547,7 +1547,13 @@ void PipeBroadcasterBase::PacketAckReceivedBase(const RR_SHARED_PTR<detail::Pipe
         {
             if (std::count(ep->backlog.begin(), ep->backlog.end(), id) == 0)
             {
-                ep->forward_backlog.push_back(id);
+                // An ack can arrive before handle_send records its packet, so it is kept until then. Only packets
+                // still being sent can be acked early; ignore the rest, or a client acking packets that were never
+                // sent would grow forward_backlog without bound
+                if (ep->forward_backlog.size() < ep->active_sends.size())
+                {
+                    ep->forward_backlog.push_back(id);
+                }
             }
             else
             {

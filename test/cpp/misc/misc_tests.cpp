@@ -2481,3 +2481,70 @@ TEST(RobotRaconteurMisc, ShallowCopyMessageHeaderPriority)
     EXPECT_EQ(m2->header->MessageID, 3);
     EXPECT_EQ(m2->header->Priority, 7);
 }
+
+namespace
+{
+// Calls the protected downsampler predicates without a ServerContext
+class BroadcastDownsamplerPredicates : public BroadcastDownsampler
+{
+  public:
+    static bool Wire(const RR_SHARED_PTR<BroadcastDownsampler>& d, uint32_t ep)
+    {
+        return wire_predicate(d, RR_SHARED_PTR<WireBroadcasterBase>(), ep);
+    }
+    static bool Pipe(const RR_SHARED_PTR<BroadcastDownsampler>& d, uint32_t ep)
+    {
+        return pipe_predicate(d, RR_SHARED_PTR<PipeBroadcasterBase>(), ep, 0);
+    }
+};
+} // namespace
+
+// A downsample of UINT32_MAX made the uint32 period (downsample + 1) wrap to 0, so the predicates divided by zero
+// and crashed the service. Services commonly forward a client-written uint32 to SetClientDownsample
+TEST(RobotRaconteurMisc, BroadcastDownsamplerMaxDownsample)
+{
+    RR_SHARED_PTR<BroadcastDownsampler> d = RR_MAKE_SHARED<BroadcastDownsampler>();
+    d->SetClientDownsample(5, std::numeric_limits<uint32_t>::max());
+
+    // Step 0 is sent, then nothing for the next 2^32 - 1 steps
+    EXPECT_TRUE(BroadcastDownsamplerPredicates::Wire(d, 5));
+    EXPECT_TRUE(BroadcastDownsamplerPredicates::Pipe(d, 5));
+    d->BeginStep();
+    EXPECT_FALSE(BroadcastDownsamplerPredicates::Wire(d, 5));
+    EXPECT_FALSE(BroadcastDownsamplerPredicates::Pipe(d, 5));
+
+    // Other clients use the default downsample of 0, so every step is sent
+    EXPECT_TRUE(BroadcastDownsamplerPredicates::Wire(d, 6));
+    EXPECT_TRUE(BroadcastDownsamplerPredicates::Pipe(d, 6));
+}
+
+// An error reply without a string errorname/errorstring (from a buggy or hostile peer) must still give an exception.
+// MessageEntryToException threw instead, and ClientContext only logged that, so the async request handler was never
+// called.
+TEST(RobotRaconteurMisc, MessageEntryToExceptionMalformedErrorReply)
+{
+    RR_INTRUSIVE_PTR<MessageEntry> no_name = CreateMessageEntry(MessageEntryType_FunctionCallRes, "f");
+    no_name->Error = MessageErrorType_RemoteError;
+    no_name->AddElement("errorstring", stringToRRArray("only a string"));
+
+    RR_INTRUSIVE_PTR<MessageEntry> wrong_type = CreateMessageEntry(MessageEntryType_FunctionCallRes, "f");
+    wrong_type->Error = MessageErrorType_InvalidOperation;
+    wrong_type->AddElement("errorname", ScalarToRRArray<int32_t>(5));
+    wrong_type->AddElement("errorsubname", ScalarToRRArray<int32_t>(6));
+
+    RR_INTRUSIVE_PTR<MessageEntry> empty = CreateMessageEntry(MessageEntryType_FunctionCallRes, "f");
+    empty->Error = MessageErrorType_ConnectionError;
+
+    RR_INTRUSIVE_PTR<MessageEntry> entries[] = {no_name, wrong_type, empty};
+    for (size_t i = 0; i < 3; i++)
+    {
+        RR_SHARED_PTR<RobotRaconteurException> e;
+        EXPECT_NO_THROW(e = RobotRaconteurExceptionUtil::MessageEntryToException(entries[i])) << "entry " << i;
+        ASSERT_TRUE(e) << "entry " << i;
+        EXPECT_EQ(e->ErrorCode, entries[i]->Error) << "entry " << i;
+        EXPECT_THROW(RobotRaconteurExceptionUtil::ThrowMessageEntryException(entries[i]), RobotRaconteurException)
+            << "entry " << i;
+    }
+    RR_SHARED_PTR<RobotRaconteurException> e = RobotRaconteurExceptionUtil::MessageEntryToException(no_name);
+    EXPECT_EQ(e->Message, "only a string");
+}

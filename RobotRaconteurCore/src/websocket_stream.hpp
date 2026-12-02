@@ -223,8 +223,7 @@ class websocket_stream : private boost::noncopyable
             next_layer_.async_read_some(
                 boost::asio::buffer(buf.get() + pos, ROBOTRACONTEUR_WEBSOCKET_HANDSHAKE_BUFFER_SIZE - pos),
                 boost::bind(&websocket_stream::server_handshake2, this, buf, pos, protocol, allowed_origins,
-                            boost::asio::placeholders::bytes_transferred, boost::asio::placeholders::error,
-                            boost::protect(handler)));
+                            boost::asio::placeholders::bytes_transferred, boost::asio::placeholders::error, handler));
             return;
         }
 
@@ -547,7 +546,7 @@ class websocket_stream : private boost::noncopyable
         next_layer_.async_write_some(boost::asio::buffer(data2->c_str(), data2->size()),
                                      boost::bind(&websocket_stream::end_send_server_error, this, data2,
                                                  boost::asio::placeholders::bytes_transferred,
-                                                 boost::asio::placeholders::error, boost::protect(handler)));
+                                                 boost::asio::placeholders::error, handler));
     }
 
     void send_server_success_response(
@@ -597,7 +596,7 @@ class websocket_stream : private boost::noncopyable
         next_layer_.async_write_some(boost::asio::buffer(data2->c_str(), data2->size()),
                                      boost::bind(&websocket_stream::end_send_server_success_response, this, data2,
                                                  protocol, boost::asio::placeholders::bytes_transferred,
-                                                 boost::asio::placeholders::error, boost::protect(handler)));
+                                                 boost::asio::placeholders::error, handler));
     }
 
   public:
@@ -676,11 +675,10 @@ class websocket_stream : private boost::noncopyable
         {
             boost::shared_ptr<std::string> data2 = boost::make_shared<std::string>(data->substr(n));
             boost::mutex::scoped_lock lock(next_layer_lock);
-            next_layer_.async_write_some(boost::asio::buffer(data2->c_str(), data2->size()),
-                                         boost::bind(&websocket_stream::async_client_handshake2, this,
-                                                     boost::asio::placeholders::error,
-                                                     boost::asio::placeholders::bytes_transferred, data2, url, protocol,
-                                                     key, boost::protect(handler)));
+            next_layer_.async_write_some(
+                boost::asio::buffer(data2->c_str(), data2->size()),
+                boost::bind(&websocket_stream::async_client_handshake2, this, boost::asio::placeholders::error,
+                            boost::asio::placeholders::bytes_transferred, data2, url, protocol, key, handler));
             return;
         }
 
@@ -690,7 +688,7 @@ class websocket_stream : private boost::noncopyable
         next_layer_.async_read_some(
             boost::asio::buffer(buf.get(), ROBOTRACONTEUR_WEBSOCKET_HANDSHAKE_BUFFER_SIZE),
             boost::bind(&websocket_stream::async_client_handshake3, this, buf, 0, boost::asio::placeholders::error,
-                        boost::asio::placeholders::bytes_transferred, url, protocol, key, boost::protect(handler)));
+                        boost::asio::placeholders::bytes_transferred, url, protocol, key, handler));
     }
 
     void async_client_handshake3(const boost::shared_array<uint8_t>& buf, int64_t pos,
@@ -741,7 +739,7 @@ class websocket_stream : private boost::noncopyable
                 boost::asio::buffer(buf.get() + pos, ROBOTRACONTEUR_WEBSOCKET_HANDSHAKE_BUFFER_SIZE - pos),
                 boost::bind(&websocket_stream::async_client_handshake3, this, buf, pos,
                             boost::asio::placeholders::error, boost::asio::placeholders::bytes_transferred, url,
-                            protocol, key, boost::protect(handler)));
+                            protocol, key, handler));
             return;
         }
 
@@ -1227,7 +1225,7 @@ class websocket_stream : private boost::noncopyable
             next_layer_async_write_some(async_write_buffers, boost::bind(&websocket_stream::async_write_message3, this,
                                                                          boost::asio::placeholders::bytes_transferred,
                                                                          boost::asio::placeholders::error, data_count,
-                                                                         header_buf, buffer2, boost::protect(handler)));
+                                                                         header_buf, buffer2, handler));
             return;
         }
 
@@ -1323,7 +1321,7 @@ class websocket_stream : private boost::noncopyable
                 next_layer_async_read_some(boost::asio::buffer(buf, c),
                                            boost::bind(&websocket_stream::async_read_some5, this,
                                                        boost::asio::placeholders::bytes_transferred,
-                                                       boost::asio::placeholders::error, buf, boost::protect(handler)));
+                                                       boost::asio::placeholders::error, buf, handler));
             }
             else
             {
@@ -1331,7 +1329,7 @@ class websocket_stream : private boost::noncopyable
                 next_layer_async_read_some(boost::asio::buffer(buf),
                                            boost::bind(&websocket_stream::async_read_some5, this,
                                                        boost::asio::placeholders::bytes_transferred,
-                                                       boost::asio::placeholders::error, buf, boost::protect(handler)));
+                                                       boost::asio::placeholders::error, buf, handler));
             }
             return;
         }
@@ -1340,7 +1338,7 @@ class websocket_stream : private boost::noncopyable
         next_layer_async_read_some(boost::asio::buffer(recv_header1.data(), 2),
                                    boost::bind(&websocket_stream::async_read_some3, this,
                                                boost::asio::placeholders::bytes_transferred,
-                                               boost::asio::placeholders::error, buf, 0, boost::protect(handler)));
+                                               boost::asio::placeholders::error, buf, 0, handler));
     }
 
     void async_read_some3(size_t n, const boost::system::error_code& ec, boost::asio::mutable_buffer buf, size_t pos,
@@ -1357,10 +1355,10 @@ class websocket_stream : private boost::noncopyable
 
             size_t pos2 = pos + n;
             boost::mutex::scoped_lock lock(next_layer_lock);
-            next_layer_async_read_some(
-                boost::asio::buffer(recv_header1.data() + pos2, 2 - pos2),
-                boost::bind(&websocket_stream::async_read_some3, this, boost::asio::placeholders::bytes_transferred,
-                            boost::asio::placeholders::error, buf, pos2, boost::protect(handler)));
+            next_layer_async_read_some(boost::asio::buffer(recv_header1.data() + pos2, 2 - pos2),
+                                       boost::bind(&websocket_stream::async_read_some3, this,
+                                                   boost::asio::placeholders::bytes_transferred,
+                                                   boost::asio::placeholders::error, buf, pos2, handler));
             return;
         }
 
@@ -1401,11 +1399,10 @@ class websocket_stream : private boost::noncopyable
         if (header2_len > 0)
         {
             boost::mutex::scoped_lock lock(next_layer_lock);
-            next_layer_async_read_some(boost::asio::buffer(recv_header2.data(), header2_len),
-                                       boost::bind(&websocket_stream::async_read_some4, this,
-                                                   boost::asio::placeholders::bytes_transferred,
-                                                   boost::asio::placeholders::error, opcode_recv1, recv_en_mask1,
-                                                   count1, buf, 0, boost::protect(handler)));
+            next_layer_async_read_some(
+                boost::asio::buffer(recv_header2.data(), header2_len),
+                boost::bind(&websocket_stream::async_read_some4, this, boost::asio::placeholders::bytes_transferred,
+                            boost::asio::placeholders::error, opcode_recv1, recv_en_mask1, count1, buf, 0, handler));
             return;
         }
         else
@@ -1428,7 +1425,7 @@ class websocket_stream : private boost::noncopyable
                     boost::asio::buffer(op_buf.get(), boost::numeric_cast<size_t>(recv_frame_length)),
                     boost::bind(&websocket_stream::async_read_some6, this, boost::asio::placeholders::bytes_transferred,
                                 boost::asio::placeholders::error, op_buf,
-                                boost::numeric_cast<size_t>(recv_frame_length), 0, buf, boost::protect(handler)));
+                                boost::numeric_cast<size_t>(recv_frame_length), 0, buf, handler));
                 return;
             }
 
@@ -1438,7 +1435,7 @@ class websocket_stream : private boost::noncopyable
                 next_layer_async_read_some(boost::asio::buffer(buf, boost::numeric_cast<size_t>(recv_frame_length)),
                                            boost::bind(&websocket_stream::async_read_some5, this,
                                                        boost::asio::placeholders::bytes_transferred,
-                                                       boost::asio::placeholders::error, buf, boost::protect(handler)));
+                                                       boost::asio::placeholders::error, buf, handler));
             }
             else
             {
@@ -1446,7 +1443,7 @@ class websocket_stream : private boost::noncopyable
                 next_layer_async_read_some(boost::asio::buffer(buf),
                                            boost::bind(&websocket_stream::async_read_some5, this,
                                                        boost::asio::placeholders::bytes_transferred,
-                                                       boost::asio::placeholders::error, buf, boost::protect(handler)));
+                                                       boost::asio::placeholders::error, buf, handler));
             }
             return;
         }
@@ -1475,11 +1472,10 @@ class websocket_stream : private boost::noncopyable
         {
             size_t pos2 = pos + n;
             boost::mutex::scoped_lock lock(next_layer_lock);
-            next_layer_async_read_some(boost::asio::buffer(recv_header2.data() + pos2, header2_len - pos2),
-                                       boost::bind(&websocket_stream::async_read_some4, this,
-                                                   boost::asio::placeholders::bytes_transferred,
-                                                   boost::asio::placeholders::error, opcode, en_mask, count1, buf, pos2,
-                                                   boost::protect(handler)));
+            next_layer_async_read_some(
+                boost::asio::buffer(recv_header2.data() + pos2, header2_len - pos2),
+                boost::bind(&websocket_stream::async_read_some4, this, boost::asio::placeholders::bytes_transferred,
+                            boost::asio::placeholders::error, opcode, en_mask, count1, buf, pos2, handler));
             return;
         }
 
@@ -1541,7 +1537,7 @@ class websocket_stream : private boost::noncopyable
                 boost::asio::buffer(op_buf.get(), boost::numeric_cast<size_t>(recv_frame_length)),
                 boost::bind(&websocket_stream::async_read_some6, this, boost::asio::placeholders::bytes_transferred,
                             boost::asio::placeholders::error, op_buf, boost::numeric_cast<size_t>(recv_frame_length), 0,
-                            buf, boost::protect(handler)));
+                            buf, handler));
             return;
         }
 
@@ -1551,7 +1547,7 @@ class websocket_stream : private boost::noncopyable
             next_layer_async_read_some(boost::asio::buffer(buf, boost::numeric_cast<size_t>(recv_frame_length)),
                                        boost::bind(&websocket_stream::async_read_some5, this,
                                                    boost::asio::placeholders::bytes_transferred,
-                                                   boost::asio::placeholders::error, buf, boost::protect(handler)));
+                                                   boost::asio::placeholders::error, buf, handler));
         }
         else
         {
@@ -1559,7 +1555,7 @@ class websocket_stream : private boost::noncopyable
             next_layer_async_read_some(boost::asio::buffer(buf),
                                        boost::bind(&websocket_stream::async_read_some5, this,
                                                    boost::asio::placeholders::bytes_transferred,
-                                                   boost::asio::placeholders::error, buf, boost::protect(handler)));
+                                                   boost::asio::placeholders::error, buf, handler));
         }
     }
 
@@ -1634,7 +1630,7 @@ class websocket_stream : private boost::noncopyable
             next_layer_async_read_some(
                 boost::asio::buffer(op_buf.get() + op_pos2, op_len - op_pos2),
                 boost::bind(&websocket_stream::async_read_some6, this, boost::asio::placeholders::bytes_transferred,
-                            boost::asio::placeholders::error, op_buf, op_len, op_pos2, buf, boost::protect(handler)));
+                            boost::asio::placeholders::error, op_buf, op_len, op_pos2, buf, handler));
             return;
         }
 
@@ -1874,12 +1870,12 @@ class websocket_tcp_connector : public boost::enable_shared_from_this<websocket_
                                                                       boost::asio::ip::resolver_query_base::flags());
         resolver_->async_resolve(q, boost::bind(&websocket_tcp_connector::connect2, shared_from_this(),
                                                 boost::asio::placeholders::error, boost::asio::placeholders::iterator,
-                                                boost::protect(handler)));
+                                                handler));
 #else
         resolver_->async_resolve(host, port_str,
                                  boost::bind(&websocket_tcp_connector::connect2, shared_from_this(),
                                              boost::asio::placeholders::error, boost::asio::placeholders::results,
-                                             boost::protect(handler)));
+                                             handler));
 #endif
 
         if (cancelled)
@@ -1891,7 +1887,7 @@ class websocket_tcp_connector : public boost::enable_shared_from_this<websocket_
         timeout_timer = RR_SHARED_PTR<boost::asio::deadline_timer>(new boost::asio::deadline_timer(_io_context_));
         timeout_timer->expires_from_now(boost::posix_time::milliseconds(timeout));
         timeout_timer->async_wait(boost::bind(&websocket_tcp_connector::connect4, shared_from_this(),
-                                              boost::asio::placeholders::error, boost::protect(handler)));
+                                              boost::asio::placeholders::error, handler));
     }
 
   protected:
@@ -2023,7 +2019,7 @@ class websocket_tcp_connector : public boost::enable_shared_from_this<websocket_
         boost::shared_ptr<boost::asio::ip::tcp::socket> sock = sockets1.at(k);
         k++;
         sock->async_connect(e, boost::bind(&websocket_tcp_connector::connect3, shared_from_this(), sock,
-                                           boost::asio::placeholders::error, boost::protect(handler)));
+                                           boost::asio::placeholders::error, handler));
     }
 
     BOOST_FOREACH (boost::asio::ip::tcp::endpoint& e, ipv6)
@@ -2031,7 +2027,7 @@ class websocket_tcp_connector : public boost::enable_shared_from_this<websocket_
         boost::shared_ptr<boost::asio::ip::tcp::socket> sock = sockets1.at(k);
         k++;
         sock->async_connect(e, boost::bind(&websocket_tcp_connector::connect3, shared_from_this(), sock,
-                                           boost::asio::placeholders::error, boost::protect(handler)));
+                                           boost::asio::placeholders::error, handler));
     }
 }
 

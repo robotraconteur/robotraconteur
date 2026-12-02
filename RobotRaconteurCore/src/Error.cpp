@@ -111,6 +111,28 @@ void RobotRaconteurExceptionUtil::ExceptionToMessageEntry(std::exception& except
     }
 }
 
+namespace
+{
+// An error reply from a remote node may lack these elements or carry another type. Use an empty string, so the
+// exception is still built from the error code and the request is completed instead of stranded.
+std::string MessageEntryErrorElementString(const RR_INTRUSIVE_PTR<MessageEntry>& entry, MessageStringRef name)
+{
+    RR_INTRUSIVE_PTR<MessageElement> el;
+    if (!entry->TryFindElement(name, el) || !el)
+    {
+        return "";
+    }
+    try
+    {
+        return el->CastDataToString();
+    }
+    catch (std::exception&)
+    {
+        return "";
+    }
+}
+} // namespace
+
 #define RR_MessageEntryToException_M1(exp_cpp_type, exp_code, exp_type_str)                                            \
     case exp_code:                                                                                                     \
         return RR_MAKE_SHARED<exp_cpp_type>(error_string, error_sub_name, error_param);
@@ -122,15 +144,10 @@ void RobotRaconteurExceptionUtil::ExceptionToMessageEntry(std::exception& except
 RR_SHARED_PTR<RobotRaconteurException> RobotRaconteurExceptionUtil::MessageEntryToException(
     const RR_INTRUSIVE_PTR<MessageEntry>& entry)
 {
-    std::string error_name = entry->FindElement("errorname")->CastDataToString();
-    std::string error_string = entry->FindElement("errorstring")->CastDataToString();
-    std::string error_sub_name;
+    std::string error_name = MessageEntryErrorElementString(entry, "errorname");
+    std::string error_string = MessageEntryErrorElementString(entry, "errorstring");
+    std::string error_sub_name = MessageEntryErrorElementString(entry, "errorsubname");
     RR_INTRUSIVE_PTR<RRValue> error_param;
-    RR_INTRUSIVE_PTR<MessageElement> error_sub_name_m;
-    if (entry->TryFindElement("errorsubname", error_sub_name_m))
-    {
-        error_sub_name = error_sub_name_m->CastDataToString();
-    }
 
     RR_INTRUSIVE_PTR<MessageElement> param_m;
     if (entry->TryFindElement("errorparam", param_m))
@@ -165,15 +182,10 @@ RR_SHARED_PTR<RobotRaconteurException> RobotRaconteurExceptionUtil::MessageEntry
 
 void RobotRaconteurExceptionUtil::ThrowMessageEntryException(const RR_INTRUSIVE_PTR<MessageEntry>& entry)
 {
-    std::string error_name = entry->FindElement("errorname")->CastDataToString();
-    std::string error_string = entry->FindElement("errorstring")->CastDataToString();
-    std::string error_sub_name;
+    std::string error_name = MessageEntryErrorElementString(entry, "errorname");
+    std::string error_string = MessageEntryErrorElementString(entry, "errorstring");
+    std::string error_sub_name = MessageEntryErrorElementString(entry, "errorsubname");
     RR_INTRUSIVE_PTR<RRValue> error_param;
-    RR_INTRUSIVE_PTR<MessageElement> error_sub_name_m;
-    if (entry->TryFindElement("errorsubname", error_sub_name_m))
-    {
-        error_sub_name = error_sub_name_m->CastDataToString();
-    }
 
     RR_INTRUSIVE_PTR<MessageElement> param_m;
     if (entry->TryFindElement("errorparam", param_m))

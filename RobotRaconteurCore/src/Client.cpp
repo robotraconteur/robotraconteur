@@ -745,6 +745,31 @@ bool ClientContext_requests_closed(const RequestMap& requests)
 }
 } // namespace
 
+namespace
+{
+// The send of a synchronous request completes through this handler, so the caller waits for the write only as long as
+// the request timeout. A blocking send would wait for a peer that stops reading forever, holding the calling thread
+// (a node thread pool thread when called from a request handler or callback).
+struct ClientContext_sync_send_state
+{
+    boost::mutex lock;
+    RR_SHARED_PTR<RobotRaconteurException> err;
+};
+
+void ClientContext_sync_send_handler(const RR_SHARED_PTR<ClientContext_sync_send_state>& state,
+                                     const RR_SHARED_PTR<AutoResetEvent>& evt,
+                                     const RR_SHARED_PTR<RobotRaconteurException>& err)
+{
+    if (!err)
+        return;
+    {
+        boost::mutex::scoped_lock lock(state->lock);
+        state->err = err;
+    }
+    evt->Set();
+}
+} // namespace
+
 RR_INTRUSIVE_PTR<MessageEntry> ClientContext::ProcessRequest(const RR_INTRUSIVE_PTR<MessageEntry>& m)
 {
 
@@ -784,7 +809,9 @@ RR_INTRUSIVE_PTR<MessageEntry> ClientContext::ProcessRequest(const RR_INTRUSIVE_
                                                 "ProcessRequest sending message with requestid "
                                                     << myrequestid << " EntryType " << m->EntryType);
 
-        SendMessage(m);
+        RR_SHARED_PTR<ClientContext_sync_send_state> send_state = RR_MAKE_SHARED<ClientContext_sync_send_state>();
+        AsyncSendMessage(m,
+                         boost::bind(&ClientContext_sync_send_handler, send_state, t->evt, RR_BOOST_PLACEHOLDERS(_1)));
 
         boost::posix_time::ptime request_start = GetNode()->NowNodeTime();
         uint32_t request_timeout = GetNode()->GetRequestTimeout();
@@ -795,6 +822,11 @@ RR_INTRUSIVE_PTR<MessageEntry> ClientContext::ProcessRequest(const RR_INTRUSIVE_
                 boost::mutex::scoped_lock lock(outstanding_requests_lock);
                 if (t->ret)
                     break;
+            }
+            {
+                boost::mutex::scoped_lock lock(send_state->lock);
+                if (send_state->err)
+                    RobotRaconteurExceptionUtil::DownCastAndThrowException(send_state->err);
             }
             GetNode()->CheckConnection(GetLocalEndpoint());
 
