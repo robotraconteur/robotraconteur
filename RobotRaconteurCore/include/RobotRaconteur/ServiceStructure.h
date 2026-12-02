@@ -113,12 +113,12 @@ class pod_field_array : public boost::array<T, N>
     pod_field_array<T, N, varlength>& operator=(const pod_field_array<T2, N, varlength>& rhs)
     {
         std::copy(rhs.begin(), rhs.end(), boost::array<T, N>::begin());
-        this->len = rhs->len;
+        this->len = rhs.size();
         return *this;
     }
     bool rangecheck(size_t i) const
     {
-        return i > size() ? boost::throw_exception(std::out_of_range("array<>: index out of range")), true : true;
+        return i >= size() ? boost::throw_exception(std::out_of_range("array<>: index out of range")), true : true;
     }
 };
 

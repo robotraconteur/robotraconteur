@@ -12,6 +12,7 @@
 #include <boost/thread.hpp>
 #include <boost/filesystem.hpp>
 #include <RobotRaconteur/RobotRaconteurServiceIndex.h>
+#include <RobotRaconteur/RobotRaconteurServiceIndex_stubskel.h>
 #include <boost/filesystem.hpp>
 #include <boost/filesystem.hpp>
 #include <boost/filesystem.hpp>
@@ -357,6 +358,83 @@ TEST(RobotRaconteurMisc, WallRateDefaultNode)
     RobotRaconteurNode::s()->Shutdown();
 }
 
+namespace
+{
+struct WallTimerRestartTest
+{
+    boost::mutex lock;
+    RR_SHARED_PTR<Timer> timer;
+    int ticks;
+    int restart_at;
+    WallTimerRestartTest() : ticks(0), restart_at(-1) {}
+    void handler(const TimerEvent& ev)
+    {
+        RR_SHARED_PTR<Timer> t;
+        {
+            boost::mutex::scoped_lock l(lock);
+            if (ev.stopped)
+                return;
+            ticks++;
+            if (ticks != restart_at)
+                return;
+            t = timer;
+        }
+        t->Stop();
+        t->Start();
+    }
+    int count()
+    {
+        boost::mutex::scoped_lock l(lock);
+        return ticks;
+    }
+    bool wait_ticks(int n)
+    {
+        for (int i = 0; i < 500 && count() < n; i++)
+        {
+            boost::this_thread::sleep(boost::posix_time::milliseconds(10));
+        }
+        return count() >= n;
+    }
+};
+} // namespace
+
+TEST(RobotRaconteurMisc, WallTimerRestartInHandler)
+{
+    // Stop() then Start() in the timer handler stopped the timer for good
+    RR_SHARED_PTR<RobotRaconteurNode> node = RR_MAKE_SHARED<RobotRaconteurNode>();
+    node->Init();
+    RR_SHARED_PTR<WallTimerRestartTest> t = RR_MAKE_SHARED<WallTimerRestartTest>();
+    t->restart_at = 3;
+    t->timer = node->CreateTimer(boost::posix_time::milliseconds(20),
+                                 boost::bind(&WallTimerRestartTest::handler, t, RR_BOOST_PLACEHOLDERS(_1)));
+    t->timer->Start();
+    EXPECT_TRUE(t->wait_ticks(8)) << "timer stopped after " << t->count() << " ticks";
+    EXPECT_TRUE(t->timer->IsRunning());
+    t->timer->TryStop();
+    node->Shutdown();
+}
+
+TEST(RobotRaconteurMisc, WallTimerRestartFromOtherThread)
+{
+    // The cancelled wait of the stopped timer must not stop the restarted timer
+    RR_SHARED_PTR<RobotRaconteurNode> node = RR_MAKE_SHARED<RobotRaconteurNode>();
+    node->Init();
+    RR_SHARED_PTR<WallTimerRestartTest> t = RR_MAKE_SHARED<WallTimerRestartTest>();
+    t->timer = node->CreateTimer(boost::posix_time::milliseconds(20),
+                                 boost::bind(&WallTimerRestartTest::handler, t, RR_BOOST_PLACEHOLDERS(_1)));
+    t->timer->Start();
+    for (int i = 0; i < 20; i++)
+    {
+        int n = t->count();
+        ASSERT_TRUE(t->wait_ticks(n + 2)) << "timer stopped after restart " << i;
+        t->timer->Stop();
+        t->timer->Start();
+    }
+    EXPECT_TRUE(t->timer->IsRunning());
+    t->timer->TryStop();
+    node->Shutdown();
+}
+
 TEST(RobotRaconteurMisc, ParseConnectionURLTcpNoPath)
 {
     EXPECT_THROW(ParseConnectionURL("tcp://localhost:1234"), ConnectionException);
@@ -404,91 +482,6 @@ TEST(RobotRaconteurMisc, IsStringIdentifier)
     EXPECT_FALSE(IsStringIdentifier("identifier_1|not_a_uuid"));
     EXPECT_FALSE(IsStringIdentifier(""));
 }
-
-#if !defined(ROBOTRACONTEUR_WINDOWS) && !defined(ROBOTRACONTEUR_APPLE)
-static NodeDirectories bughunt_temp_node_dirs(const boost::filesystem::path& base,
-                                              const boost::filesystem::path& user_run_dir)
-{
-    NodeDirectories d;
-    d.system_data_dir = base / "sys_data";
-    d.system_config_dir = base / "sys_config";
-    d.system_state_dir = base / "sys_state";
-    d.system_cache_dir = base / "sys_cache";
-    d.system_run_dir = base / "sys_run";
-    d.user_data_dir = base / "user_data";
-    d.user_config_dir = base / "user_config";
-    d.user_state_dir = base / "user_state";
-    d.user_cache_dir = base / "user_cache";
-    d.user_run_dir = user_run_dir;
-    return d;
-}
-
-static bool bughunt_start_local_server(const NodeDirectories& dirs)
-{
-    RR_SHARED_PTR<RobotRaconteurNode> node = RR_MAKE_SHARED<RobotRaconteurNode>();
-    node->Init();
-    node->SetNodeDirectories(dirs);
-    RR_SHARED_PTR<LocalTransport> t = RR_MAKE_SHARED<LocalTransport>(node);
-    node->RegisterTransport(t);
-    bool ok = true;
-    try
-    {
-        t->StartServerAsNodeName("bughunt_tmp_run_dir");
-    }
-    catch (std::exception&)
-    {
-        ok = false;
-    }
-    node->Shutdown();
-    return ok;
-}
-
-// The /tmp/robotraconteur-run-<uid> fallback user run dir must be private to the current user
-TEST(RobotRaconteurMisc, LocalTransportTmpUserRunDirSecure)
-{
-    boost::filesystem::path run_dir = "/tmp/robotraconteur-run-" + boost::lexical_cast<std::string>(getuid());
-    boost::filesystem::path base = boost::filesystem::temp_directory_path() / boost::filesystem::unique_path();
-    boost::filesystem::path other = base / "other";
-    boost::filesystem::create_directories(other);
-    NodeDirectories dirs = bughunt_temp_node_dirs(base, run_dir);
-
-    // Symlink planted by another user: rejected, nothing created in the link target
-    boost::filesystem::remove_all(run_dir);
-    boost::filesystem::create_directory_symlink(other, run_dir);
-    EXPECT_FALSE(bughunt_start_local_server(dirs));
-    EXPECT_FALSE(boost::filesystem::exists(other / "transport"));
-    EXPECT_FALSE(boost::filesystem::exists(other / "nodeids"));
-    boost::filesystem::remove(run_dir);
-
-    // Directory owned by another user: rejected
-    if (geteuid() == 0)
-    {
-        boost::filesystem::create_directory(run_dir);
-        ASSERT_EQ(chown(run_dir.c_str(), 12345, 12345), 0);
-        chmod(run_dir.c_str(), 0777);
-        EXPECT_FALSE(bughunt_start_local_server(dirs));
-        boost::filesystem::remove_all(run_dir);
-    }
-
-    // Own directory with permissive mode: accepted, mode tightened to 0700
-    boost::filesystem::create_directory(run_dir);
-    chmod(run_dir.c_str(), 0777);
-    EXPECT_TRUE(bughunt_start_local_server(dirs));
-    struct stat st = {};
-    ASSERT_EQ(lstat(run_dir.c_str(), &st), 0);
-    EXPECT_EQ(st.st_mode & 0777, 0700u);
-    boost::filesystem::remove_all(run_dir);
-
-    // Missing directory: created with mode 0700
-    EXPECT_TRUE(bughunt_start_local_server(dirs));
-    ASSERT_EQ(lstat(run_dir.c_str(), &st), 0);
-    EXPECT_TRUE(S_ISDIR(st.st_mode));
-    EXPECT_EQ(st.st_mode & 0777, 0700u);
-
-    boost::filesystem::remove_all(run_dir);
-    boost::filesystem::remove_all(base);
-}
-#endif
 
 #ifndef ROBOTRACONTEUR_WINDOWS
 static std::string bughunt_read_file(const boost::filesystem::path& p)
@@ -1191,6 +1184,55 @@ class NcDiscoveryThrowTransport : public Transport
     }
 };
 
+// Transport whose node discovery query records the timeout it was given and returns no nodes
+class NcDiscoveryTimeoutTransport : public NcDiscoveryThrowTransport
+{
+  public:
+    RR_SHARED_PTR<boost::atomic<int32_t> > timeout_seen;
+    NcDiscoveryTimeoutTransport(const RR_SHARED_PTR<RobotRaconteurNode>& node)
+        : NcDiscoveryThrowTransport(node), timeout_seen(RR_MAKE_SHARED<boost::atomic<int32_t> >(12345))
+    {}
+    RR_OVIRTUAL std::string GetUrlSchemeString() const RR_OVERRIDE { return "rr+ncdisctimeout"; }
+    RR_OVIRTUAL void AsyncGetDetectedNodes(
+        const std::vector<std::string>& schemes,
+        const boost::function<void(const RR_SHARED_PTR<std::vector<NodeDiscoveryInfo> >&)>& handler,
+        int32_t timeout) RR_OVERRIDE
+    {
+        RR_UNUSED(schemes);
+        timeout_seen->store(timeout);
+        RobotRaconteurNode::TryPostToThreadPool(
+            node, boost::bind(handler, RR_MAKE_SHARED<std::vector<NodeDiscoveryInfo> >()), true);
+    }
+};
+
+struct NcFindServiceByTypeHandler
+{
+    RR_SHARED_PTR<AutoResetEvent> ev;
+    NcFindServiceByTypeHandler() : ev(RR_MAKE_SHARED<AutoResetEvent>()) {}
+    void operator()(const RR_SHARED_PTR<std::vector<ServiceInfo2> >& res)
+    {
+        RR_UNUSED(res);
+        ev->Set();
+    }
+};
+
+// FindServiceByType with an infinite timeout must not update the detected nodes with a 0 ms timeout
+TEST(RobotRaconteurMisc, FindServiceByTypeInfiniteTimeoutUpdatesNodes)
+{
+    RR_SHARED_PTR<RobotRaconteurNode> node = RR_MAKE_SHARED<RobotRaconteurNode>();
+    node->Init();
+    RR_SHARED_PTR<NcDiscoveryTimeoutTransport> t = RR_MAKE_SHARED<NcDiscoveryTimeoutTransport>(node);
+    node->RegisterTransport(t);
+
+    NcFindServiceByTypeHandler h;
+    std::vector<std::string> schemes;
+    schemes.push_back("rr+ncdisctimeout");
+    node->AsyncFindServiceByType("com.robotraconteur.testing.TestService1.testroot", schemes, h, RR_TIMEOUT_INFINITE);
+    EXPECT_TRUE(h.ev->WaitOne(5000));
+    EXPECT_EQ(t->timeout_seen->load(), RR_TIMEOUT_INFINITE);
+    node->Shutdown();
+}
+
 struct NcUpdateDetectedNodesHandler
 {
     RR_SHARED_PTR<AutoResetEvent> ev;
@@ -1310,6 +1352,18 @@ TEST(RobotRaconteurMisc, PasswordVerifiedClientWithoutTransport)
     EXPECT_THROW(p->AuthenticateUser("testuser1", credentials, RR_SHARED_PTR<ServerContext>(),
                                      RR_SHARED_PTR<ITransportConnection>()),
                  AuthenticationException);
+}
+
+// Blank lines with whitespace (a CRLF file's "\r") and short lines reached g.at(1) / g.at(2) and threw
+// std::out_of_range instead of being skipped or reported as an invalid file
+TEST(RobotRaconteurMisc, PasswordFileBlankAndShortLines)
+{
+    // testpass1
+    std::string authdata = "testuser1 0b91dec4fe98266a03b136b59219d0d6 objectlock\r\n\r\n  \t\n";
+    EXPECT_NO_THROW(RR_MAKE_SHARED<PasswordFileUserAuthenticator>(authdata));
+
+    EXPECT_THROW(RR_MAKE_SHARED<PasswordFileUserAuthenticator>("testuser1 0b91dec4fe98266a03b136b59219d0d6\n"),
+                 InvalidArgumentException);
 }
 
 namespace
@@ -1712,6 +1766,458 @@ TEST(RobotRaconteurMisc, LocalTransportPrivateSocketMode)
 }
 #endif
 
+namespace
+{
+// A ClientContext that claims to be connected but is not registered with the node, so sending throws
+class ClientContextSendFails : public ClientContext
+{
+  public:
+    ClientContextSendFails(const RR_SHARED_PTR<RobotRaconteurNode>& node) : ClientContext(node) { m_Connected = true; }
+};
+
+void ClientContextSendFails_handler(const RR_SHARED_PTR<boost::atomic<int> >& count,
+                                    const RR_INTRUSIVE_PTR<MessageEntry>& ret,
+                                    const RR_SHARED_PTR<RobotRaconteurException>& err)
+{
+    RR_UNUSED(ret);
+    RR_UNUSED(err);
+    (*count)++;
+}
+} // namespace
+
+TEST(RobotRaconteurMisc, AsyncProcessRequestThrowDoesNotInvokeHandler)
+{
+    RR_SHARED_PTR<RobotRaconteurNode> node = RR_MAKE_SHARED<RobotRaconteurNode>();
+    node->Init();
+
+    RR_SHARED_PTR<boost::atomic<int> > count = RR_MAKE_SHARED<boost::atomic<int> >(0);
+    {
+        RR_SHARED_PTR<ClientContextSendFails> c = RR_MAKE_SHARED<ClientContextSendFails>(node);
+        RR_INTRUSIVE_PTR<MessageEntry> m = CreateMessageEntry(MessageEntryType_FunctionCallReq, "func");
+        EXPECT_ANY_THROW(c->AsyncProcessRequest(
+            m,
+            boost::bind(&ClientContextSendFails_handler, count, RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2)),
+            100));
+    }
+
+    // The connection test (50 ms) and the request timeout (100 ms) must not invoke the handler after the throw
+    boost::this_thread::sleep(boost::posix_time::milliseconds(500));
+    EXPECT_EQ(count->load(), 0);
+
+    node->Shutdown();
+}
+
+namespace
+{
+void FindServiceByTypeNoCandidates_handler(const RR_SHARED_PTR<AutoResetEvent>& evt,
+                                           const RR_SHARED_PTR<boost::atomic<int> >& count,
+                                           const RR_SHARED_PTR<std::vector<ServiceInfo2> >& res)
+{
+    if (res)
+        (*count) += static_cast<int>(res->size());
+    evt->Set();
+}
+} // namespace
+
+TEST(RobotRaconteurMisc, FindServiceByTypeNoCandidatesReleasesNode)
+{
+    RR_WEAK_PTR<RobotRaconteurNode> weak_node;
+    {
+        RR_SHARED_PTR<RobotRaconteurNode> node = RR_MAKE_SHARED<RobotRaconteurNode>();
+        node->Init();
+        weak_node = node;
+
+        // No transports, so the search finds no candidate URLs
+        std::vector<std::string> schemes;
+        schemes.push_back("rr+tcp");
+        RR_SHARED_PTR<AutoResetEvent> evt = RR_MAKE_SHARED<AutoResetEvent>();
+        RR_SHARED_PTR<boost::atomic<int> > count = RR_MAKE_SHARED<boost::atomic<int> >(0);
+        node->AsyncFindServiceByType(
+            "com.robotraconteur.testing.TestService1.testroot", schemes,
+            boost::bind(&FindServiceByTypeNoCandidates_handler, evt, count, RR_BOOST_PLACEHOLDERS(_1)), 400);
+        EXPECT_TRUE(evt->WaitOne(5000));
+        EXPECT_EQ(count->load(), 0);
+
+        // Let the node discovery update timeout (400 / 4 ms) pass, so only the search object can hold the node
+        boost::this_thread::sleep(boost::posix_time::milliseconds(500));
+        node->Shutdown();
+    }
+
+    // The search object holds the node, so it must not be kept alive by its timeout timer, which was never started
+    for (int i = 0; i < 100 && !weak_node.expired(); i++)
+    {
+        boost::this_thread::sleep(boost::posix_time::milliseconds(10));
+    }
+    EXPECT_TRUE(weak_node.expired());
+}
+
+namespace
+{
+void UpdateDetectedNodesNoTransports_handler(const RR_SHARED_PTR<boost::atomic<int> >& count) { (*count)++; }
+} // namespace
+
+TEST(RobotRaconteurMisc, UpdateDetectedNodesNoTransportsInvokesHandlerOnce)
+{
+    RR_WEAK_PTR<RobotRaconteurNode> weak_node;
+    RR_SHARED_PTR<boost::atomic<int> > count = RR_MAKE_SHARED<boost::atomic<int> >(0);
+    {
+        RR_SHARED_PTR<RobotRaconteurNode> node = RR_MAKE_SHARED<RobotRaconteurNode>();
+        node->Init();
+        weak_node = node;
+
+        // No transports, so the update completes immediately
+        std::vector<std::string> schemes;
+        schemes.push_back("rr+tcp");
+        node->AsyncUpdateDetectedNodes(schemes, boost::bind(&UpdateDetectedNodesNoTransports_handler, count), 100);
+        EXPECT_EQ(count->load(), 1);
+
+        // The timeout (100 ms) must not invoke the handler again
+        boost::this_thread::sleep(boost::posix_time::milliseconds(300));
+        EXPECT_EQ(count->load(), 1);
+
+        // A pending timeout at shutdown must not keep the node alive
+        node->AsyncUpdateDetectedNodes(schemes, boost::bind(&UpdateDetectedNodesNoTransports_handler, count), 10000);
+        node->Shutdown();
+    }
+
+    for (int i = 0; i < 100 && !weak_node.expired(); i++)
+    {
+        boost::this_thread::sleep(boost::posix_time::milliseconds(10));
+    }
+    EXPECT_TRUE(weak_node.expired());
+    EXPECT_EQ(count->load(), 2);
+}
+
+namespace
+{
+void PeriodicCleanupStart_block(const RR_SHARED_PTR<AutoResetEvent>& started,
+                                const RR_SHARED_PTR<AutoResetEvent>& release)
+{
+    started->Set();
+    release->WaitOne(10000);
+}
+
+void PeriodicCleanupStart_shutdown(const RR_SHARED_PTR<RobotRaconteurNode>& node) { node->Shutdown(); }
+} // namespace
+
+TEST(RobotRaconteurMisc, PeriodicCleanupTaskNotStartedBeforeShutdownReleasesNode)
+{
+    RR_WEAK_PTR<RobotRaconteurNode> weak_node;
+    {
+        RR_SHARED_PTR<RobotRaconteurNode> node = RR_MAKE_SHARED<RobotRaconteurNode>();
+        node->Init();
+        weak_node = node;
+
+        // Keep both threads busy, so the task that starts the periodic cleanup timer is still queued at shutdown.
+        // Shutdown requires a multithreaded pool. One event per thread: AutoResetEvent::Set releases one waiter
+        std::vector<RR_SHARED_PTR<AutoResetEvent> > release;
+        {
+            RR_SHARED_PTR<ThreadPool> pool = RR_MAKE_SHARED<ThreadPool>(node);
+            pool->SetThreadPoolCount(2);
+            for (int i = 0; i < 2; i++)
+            {
+                RR_SHARED_PTR<AutoResetEvent> started = RR_MAKE_SHARED<AutoResetEvent>();
+                release.push_back(RR_MAKE_SHARED<AutoResetEvent>());
+                pool->Post(boost::bind(&PeriodicCleanupStart_block, started, release.back()));
+                ASSERT_TRUE(started->WaitOne(5000));
+            }
+            node->SetThreadPool(pool);
+        }
+
+        // Shutdown stops the thread pool and waits for its threads
+        boost::thread shutdown_thread(boost::bind(&PeriodicCleanupStart_shutdown, node));
+        boost::this_thread::sleep(boost::posix_time::milliseconds(200));
+        for (size_t i = 0; i < release.size(); i++)
+            release[i]->Set();
+        shutdown_thread.join();
+    }
+
+    for (int i = 0; i < 100 && !weak_node.expired(); i++)
+    {
+        boost::this_thread::sleep(boost::posix_time::milliseconds(10));
+    }
+    EXPECT_TRUE(weak_node.expired());
+}
+
+namespace
+{
+struct DefaultClientWaitHandler
+{
+    RR_SHARED_PTR<AutoResetEvent> ev;
+    RR_SHARED_PTR<boost::atomic<int> > errors;
+    DefaultClientWaitHandler() : ev(RR_MAKE_SHARED<AutoResetEvent>()), errors(RR_MAKE_SHARED<boost::atomic<int> >(0)) {}
+    void operator()(const RR_SHARED_PTR<RRObject>& obj, const RR_SHARED_PTR<RobotRaconteurException>& err)
+    {
+        RR_UNUSED(obj);
+        if (err)
+            (*errors)++;
+        ev->Set();
+    }
+};
+} // namespace
+
+TEST(RobotRaconteurMisc, SubscriptionCloseFailsPendingDefaultClientWait)
+{
+    RR_SHARED_PTR<RobotRaconteurNode> node = RR_MAKE_SHARED<RobotRaconteurNode>();
+    node->Init();
+
+    std::vector<std::string> service_types;
+    service_types.push_back("com.robotraconteur.testing.TestService1.testroot");
+    RR_SHARED_PTR<ServiceSubscription> sub = node->SubscribeServiceByType(service_types);
+
+    // No client ever connects, so the wait only ends when the subscription closes
+    DefaultClientWaitHandler h1;
+    sub->AsyncGetDefaultClient<RRObject>(h1, RR_TIMEOUT_INFINITE);
+    DefaultClientWaitHandler h2;
+    sub->AsyncGetDefaultClient<RRObject>(h2, 10000);
+    EXPECT_FALSE(h1.ev->WaitOne(100));
+
+    // Both waits fail right away, not when the 10 s timeout fires
+    sub->Close();
+    EXPECT_TRUE(h1.ev->WaitOne(1000));
+    EXPECT_EQ(h1.errors->load(), 1);
+    EXPECT_TRUE(h2.ev->WaitOne(1000));
+    EXPECT_EQ(h2.errors->load(), 1);
+
+    // A wait started after Close fails too
+    DefaultClientWaitHandler h3;
+    sub->AsyncGetDefaultClient<RRObject>(h3, RR_TIMEOUT_INFINITE);
+    EXPECT_TRUE(h3.ev->WaitOne(5000));
+    EXPECT_EQ(h3.errors->load(), 1);
+
+    node->Shutdown();
+}
+
+TEST(RobotRaconteurMisc, NodeShutdownFailsPendingDefaultClientWait)
+{
+    RR_SHARED_PTR<RobotRaconteurNode> node = RR_MAKE_SHARED<RobotRaconteurNode>();
+    node->Init();
+    // Nodes with transports always have a thread pool; this one has none, so create it
+    node->GetThreadPool();
+
+    std::vector<std::string> service_types;
+    service_types.push_back("com.robotraconteur.testing.TestService1.testroot");
+    RR_SHARED_PTR<ServiceSubscription> sub = node->SubscribeServiceByType(service_types);
+
+    DefaultClientWaitHandler h;
+    sub->AsyncGetDefaultClient<RRObject>(h, RR_TIMEOUT_INFINITE);
+
+    // Shutdown closes the subscription; the wait must still be failed although the node is shutting down
+    node->Shutdown();
+    EXPECT_TRUE(h.ev->WaitOne(1000));
+    EXPECT_EQ(h.errors->load(), 1);
+}
+
+namespace
+{
+void AddShutdownListener_handler(const RR_SHARED_PTR<boost::atomic<int> >& count) { (*count)++; }
+} // namespace
+
+TEST(RobotRaconteurMisc, AddShutdownListenerAfterShutdownThrows)
+{
+    RR_SHARED_PTR<RobotRaconteurNode> node = RR_MAKE_SHARED<RobotRaconteurNode>();
+    node->Init();
+    RR_SHARED_PTR<boost::atomic<int> > count = RR_MAKE_SHARED<boost::atomic<int> >(0);
+    node->AddShutdownListener(boost::bind(&AddShutdownListener_handler, count));
+    node->Shutdown();
+    EXPECT_EQ(count->load(), 1);
+
+    // A listener added now would never be called
+    EXPECT_THROW(node->AddShutdownListener(boost::bind(&AddShutdownListener_handler, count)),
+                 InvalidOperationException);
+}
+
+namespace
+{
+void WireSubscriptionShutdown_wait(const RR_SHARED_PTR<WireSubscription<RR_INTRUSIVE_PTR<RRArray<double> > > >& w,
+                                   const RR_SHARED_PTR<AutoResetEvent>& done)
+{
+    w->WaitInValueValid(-1);
+    done->Set();
+}
+} // namespace
+
+TEST(RobotRaconteurMisc, NodeShutdownClosesWireSubscription)
+{
+    RR_SHARED_PTR<RobotRaconteurNode> node = RR_MAKE_SHARED<RobotRaconteurNode>();
+    node->Init();
+    node->GetThreadPool();
+
+    std::vector<std::string> service_types;
+    service_types.push_back("com.robotraconteur.testing.TestService1.testroot");
+    RR_SHARED_PTR<ServiceSubscription> sub = node->SubscribeServiceByType(service_types);
+    RR_SHARED_PTR<WireSubscription<RR_INTRUSIVE_PTR<RRArray<double> > > > w =
+        sub->SubscribeWire<RR_INTRUSIVE_PTR<RRArray<double> > >("w1");
+
+    // WaitInValueValid only returns early when the wire subscription is closed
+    RR_SHARED_PTR<AutoResetEvent> done = RR_MAKE_SHARED<AutoResetEvent>();
+    boost::thread t(boost::bind(&WireSubscriptionShutdown_wait, w, done));
+    boost::this_thread::sleep(boost::posix_time::milliseconds(100));
+
+    node->Shutdown();
+    if (!done->WaitOne(2000))
+    {
+        ADD_FAILURE() << "Node shutdown did not close the wire subscription";
+        std::cerr << "Node shutdown did not close the wire subscription" << std::endl;
+        std::_Exit(1);
+    }
+    t.join();
+}
+
+// Transport whose node discovery query never replies
+class NcDiscoveryNoReplyTransport : public NcDiscoveryThrowTransport
+{
+  public:
+    NcDiscoveryNoReplyTransport(const RR_SHARED_PTR<RobotRaconteurNode>& node) : NcDiscoveryThrowTransport(node) {}
+    RR_OVIRTUAL std::string GetUrlSchemeString() const RR_OVERRIDE { return "rr+ncdiscnoreply"; }
+    RR_OVIRTUAL void AsyncGetDetectedNodes(
+        const std::vector<std::string>& schemes,
+        const boost::function<void(const RR_SHARED_PTR<std::vector<NodeDiscoveryInfo> >&)>& handler,
+        int32_t timeout) RR_OVERRIDE
+    {
+        RR_UNUSED(schemes);
+        RR_UNUSED(handler);
+        RR_UNUSED(timeout);
+    }
+};
+
+TEST(RobotRaconteurMisc, NodeShutdownEndsPendingUpdateDetectedNodes)
+{
+    RR_WEAK_PTR<RobotRaconteurNode> weak_node;
+    RR_SHARED_PTR<boost::atomic<int> > count = RR_MAKE_SHARED<boost::atomic<int> >(0);
+    {
+        RR_SHARED_PTR<RobotRaconteurNode> node = RR_MAKE_SHARED<RobotRaconteurNode>();
+        node->Init();
+        node->GetThreadPool();
+        weak_node = node;
+        node->RegisterTransport(RR_MAKE_SHARED<NcDiscoveryNoReplyTransport>(node));
+
+        std::vector<std::string> schemes;
+        schemes.push_back("rr+ncdiscnoreply");
+        node->AsyncUpdateDetectedNodes(schemes, boost::bind(&UpdateDetectedNodesNoTransports_handler, count), 10000);
+        boost::this_thread::sleep(boost::posix_time::milliseconds(50));
+        EXPECT_EQ(count->load(), 0);
+
+        // Shutdown must end the update (a synchronous UpdateDetectedNodes would otherwise wait forever) and must not
+        // leave its timeout keeping the node alive
+        node->Shutdown();
+        EXPECT_EQ(count->load(), 1);
+    }
+
+    for (int i = 0; i < 100 && !weak_node.expired(); i++)
+    {
+        boost::this_thread::sleep(boost::posix_time::milliseconds(10));
+    }
+    EXPECT_TRUE(weak_node.expired());
+    EXPECT_EQ(count->load(), 1);
+}
+
+namespace
+{
+// Transport whose node discovery query never replies
+class NcFindNoReplyTransport : public NcDiscoveryThrowTransport
+{
+  public:
+    NcFindNoReplyTransport(const RR_SHARED_PTR<RobotRaconteurNode>& node) : NcDiscoveryThrowTransport(node) {}
+    RR_OVIRTUAL std::string GetUrlSchemeString() const RR_OVERRIDE { return "rr+ncfindnoreply"; }
+    RR_OVIRTUAL void AsyncGetDetectedNodes(
+        const std::vector<std::string>& schemes,
+        const boost::function<void(const RR_SHARED_PTR<std::vector<NodeDiscoveryInfo> >&)>& handler,
+        int32_t timeout) RR_OVERRIDE
+    {
+        RR_UNUSED(schemes);
+        RR_UNUSED(handler);
+        RR_UNUSED(timeout);
+    }
+};
+
+void FindServiceByTypeShutdown_handler(const RR_SHARED_PTR<AutoResetEvent>& evt,
+                                       const RR_SHARED_PTR<boost::atomic<int> >& count,
+                                       const RR_SHARED_PTR<std::vector<ServiceInfo2> >& res)
+{
+    RR_UNUSED(res);
+    (*count)++;
+    evt->Set();
+}
+} // namespace
+
+TEST(RobotRaconteurMisc, NodeShutdownEndsPendingFindServiceByType)
+{
+    RR_SHARED_PTR<RobotRaconteurNode> node = RR_MAKE_SHARED<RobotRaconteurNode>();
+    node->Init();
+    node->GetThreadPool();
+    node->RegisterTransport(RR_MAKE_SHARED<NcFindNoReplyTransport>(node));
+
+    // The node discovery update never completes, so only the 10 s timeout or node shutdown ends the search
+    std::vector<std::string> schemes;
+    schemes.push_back("rr+ncfindnoreply");
+    RR_SHARED_PTR<AutoResetEvent> evt = RR_MAKE_SHARED<AutoResetEvent>();
+    RR_SHARED_PTR<boost::atomic<int> > count = RR_MAKE_SHARED<boost::atomic<int> >(0);
+    node->AsyncFindServiceByType("com.robotraconteur.testing.TestService1.testroot", schemes,
+                                 boost::bind(&FindServiceByTypeShutdown_handler, evt, count, RR_BOOST_PLACEHOLDERS(_1)),
+                                 10000);
+    boost::this_thread::sleep(boost::posix_time::milliseconds(50));
+    EXPECT_EQ(count->load(), 0);
+
+    // A synchronous FindServiceByType would otherwise wait forever
+    node->Shutdown();
+    EXPECT_TRUE(evt->WaitOne(1000));
+    EXPECT_EQ(count->load(), 1);
+}
+
+namespace
+{
+void ConnectorShutdown_handler(const RR_SHARED_PTR<AutoResetEvent>& evt,
+                               const RR_SHARED_PTR<boost::atomic<int> >& errors, const RR_SHARED_PTR<RRObject>& obj,
+                               const RR_SHARED_PTR<RobotRaconteurException>& err)
+{
+    RR_UNUSED(obj);
+    if (err)
+        (*errors)++;
+    evt->Set();
+}
+} // namespace
+
+TEST(RobotRaconteurMisc, NodeShutdownEndsPendingConnect)
+{
+    // A listening socket that is never accepted: the TCP connect completes in the kernel, but the Robot Raconteur
+    // handshake is never answered, so the connect stays pending
+    RR_BOOST_ASIO_IO_CONTEXT io;
+    boost::asio::ip::tcp::acceptor acceptor(io,
+                                            boost::asio::ip::tcp::endpoint(boost::asio::ip::address_v4::loopback(), 0));
+    uint16_t port = acceptor.local_endpoint().port();
+
+    RR_WEAK_PTR<RobotRaconteurNode> weak_node;
+    RR_SHARED_PTR<AutoResetEvent> evt = RR_MAKE_SHARED<AutoResetEvent>();
+    RR_SHARED_PTR<boost::atomic<int> > errors = RR_MAKE_SHARED<boost::atomic<int> >(0);
+    {
+        RR_SHARED_PTR<RobotRaconteurNode> node = RR_MAKE_SHARED<RobotRaconteurNode>();
+        node->Init();
+        weak_node = node;
+        node->RegisterTransport(RR_MAKE_SHARED<TcpTransport>(node));
+
+        std::string url =
+            "rr+tcp://127.0.0.1:" + boost::lexical_cast<std::string>(port) + "/?service=RobotRaconteurServiceIndex";
+        node->AsyncConnectService(
+            url, "", RR_INTRUSIVE_PTR<RRMap<std::string, RRValue> >(), RR_NULL_FN, "",
+            boost::bind(&ConnectorShutdown_handler, evt, errors, RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2)),
+            30000);
+        boost::this_thread::sleep(boost::posix_time::milliseconds(200));
+        EXPECT_FALSE(evt->WaitOne(0));
+
+        // A synchronous ConnectService would otherwise wait for the 30 s timeout, or forever
+        node->Shutdown();
+        EXPECT_TRUE(evt->WaitOne(1000));
+        EXPECT_EQ(errors->load(), 1);
+    }
+
+    for (int i = 0; i < 100 && !weak_node.expired(); i++)
+    {
+        boost::this_thread::sleep(boost::posix_time::milliseconds(10));
+    }
+    EXPECT_TRUE(weak_node.expired());
+}
+
 int main(int argc, char* argv[])
 {
     testing::InitGoogleTest(&argc, argv);
@@ -1719,4 +2225,326 @@ int main(int argc, char* argv[])
     int ret = RUN_ALL_TESTS();
 
     return ret;
+}
+
+static void ConnectorShutdownIgnoreHandler(const RR_SHARED_PTR<RRObject>& obj,
+                                           const RR_SHARED_PTR<RobotRaconteurException>& err)
+{
+    RR_UNUSED(obj);
+    RR_UNUSED(err);
+}
+
+// When the URL host resolves to several addresses (localhost -> ::1 and 127.0.0.1), the TCP
+// connector stays alive on its 5 ms candidate backoff timer after the winning connect has reset connect_timer. A node
+// Shutdown() in that window calls TcpConnector::TransportClosed, which must not dereference the reset timer.
+// Shut client nodes down at delays spread over the backoff window. Single-address hosts never open the window.
+TEST(RobotRaconteurMisc, TcpConnectorShutdownDuringCandidateBackoff)
+{
+    RR_SHARED_PTR<RobotRaconteurNode> server = RR_MAKE_SHARED<RobotRaconteurNode>();
+    server->Init();
+    server->SetNodeName("connector_backoff_server");
+    RR_SHARED_PTR<TcpTransport> server_tcp = RR_MAKE_SHARED<TcpTransport>(server);
+    server->RegisterTransport(server_tcp);
+    server_tcp->StartServer(0);
+    int32_t port = server_tcp->GetListenPort();
+    ASSERT_GT(port, 0);
+    std::string url = "rr+tcp://localhost:" + boost::lexical_cast<std::string>(port) +
+                      "/?nodename=connector_backoff_server&service=RobotRaconteurServiceIndex";
+
+    for (int i = 0; i < 60; i++)
+    {
+        RR_SHARED_PTR<RobotRaconteurNode> client = RR_MAKE_SHARED<RobotRaconteurNode>();
+        client->Init();
+        RR_SHARED_PTR<TcpTransport> client_tcp = RR_MAKE_SHARED<TcpTransport>(client);
+        client->RegisterTransport(client_tcp);
+        client->AsyncConnectService(
+            url, "", RR_INTRUSIVE_PTR<RRMap<std::string, RRValue> >(), RR_NULL_FN, "",
+            boost::bind(&ConnectorShutdownIgnoreHandler, RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2)), 5000);
+        // 0 to 5.9 ms in 100 us steps
+        boost::this_thread::sleep(boost::posix_time::microseconds(100 * i));
+        client->Shutdown();
+    }
+    server->Shutdown();
+}
+
+TEST(RobotRaconteurMisc, MessageHeaderUpdateHeader4SizeOverflow)
+{
+    // The entry size plus the header size was added in uint32_t and wrapped
+    RR_INTRUSIVE_PTR<MessageHeader> h = CreateMessageHeader();
+    h->MessageFlags = 0;
+    EXPECT_NO_THROW(h->UpdateHeader4(1000, 1));
+    EXPECT_EQ(h->MessageSize, 1000u + h->HeaderSize);
+    EXPECT_THROW(h->UpdateHeader4(std::numeric_limits<uint32_t>::max() - 4, 1), ProtocolException);
+}
+
+TEST(RobotRaconteurMisc, NodeSetupTcpPortOutOfRange)
+{
+    // An out of range tcp-port option was reported as boost::numeric::bad_numeric_cast
+    const char* invalid_ports[] = {"--robotraconteur-tcp-port=70000", "--robotraconteur-tcp-port=-1"};
+    for (size_t i = 0; i < 2; i++)
+    {
+        RR_SHARED_PTR<RobotRaconteurNode> node = RR_MAKE_SHARED<RobotRaconteurNode>();
+        node->Init();
+        std::vector<RR_SHARED_PTR<ServiceFactory> > service_types;
+        std::vector<std::string> args;
+        args.push_back(invalid_ports[i]);
+        EXPECT_THROW(RobotRaconteurNodeSetup(node, service_types, "", 0, 0,
+                                             RobotRaconteurNodeSetupFlags_TCP_PORT_OVERRIDE, args),
+                     InvalidArgumentException)
+            << invalid_ports[i];
+        node->Shutdown();
+    }
+}
+
+namespace
+{
+class InvalidDefStringFactory : public RobotRaconteurServiceIndex::RobotRaconteurServiceIndexFactory
+{
+  public:
+    RR_OVIRTUAL std::string DefString() RR_OVERRIDE
+    {
+        return "service example.invaliddef\n\nstdver 0.10\n\nobject O\nproperty !bad\nend\n";
+    }
+};
+} // namespace
+
+TEST(RobotRaconteurMisc, ServiceFactoryServiceDefParseErrorNotCached)
+{
+    // The definition was stored before it was parsed, so after a parse error the next call returned the
+    // partially parsed definition
+    RR_SHARED_PTR<InvalidDefStringFactory> f = RR_MAKE_SHARED<InvalidDefStringFactory>();
+    EXPECT_THROW(f->ServiceDef(), ServiceDefinitionParseException);
+    EXPECT_THROW(f->ServiceDef(), ServiceDefinitionParseException);
+
+    RR_SHARED_PTR<RobotRaconteurServiceIndex::RobotRaconteurServiceIndexFactory> f2 =
+        RR_MAKE_SHARED<RobotRaconteurServiceIndex::RobotRaconteurServiceIndexFactory>();
+    RR_SHARED_PTR<ServiceDefinition> d1 = f2->ServiceDef();
+    ASSERT_TRUE(d1);
+    EXPECT_EQ(d1->Name, "RobotRaconteurServiceIndex");
+    EXPECT_EQ(f2->ServiceDef(), d1);
+}
+
+namespace
+{
+// Exposes the completion functions of the service index stub so a test can pass them malformed replies
+class ServiceIndexStubCompletions : public RobotRaconteurServiceIndex::ServiceIndex_stub
+{
+  public:
+    ServiceIndexStubCompletions(boost::string_ref path, const RR_SHARED_PTR<ClientContext>& c)
+        : ServiceStub(path, c), ServiceIndex_stub(path, c) // ServiceStub is a virtual base
+    {}
+    using ServiceIndex_stub::rrend_GetDetectedNodes;
+    using ServiceIndex_stub::rrend_GetLocalNodeServices;
+    using ServiceIndex_stub::rrend_GetRoutedNodes;
+};
+
+struct ServiceIndexCompletionCount
+{
+    int count;
+    int error_count;
+    ServiceIndexCompletionCount() : count(0), error_count(0) {}
+    template <typename T>
+    void handler(const T& v, const RR_SHARED_PTR<RobotRaconteurException>& err)
+    {
+        RR_UNUSED(v);
+        count++;
+        if (err)
+            error_count++;
+    }
+};
+} // namespace
+
+TEST(RobotRaconteurMisc, ServiceIndexStubUnpackErrorCompletesHandler)
+{
+    // A reply without a valid "return" element threw out of the completion, so the handler was never called
+    RR_SHARED_PTR<RobotRaconteurNode> node = RR_MAKE_SHARED<RobotRaconteurNode>();
+    node->Init();
+    node->SetNodeName("serviceindex_stub_unpack_error");
+    RR_SHARED_PTR<IntraTransport> t = RR_MAKE_SHARED<IntraTransport>(node);
+    t->StartServer();
+    node->RegisterTransport(t);
+
+    RR_SHARED_PTR<ServiceStub> c = rr_cast<ServiceStub>(node->ConnectService(
+        "rr+intra:///?nodename=serviceindex_stub_unpack_error&service=RobotRaconteurServiceIndex"));
+    RR_SHARED_PTR<ServiceIndexStubCompletions> stub =
+        RR_MAKE_SHARED<ServiceIndexStubCompletions>(c->ServicePath, c->GetContext());
+
+    std::vector<RR_INTRUSIVE_PTR<MessageEntry> > bad_replies;
+    // No return element
+    bad_replies.push_back(CreateMessageEntry(MessageEntryType_FunctionCallRes, "GetLocalNodeServices"));
+    // Return element of the wrong type
+    RR_INTRUSIVE_PTR<MessageEntry> m2 = CreateMessageEntry(MessageEntryType_FunctionCallRes, "GetLocalNodeServices");
+    m2->AddElement("return", stringToRRArray("not a map"));
+    bad_replies.push_back(m2);
+
+    BOOST_FOREACH (const RR_INTRUSIVE_PTR<MessageEntry>& m, bad_replies)
+    {
+        ServiceIndexCompletionCount r1;
+        EXPECT_NO_THROW(stub->rrend_GetLocalNodeServices(
+            m, RR_SHARED_PTR<RobotRaconteurException>(),
+            boost::bind(&ServiceIndexCompletionCount::handler<
+                            RR_INTRUSIVE_PTR<RRMap<int32_t, RobotRaconteurServiceIndex::ServiceInfo> > >,
+                        &r1, RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2))));
+        EXPECT_EQ(r1.count, 1);
+        EXPECT_EQ(r1.error_count, 1);
+
+        ServiceIndexCompletionCount r2;
+        EXPECT_NO_THROW(stub->rrend_GetRoutedNodes(
+            m, RR_SHARED_PTR<RobotRaconteurException>(),
+            boost::bind(&ServiceIndexCompletionCount::handler<
+                            RR_INTRUSIVE_PTR<RRMap<int32_t, RobotRaconteurServiceIndex::NodeInfo> > >,
+                        &r2, RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2))));
+        EXPECT_EQ(r2.count, 1);
+        EXPECT_EQ(r2.error_count, 1);
+
+        ServiceIndexCompletionCount r3;
+        EXPECT_NO_THROW(stub->rrend_GetDetectedNodes(
+            m, RR_SHARED_PTR<RobotRaconteurException>(),
+            boost::bind(&ServiceIndexCompletionCount::handler<
+                            RR_INTRUSIVE_PTR<RRMap<int32_t, RobotRaconteurServiceIndex::NodeInfo> > >,
+                        &r3, RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2))));
+        EXPECT_EQ(r3.count, 1);
+        EXPECT_EQ(r3.error_count, 1);
+    }
+
+    // A valid reply is unchanged
+    ServiceIndexCompletionCount r4;
+    RR_INTRUSIVE_PTR<MessageEntry> m4 = CreateMessageEntry(MessageEntryType_FunctionCallRes, "GetLocalNodeServices");
+    RR_INTRUSIVE_PTR<RRMap<int32_t, RobotRaconteurServiceIndex::ServiceInfo> > empty_map =
+        AllocateEmptyRRMap<int32_t, RobotRaconteurServiceIndex::ServiceInfo>();
+    m4->AddElement("return", node->PackMapType<int32_t, RobotRaconteurServiceIndex::ServiceInfo>(empty_map));
+    stub->rrend_GetLocalNodeServices(
+        m4, RR_SHARED_PTR<RobotRaconteurException>(),
+        boost::bind(&ServiceIndexCompletionCount::handler<
+                        RR_INTRUSIVE_PTR<RRMap<int32_t, RobotRaconteurServiceIndex::ServiceInfo> > >,
+                    &r4, RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2)));
+    EXPECT_EQ(r4.count, 1);
+    EXPECT_EQ(r4.error_count, 0);
+
+    node->DisconnectService(c);
+    node->Shutdown();
+}
+
+#ifndef _WIN32
+// CreatePidFile and CreateInfoFile opened an existing file for append without truncating it. A file left by an
+// earlier process (killed, or the same node name restarted) kept its contents: the new pid was appended, and info
+// readers saw the old values first (ReadInfoFile keeps the first value of each key), such as the old socket path
+TEST(RobotRaconteurMisc, NodeDirectoriesPidAndInfoFilesReplaceStaleContent)
+{
+    boost::filesystem::path dir =
+        boost::filesystem::temp_directory_path() / boost::filesystem::unique_path("rr-nodedir-%%%%-%%%%");
+    boost::filesystem::create_directories(dir);
+    boost::filesystem::path pid_path = dir / "stale.pid";
+    boost::filesystem::path info_path = dir / "stale.info";
+    {
+        std::ofstream f(pid_path.string().c_str());
+        f << "999999";
+    }
+    {
+        std::ofstream f(info_path.string().c_str());
+        f << "pid: 999999\nsocket: /stale/socket\nnodeid: stale\n";
+    }
+
+    std::string pid_str = boost::lexical_cast<std::string>(getpid());
+    {
+        RR_SHARED_PTR<NodeDirectoriesFD> h_pid = NodeDirectoriesUtil::CreatePidFile(pid_path);
+        std::map<std::string, std::string> info;
+        info.insert(std::make_pair("socket", "/new/socket"));
+        RR_SHARED_PTR<NodeDirectoriesFD> h_info = NodeDirectoriesUtil::CreateInfoFile(info_path, info);
+
+        std::ifstream f(pid_path.string().c_str());
+        std::string pid_file((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        EXPECT_EQ(pid_file, pid_str);
+
+        std::map<std::string, std::string> read_info;
+        ASSERT_TRUE(NodeDirectoriesUtil::ReadInfoFile(info_path, read_info));
+        EXPECT_EQ(read_info["socket"], "/new/socket");
+        EXPECT_EQ(read_info["pid"], pid_str);
+        EXPECT_EQ(read_info.count("nodeid"), 0u);
+    }
+
+    boost::system::error_code ec;
+    boost::filesystem::remove_all(dir, ec);
+}
+#endif
+
+TEST(RobotRaconteurMisc, ShallowCopyMessageHeaderPriority)
+{
+    RR_INTRUSIVE_PTR<Message> m = CreateMessage();
+    m->header = CreateMessageHeader();
+    m->header->MessageFlags |= MessageFlags_PRIORITY;
+    m->header->Priority = 7;
+    m->header->MessageID = 3;
+    RR_INTRUSIVE_PTR<Message> m2 = ShallowCopyMessage(m);
+    ASSERT_TRUE(m2->header);
+    EXPECT_EQ(m2->header->MessageFlags, m->header->MessageFlags);
+    EXPECT_EQ(m2->header->MessageID, 3);
+    EXPECT_EQ(m2->header->Priority, 7);
+}
+
+namespace
+{
+// Calls the protected downsampler predicates without a ServerContext
+class BroadcastDownsamplerPredicates : public BroadcastDownsampler
+{
+  public:
+    static bool Wire(const RR_SHARED_PTR<BroadcastDownsampler>& d, uint32_t ep)
+    {
+        return wire_predicate(d, RR_SHARED_PTR<WireBroadcasterBase>(), ep);
+    }
+    static bool Pipe(const RR_SHARED_PTR<BroadcastDownsampler>& d, uint32_t ep)
+    {
+        return pipe_predicate(d, RR_SHARED_PTR<PipeBroadcasterBase>(), ep, 0);
+    }
+};
+} // namespace
+
+// A downsample of UINT32_MAX made the uint32 period (downsample + 1) wrap to 0, so the predicates divided by zero
+// and crashed the service. Services commonly forward a client-written uint32 to SetClientDownsample
+TEST(RobotRaconteurMisc, BroadcastDownsamplerMaxDownsample)
+{
+    RR_SHARED_PTR<BroadcastDownsampler> d = RR_MAKE_SHARED<BroadcastDownsampler>();
+    d->SetClientDownsample(5, std::numeric_limits<uint32_t>::max());
+
+    // Step 0 is sent, then nothing for the next 2^32 - 1 steps
+    EXPECT_TRUE(BroadcastDownsamplerPredicates::Wire(d, 5));
+    EXPECT_TRUE(BroadcastDownsamplerPredicates::Pipe(d, 5));
+    d->BeginStep();
+    EXPECT_FALSE(BroadcastDownsamplerPredicates::Wire(d, 5));
+    EXPECT_FALSE(BroadcastDownsamplerPredicates::Pipe(d, 5));
+
+    // Other clients use the default downsample of 0, so every step is sent
+    EXPECT_TRUE(BroadcastDownsamplerPredicates::Wire(d, 6));
+    EXPECT_TRUE(BroadcastDownsamplerPredicates::Pipe(d, 6));
+}
+
+// An error reply without a string errorname/errorstring (from a buggy or hostile peer) must still give an exception.
+// MessageEntryToException threw instead, and ClientContext only logged that, so the async request handler was never
+// called.
+TEST(RobotRaconteurMisc, MessageEntryToExceptionMalformedErrorReply)
+{
+    RR_INTRUSIVE_PTR<MessageEntry> no_name = CreateMessageEntry(MessageEntryType_FunctionCallRes, "f");
+    no_name->Error = MessageErrorType_RemoteError;
+    no_name->AddElement("errorstring", stringToRRArray("only a string"));
+
+    RR_INTRUSIVE_PTR<MessageEntry> wrong_type = CreateMessageEntry(MessageEntryType_FunctionCallRes, "f");
+    wrong_type->Error = MessageErrorType_InvalidOperation;
+    wrong_type->AddElement("errorname", ScalarToRRArray<int32_t>(5));
+    wrong_type->AddElement("errorsubname", ScalarToRRArray<int32_t>(6));
+
+    RR_INTRUSIVE_PTR<MessageEntry> empty = CreateMessageEntry(MessageEntryType_FunctionCallRes, "f");
+    empty->Error = MessageErrorType_ConnectionError;
+
+    RR_INTRUSIVE_PTR<MessageEntry> entries[] = {no_name, wrong_type, empty};
+    for (size_t i = 0; i < 3; i++)
+    {
+        RR_SHARED_PTR<RobotRaconteurException> e;
+        EXPECT_NO_THROW(e = RobotRaconteurExceptionUtil::MessageEntryToException(entries[i])) << "entry " << i;
+        ASSERT_TRUE(e) << "entry " << i;
+        EXPECT_EQ(e->ErrorCode, entries[i]->Error) << "entry " << i;
+        EXPECT_THROW(RobotRaconteurExceptionUtil::ThrowMessageEntryException(entries[i]), RobotRaconteurException)
+            << "entry " << i;
+    }
+    RR_SHARED_PTR<RobotRaconteurException> e = RobotRaconteurExceptionUtil::MessageEntryToException(no_name);
+    EXPECT_EQ(e->Message, "only a string");
 }

@@ -670,6 +670,7 @@ void ServiceSubscription::Close()
     }
 
     wire_subscriptions.clear();
+    pipe_subscriptions.clear();
     clients.clear();
 
     connect_listeners.disconnect_all_slots();
@@ -936,6 +937,9 @@ void ServiceSubscription::InitServiceURL(const std::vector<std::string>& url, bo
     c2->username = username.to_string();
     c2->credentials = credentials;
 
+    // The retry timer only holds the client weakly: it must be in clients before the first connect can fail
+    clients.insert(std::make_pair(ServiceSubscriptionClientID(c2->nodeid, c2->service_name), c2));
+
     try
     {
         ROBOTRACONTEUR_LOG_TRACE_COMPONENT(
@@ -948,7 +952,6 @@ void ServiceSubscription::InitServiceURL(const std::vector<std::string>& url, bo
                                boost::bind(&ServiceSubscription::ClientConnected, shared_from_this(),
                                            RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2), c2, url),
                                boost::numeric_cast<int32_t>(n->GetRequestTimeout() * 2));
-        clients.insert(std::make_pair(ServiceSubscriptionClientID(c2->nodeid, c2->service_name), c2));
         return;
     }
     catch (std::exception& exp2)
@@ -1080,6 +1083,23 @@ void ServiceSubscription::NodeUpdated(RR_SHARED_PTR<detail::Discovery_nodestorag
                     t2->Start(c2, backoff);
                 }
             }
+            else if (c2->gave_up.data())
+            {
+                // ConnectRetry gave up after too many errors. The node sent new service info, so start over
+                c2->gave_up.data() = false;
+                c2->error_count.data() = 0;
+                c2->connecting.data() = true;
+                RR_SHARED_PTR<detail::ServiceSubscription_retrytimer> t2 =
+                    RR_MAKE_SHARED<detail::ServiceSubscription_retrytimer>(shared_from_this());
+                c2->retry_timer = t2;
+
+                uint32_t backoff = n->GetRandomInt<uint32_t>(100, 600);
+                ROBOTRACONTEUR_LOG_TRACE_COMPONENT(node, Subscription, -1,
+                                                   "ServiceSubscription restarting connect to service named \""
+                                                       << info.Name << "\" on node " << info.NodeID.ToString()
+                                                       << " after giving up");
+                t2->Start(c2, backoff);
+            }
         }
     }
 }
@@ -1120,6 +1140,33 @@ void ServiceSubscription::ClientConnected(const RR_SHARED_PTR<RRObject>& c,
                            boost::bind(&ServiceSubscription::fire_ClientConnectFailedListeners, shared_from_this(),
                                        ServiceSubscriptionClientID(c2->nodeid, c2->service_name), url, err)));
             }
+        }
+        catch (std::exception&)
+        {}
+        return;
+    }
+
+    bool client_active = false;
+    if (active)
+    {
+        BOOST_FOREACH (RR_SHARED_PTR<detail::ServiceSubscription_client>& c3, clients | boost::adaptors::map_values)
+        {
+            if (c3 == c2)
+            {
+                client_active = true;
+                break;
+            }
+        }
+    }
+    if (!client_active)
+    {
+        // The subscription was closed, or this client was dropped, while the connect was in flight
+        ROBOTRACONTEUR_LOG_TRACE_COMPONENT(node, Subscription, -1,
+                                           "ServiceSubscription closed while connecting to service named \""
+                                               << c2->service_name << "\", disconnecting");
+        try
+        {
+            n->AsyncDisconnectService(c, ServiceSubscription_close_handler);
         }
         catch (std::exception&)
         {}
@@ -1189,8 +1236,9 @@ void ServiceSubscription::ConnectRetry(const RR_SHARED_PTR<detail::ServiceSubscr
                                                << c2->service_name << "\" on node " << c2->nodeid.ToString()
                                                << " with error count " << c2->error_count
                                                << " aborting retry due to too many errors");
-        // Too many errors, give up
+        // Too many errors, give up until the node sends new service info
         c2->connecting.data() = false;
+        c2->gave_up.data() = true;
         return;
     }
     c2->error_count++;
@@ -1208,6 +1256,25 @@ void ServiceSubscription::ConnectRetry(const RR_SHARED_PTR<detail::ServiceSubscr
 
 void ServiceSubscription::ConnectRetry2(const RR_SHARED_PTR<detail::ServiceSubscription_client>& c2)
 {
+    // last_node_update only changes when Discovery fetches the node's service info, which it does not repeat while
+    // the node keeps announcing the same ServiceStateNonce. Treat the node as lost only once it has also left the
+    // discovery cache, or a client connected for over 65 s is dropped on its first reconnect attempt.
+    // Query Discovery before taking this_lock: Discovery calls into subscriptions while holding its own lock.
+    bool node_still_detected = false;
+    {
+        RR_SHARED_PTR<RobotRaconteurNode> n1 = node.lock();
+        if (n1 && !use_service_url)
+        {
+            NodeInfo2 info;
+            try
+            {
+                node_still_detected = n1->TryGetDetectedNodeCacheInfo(c2->nodeid, info);
+            }
+            catch (std::exception&)
+            {}
+        }
+    }
+
     boost::mutex::scoped_lock lock(this_lock);
 
     c2->retry_timer.reset();
@@ -1219,7 +1286,8 @@ void ServiceSubscription::ConnectRetry2(const RR_SHARED_PTR<detail::ServiceSubsc
     if (!active)
         return;
 
-    if (!use_service_url && (n->NowNodeTime() > (c2->last_node_update + boost::posix_time::seconds(65))))
+    if (!use_service_url && !node_still_detected &&
+        (n->NowNodeTime() > (c2->last_node_update + boost::posix_time::seconds(65))))
     {
         ROBOTRACONTEUR_LOG_TRACE_COMPONENT(node, Subscription, -1,
                                            "ServiceSubscription retry for service \""
@@ -1410,6 +1478,21 @@ void ServiceSubscription::SubscribeWire1(const RR_SHARED_PTR<WireSubscriptionBas
     }
     wire_subscriptions.insert(s);
 
+    // Close passes the wire close to the thread pool, and at node shutdown that post may never run. Close the wire
+    // subscription directly from the shutdown thread instead
+    RR_SHARED_PTR<RobotRaconteurNode> n = node.lock();
+    if (n)
+    {
+        try
+        {
+            n->AddShutdownListener(
+                boost::signals2::signal<void()>::slot_type(boost::bind(&WireSubscriptionBase::Close, s.get()))
+                    .track(s));
+        }
+        catch (std::exception&)
+        {}
+    }
+
     BOOST_FOREACH (const RR_SHARED_PTR<detail::ServiceSubscription_client>& client,
                    clients | boost::adaptors::map_values)
     {
@@ -1447,6 +1530,21 @@ void ServiceSubscription::SubscribePipe1(const RR_SHARED_PTR<PipeSubscriptionBas
         }
     }
     pipe_subscriptions.insert(s);
+
+    // Close passes the pipe close to the thread pool, and at node shutdown that post may never run. Close the pipe
+    // subscription directly from the shutdown thread instead
+    RR_SHARED_PTR<RobotRaconteurNode> n = node.lock();
+    if (n)
+    {
+        try
+        {
+            n->AddShutdownListener(
+                boost::signals2::signal<void()>::slot_type(boost::bind(&PipeSubscriptionBase::Close, s.get()))
+                    .track(s));
+        }
+        catch (std::exception&)
+        {}
+    }
 
     BOOST_FOREACH (const RR_SHARED_PTR<detail::ServiceSubscription_client>& client,
                    clients | boost::adaptors::map_values)
@@ -1509,6 +1607,9 @@ class AsyncGetDefaultClientBase_impl : public RR_ENABLE_SHARED_FROM_THIS<AsyncGe
     boost::mutex this_lock;
     RR_WEAK_PTR<RobotRaconteurNode> node;
     ServiceSubscription::event_connection evt_connection;
+    RR_WEAK_PTR<ServiceSubscription> subscription;
+    boost::signals2::connection closed_connection;
+    RobotRaconteurNode::shutdown_listener_connection shutdown_connection;
 
   public:
     void Init(RR_WEAK_PTR<RobotRaconteurNode> node, const RR_SHARED_PTR<ServiceSubscription>& subscription,
@@ -1531,6 +1632,7 @@ class AsyncGetDefaultClientBase_impl : public RR_ENABLE_SHARED_FROM_THIS<AsyncGe
 
         this->node = node;
         this->handler = handler;
+        this->subscription = subscription;
 
         if (timeout >= 0)
         {
@@ -1549,7 +1651,9 @@ class AsyncGetDefaultClientBase_impl : public RR_ENABLE_SHARED_FROM_THIS<AsyncGe
 
     void timeout_handler(const TimerEvent& evt)
     {
-        RR_UNUSED(evt);
+        // Stopped by node shutdown: node_shutdown fails the wait
+        if (evt.stopped)
+            return;
         boost::mutex::scoped_lock lock(this_lock);
         if (!handler)
         {
@@ -1558,9 +1662,7 @@ class AsyncGetDefaultClientBase_impl : public RR_ENABLE_SHARED_FROM_THIS<AsyncGe
 
         detail::PostHandlerWithException(node, handler,
                                          RR_MAKE_SHARED<ConnectionException>("Subscription default client timed out"));
-        handler.clear();
-        timer.reset();
-        evt_connection.disconnect();
+        release();
     }
 
     void connect_handler(const RR_SHARED_PTR<RRObject>& obj)
@@ -1572,9 +1674,101 @@ class AsyncGetDefaultClientBase_impl : public RR_ENABLE_SHARED_FROM_THIS<AsyncGe
         }
 
         detail::PostHandler(node, handler, obj);
+        release();
+    }
+
+    // WORKAROUND (C++ core only, do not port): ServiceSubscription::Close disconnects connect_handler, and the
+    // exported ServiceSubscription class cannot gain a member to track pending waits without breaking the ABI, so
+    // the wait watches Discovery's subscription_closed signal and the node shutdown listeners instead. Other
+    // implementations should keep the pending default client waits in the subscription and fail them in Close.
+    void WatchClose(const RR_SHARED_PTR<Discovery>& discovery, const RR_SHARED_PTR<ServiceSubscription>& s)
+    {
+        boost::mutex::scoped_lock lock(this_lock);
+        if (!handler)
+            return;
+        if (discovery)
+        {
+            closed_connection = discovery->subscription_closed.connect(
+                boost::signals2::signal<void(const RR_SHARED_PTR<IServiceSubscription>&)>::slot_type(
+                    boost::bind(&AsyncGetDefaultClientBase_impl::subscription_closed, shared_from_this(),
+                                RR_BOOST_PLACEHOLDERS(_1), false))
+                    .track(s));
+        }
+        RR_SHARED_PTR<RobotRaconteurNode> n = node.lock();
+        if (n)
+        {
+            try
+            {
+                shutdown_connection = n->AddShutdownListener(
+                    boost::signals2::signal<void()>::slot_type(
+                        boost::bind(&AsyncGetDefaultClientBase_impl::node_shutdown, shared_from_this()))
+                        .track(s));
+            }
+            catch (std::exception&)
+            {
+                // The caller gets the exception, so the handler must not also be invoked later
+                release();
+                throw;
+            }
+        }
+    }
+
+    void subscription_closed(const RR_SHARED_PTR<IServiceSubscription>& closed, bool invoke_if_shutdown)
+    {
+        boost::function<void(const RR_SHARED_PTR<RRObject>&, const RR_SHARED_PTR<RobotRaconteurException>&)> h;
+        RR_SHARED_PTR<RobotRaconteurException> err =
+            RR_MAKE_SHARED<ConnectionException>("Subscription has been closed");
+        {
+            boost::mutex::scoped_lock lock(this_lock);
+            if (!handler)
+                return;
+            RR_SHARED_PTR<ServiceSubscription> s = subscription.lock();
+            if (s && s != closed)
+                return;
+
+            if (RobotRaconteurNode::TryPostToThreadPool(node, boost::bind(handler, RR_SHARED_PTR<RRObject>(), err)))
+            {
+                release();
+                return;
+            }
+
+            // Refused because the node is shutting down. Node shutdown closes subscriptions before it calls the
+            // shutdown listeners, so node_shutdown fails the wait on the shutdown thread. Only a wait started after
+            // shutdown is failed here
+            if (!invoke_if_shutdown)
+                return;
+            h = handler;
+            release();
+        }
+        detail::InvokeHandlerWithException(node, h, err);
+    }
+
+    // Called on the shutdown thread before the thread pool stops, so invoke the handler directly: a post could be
+    // discarded by the stopping thread pool
+    void node_shutdown()
+    {
+        boost::function<void(const RR_SHARED_PTR<RRObject>&, const RR_SHARED_PTR<RobotRaconteurException>&)> h;
+        {
+            boost::mutex::scoped_lock lock(this_lock);
+            if (!handler)
+                return;
+            h = handler;
+            release();
+        }
+        detail::InvokeHandlerWithException(node, h, RR_MAKE_SHARED<ConnectionException>("Node has been shut down"));
+    }
+
+  private:
+    // Call with this_lock held
+    void release()
+    {
         handler.clear();
+        if (timer)
+            timer->TryStop();
         timer.reset();
         evt_connection.disconnect();
+        closed_connection.disconnect();
+        shutdown_connection.disconnect();
     }
 };
 } // namespace detail
@@ -1586,6 +1780,17 @@ void ServiceSubscription::AsyncGetDefaultClientBase(
     RR_SHARED_PTR<detail::AsyncGetDefaultClientBase_impl> impl =
         RR_MAKE_SHARED<detail::AsyncGetDefaultClientBase_impl>();
     impl->Init(node, shared_from_this(), handler, timeout);
+
+    // WORKAROUND, see AsyncGetDefaultClientBase_impl::WatchClose. Watch before checking active: Close clears active
+    // before notifying Discovery
+    impl->WatchClose(parent.lock(), shared_from_this());
+    bool closed = false;
+    {
+        boost::mutex::scoped_lock lock(this_lock);
+        closed = !active;
+    }
+    if (closed)
+        impl->subscription_closed(shared_from_this(), true);
 }
 
 RR_SHARED_PTR<RRObject> ServiceSubscription::GetDefaultClientWaitBase(int32_t timeout)
@@ -1820,7 +2025,7 @@ void ServiceSubscription::UpdateServiceByType(const std::vector<std::string>& se
     }
     RR_SHARED_PTR<Timer> t =
         n->CreateTimer(boost::posix_time::milliseconds(250),
-                       boost::bind(&detail::Discovery::DoUpdateAllDetectedServices, d, shared_from_this()));
+                       boost::bind(&detail::Discovery::DoUpdateAllDetectedServices, d, shared_from_this()), true);
     t->Start();
 }
 
@@ -1889,13 +2094,26 @@ bool WireSubscriptionBase::WaitInValueValid(int32_t timeout)
         return false;
     if (timeout == 0)
         return in_value_valid;
+    // Loop on the condition: a wait can return spuriously or for another notification
     if (timeout < 0)
     {
-        in_value_wait.wait(lock);
+        while (!in_value_valid && !closed)
+        {
+            in_value_wait.wait(lock);
+        }
     }
     else
     {
-        in_value_wait.wait_for(lock, boost::chrono::milliseconds(timeout));
+        boost::chrono::steady_clock::time_point end =
+            boost::chrono::steady_clock::now() + boost::chrono::milliseconds(timeout);
+        while (!in_value_valid && !closed)
+        {
+            // wait_for on the remaining time (the emscripten condition variable has no wait_until)
+            boost::chrono::steady_clock::time_point now = boost::chrono::steady_clock::now();
+            if (now >= end)
+                break;
+            in_value_wait.wait_for(lock, end - now);
+        }
     }
 
     return in_value_valid;
@@ -2274,10 +2492,8 @@ void WireSubscription_connection::ClientConnected2(const RR_SHARED_PTR<WireConne
             {}
             return;
         }
-    }
-
-    {
-        boost::mutex::scoped_lock lock(p->this_lock);
+        // Store the connection in the same locked section as the closed check, so that a Close after it finds the
+        // connection and closes it
         this->connection = connection;
     }
 
@@ -2498,13 +2714,26 @@ bool PipeSubscriptionBase::TryReceivePacketBaseWait(RR_INTRUSIVE_PTR<RRValue>& p
         if (closed)
             return false;
 
+        // Loop on the condition: a wait can return spuriously or for another notification
         if (timeout < 0)
         {
-            recv_packets_wait.wait(lock);
+            while (recv_packets.empty() && !closed)
+            {
+                recv_packets_wait.wait(lock);
+            }
         }
         else
         {
-            recv_packets_wait.wait_for(lock, boost::chrono::milliseconds(timeout));
+            boost::chrono::steady_clock::time_point end =
+                boost::chrono::steady_clock::now() + boost::chrono::milliseconds(timeout);
+            while (recv_packets.empty() && !closed)
+            {
+                // wait_for on the remaining time (the emscripten condition variable has no wait_until)
+                boost::chrono::steady_clock::time_point now = boost::chrono::steady_clock::now();
+                if (now >= end)
+                    break;
+                recv_packets_wait.wait_for(lock, end - now);
+            }
         }
 
         if (recv_packets.empty())
@@ -2543,27 +2772,37 @@ bool PipeSubscriptionBase::GetIgnoreReceived()
 
 void PipeSubscriptionBase::SetIgnoreReceived(bool ignore)
 {
-    boost::mutex::scoped_lock lock(this_lock);
-    ignore_incoming_packets.data() = ignore;
-
-    BOOST_FOREACH (const RR_SHARED_PTR<detail::PipeSubscription_connection>& c,
-                   connections | boost::adaptors::map_values)
+    // The endpoints are called after this_lock is released: PipeEndpointBase::PipePacketReceived holds the
+    // endpoint's recvlock while it calls PipeEndpointPacketReceived, which takes this_lock
+    std::vector<RR_SHARED_PTR<PipeEndpointBase> > endpoints;
     {
-        RR_SHARED_PTR<PipeEndpointBase> c1 = c->connection.lock();
-        if (c1)
+        boost::mutex::scoped_lock lock(this_lock);
+        ignore_incoming_packets.data() = ignore;
+
+        BOOST_FOREACH (const RR_SHARED_PTR<detail::PipeSubscription_connection>& c,
+                       connections | boost::adaptors::map_values)
         {
-            try
+            RR_SHARED_PTR<PipeEndpointBase> c1 = c->connection.lock();
+            if (c1)
             {
-                c1->SetIgnoreReceived(ignore);
+                endpoints.push_back(c1);
             }
-            catch (std::exception&)
-            {}
+        }
+
+        if (ignore)
+        {
+            recv_packets.clear();
         }
     }
 
-    if (ignore)
+    BOOST_FOREACH (const RR_SHARED_PTR<PipeEndpointBase>& c1, endpoints)
     {
-        recv_packets.clear();
+        try
+        {
+            c1->SetIgnoreReceived(ignore);
+        }
+        catch (std::exception&)
+        {}
     }
 
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(node, Subscription, -1, "", membername, "IgnoreReceived set to " << ignore);
@@ -2624,12 +2863,10 @@ void PipeSubscriptionBase::Close()
     BOOST_FOREACH (const RR_SHARED_PTR<detail::PipeSubscription_connection>& connection,
                    connections1 | boost::adaptors::map_values)
     {
-        RR_SHARED_PTR<PipeEndpointBase> pipe = connection->connection.lock();
-        if (!pipe)
-            continue;
+        // Also marks the connection closed and stops its retry timer
         try
         {
-            pipe->AsyncClose(&PipeSubscriptionBase_emptyhandler, 5000);
+            connection->Close();
         }
         catch (std::exception&)
         {}
@@ -2698,6 +2935,8 @@ void PipeSubscriptionBase::ClientDisconnected(const ServiceSubscriptionClientID&
 
     RR_SHARED_PTR<detail::PipeSubscription_connection> c = e->second;
     connections.erase(e);
+    // Close (which closes the pipe endpoint, taking its recvlock) after releasing this_lock
+    lock.unlock();
     c->Close();
 }
 
@@ -2710,6 +2949,10 @@ void PipeSubscriptionBase::PipeEndpointPacketReceived(const RR_SHARED_PTR<detail
                                             "Pipe subscription received packet");
 
     boost::mutex::scoped_lock lock(this_lock);
+
+    // SetIgnoreReceived updates the endpoints after releasing this_lock, so drop packets that arrive in between
+    if (ignore_incoming_packets.data())
+        return;
 
     recv_packets.push_back(boost::make_tuple(value, pipe->connection));
 
@@ -2753,7 +2996,7 @@ void PipeSubscription_connection::Init(const RR_SHARED_PTR<PipeSubscriptionBase>
     this->client = client;
 
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(node, Subscription, -1, "", parent->membername,
-                                            "ServiceSubscription client connected, begin connect wire");
+                                            "ServiceSubscription client connected, begin connect pipe");
 
     try
     {
@@ -2841,10 +3084,8 @@ void PipeSubscription_connection::ClientConnected2(const RR_SHARED_PTR<PipeEndpo
             {}
             return;
         }
-    }
-
-    {
-        boost::mutex::scoped_lock lock(p->this_lock);
+        // Store the connection in the same locked section as the closed check, so that a Close after it finds the
+        // connection and closes it
         this->connection = connection;
     }
 
@@ -2921,7 +3162,6 @@ bool PipeSubscription_connection::DoSendPacket()
 void PipeSubscription_connection::AsyncSendPacket(const RR_INTRUSIVE_PTR<RRValue>& packet)
 {
     RR_SHARED_PTR<PipeEndpointBase> ep = connection.lock();
-    ;
     if (!ep)
         return;
 
@@ -4049,6 +4289,13 @@ void ServiceSubscriptionManager::Init(const std::vector<ServiceSubscriptionManag
     boost::mutex::scoped_lock lock(this_lock);
     BOOST_FOREACH (const ServiceSubscriptionManagerDetails& e, details)
     {
+        // A name that is already in use keeps its subscription. Do not start one that nothing could close
+        if (subscriptions.find(e.Name) != subscriptions.end())
+        {
+            ROBOTRACONTEUR_LOG_WARNING_COMPONENT(
+                node, Subscription, -1, "ServiceSubscriptionManager subscription \"" << e.Name << "\" already exists");
+            continue;
+        }
         RR_SHARED_PTR<ServiceSubscription> sub = CreateSubscription(e);
         detail::ServiceSubscriptionManager_subscription s;
         s.subscription = sub;
@@ -4060,6 +4307,14 @@ void ServiceSubscriptionManager::Init(const std::vector<ServiceSubscriptionManag
 void ServiceSubscriptionManager::AddSubscription(const ServiceSubscriptionManagerDetails& details)
 {
     boost::mutex::scoped_lock lock(this_lock);
+    // A name that is already in use keeps its subscription. Do not start one that nothing could close
+    if (subscriptions.find(details.Name) != subscriptions.end())
+    {
+        ROBOTRACONTEUR_LOG_WARNING_COMPONENT(node, Subscription, -1,
+                                             "ServiceSubscriptionManager subscription \"" << details.Name
+                                                                                          << "\" already exists");
+        return;
+    }
     RR_SHARED_PTR<ServiceSubscription> sub = CreateSubscription(details);
     detail::ServiceSubscriptionManager_subscription s;
     s.subscription = sub;
@@ -4157,7 +4412,16 @@ RR_SHARED_PTR<ServiceSubscription> ServiceSubscriptionManager::GetSubscription(c
 
 bool ServiceSubscriptionManager::IsConnected(const boost::string_ref& name)
 {
-    RR_SHARED_PTR<ServiceSubscription> sub = GetSubscription(name, false);
+    // GetSubscription throws for an unknown name. Report it as not connected, as IsEnabled reports false
+    RR_SHARED_PTR<ServiceSubscription> sub;
+    try
+    {
+        sub = GetSubscription(name, false);
+    }
+    catch (InvalidArgumentException&)
+    {
+        return false;
+    }
     if (!sub)
     {
         return false;

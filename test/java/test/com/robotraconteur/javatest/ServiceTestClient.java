@@ -1054,9 +1054,27 @@ public class ServiceTestClient
         }
     }
 
-    private boolean w1_called;
-    private boolean w2_called;
-    private boolean w3_called;
+    // Set from the wire callback thread
+    private volatile boolean w1_called;
+    private volatile boolean w2_called;
+    private volatile boolean w3_called;
+
+    // True when the wires have echoed the last values sent. Does not assert, so it can be polled quietly
+    private boolean wireValuesEchoed(Wire<double[]>.WireConnection w1, Wire<teststruct2>.WireConnection w2,
+                                     Wire<MultiDimArray>.WireConnection w3)
+    {
+        try
+        {
+            return w1_called && w2_called && w3_called &&
+                Arrays.equals(w1.getInValue(), TestVectors.getDoubles("ts1.client.d1")) &&
+                Arrays.equals(w2.getInValue().mydat, TestVectors.getDoubles("ts1.client.d2")) &&
+                Arrays.equals((int[])w3.getInValue().array, TestVectors.getInts("ts1.client.i3"));
+        }
+        catch (Exception e)
+        {
+            return false;
+        }
+    }
 
     public final void TestWires()
     {
@@ -1093,12 +1111,17 @@ public class ServiceTestClient
                                                      TestVectors.getInts("ts1.client.i3"));
                 w3.setOutValue(a2);
 
-                try
+                // Wait for the echo. A fixed 500 ms wait was too short on slow runners (armhf, interpreted JVM)
+                long deadline = System.currentTimeMillis() + 30000;
+                while (!wireValuesEchoed(w1, w2, w3) && System.currentTimeMillis() < deadline)
                 {
-                    java.lang.Thread.sleep(500);
+                    try
+                    {
+                        java.lang.Thread.sleep(10);
+                    }
+                    catch (Exception e)
+                    {}
                 }
-                catch (Exception e)
-                {}
 
                 double[] in1 = w1.getInValue();
                 ca(in1, TestVectors.getDoubles("ts1.client.d1"));

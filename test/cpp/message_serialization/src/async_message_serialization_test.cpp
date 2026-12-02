@@ -758,6 +758,214 @@ TEST(AsyncMessageReaderTest, ReadPastSectionLimitRejected)
     }
 }
 
+// Write m with AsyncMessageWriter::Write4 the way ASIOStreamBaseTransport sends: a work buffer of bufsize bytes per
+// call, with the quota from WriteRemaining(). Each call must make progress, or the send never finishes. Returns the
+// serialized message, or an empty vector on failure
+static std::vector<uint8_t> AsyncWriteChunked4(const RR_INTRUSIVE_PTR<Message>& m, size_t bufsize)
+{
+    RR_SHARED_PTR<AsyncMessageWriter> w = AsyncMessageWriter::CreateInstance();
+    w->Reset();
+    w->BeginWrite(m, 4);
+    std::vector<uint8_t> out;
+    std::vector<uint8_t> sendbuf(bufsize);
+    size_t quota = m->ComputeSize4();
+    for (size_t iter = 0; iter < 100000; iter++)
+    {
+        mutable_buffers work_bufs;
+        work_bufs.push_back(boost::asio::buffer(&sendbuf[0], sendbuf.size()));
+        size_t work_bufs_used = 0;
+        const_buffers write_bufs;
+        AsyncMessageWriter::return_type ret = w->Write4(quota, work_bufs, work_bufs_used, write_bufs);
+        size_t n = 0;
+        for (const_buffers::iterator e = write_bufs.begin(); e != write_bufs.end(); ++e)
+        {
+            const uint8_t* d = RR_BOOST_ASIO_BUFFER_CAST(const uint8_t*, *e);
+            out.insert(out.end(), d, d + boost::asio::buffer_size(*e));
+            n += boost::asio::buffer_size(*e);
+        }
+        if (ret != AsyncMessageWriter::WriteReturn_continue)
+            return out;
+        if (n == 0)
+        {
+            ADD_FAILURE() << "Async writer made no progress after " << out.size() << " bytes (buffer " << bufsize
+                          << ")";
+            return std::vector<uint8_t>();
+        }
+        quota = w->WriteRemaining();
+    }
+    ADD_FAILURE() << "Async writer did not finish the message";
+    return std::vector<uint8_t>();
+}
+
+// Extended fields longer than the transport's 4096-byte send buffer. The writer required room for the whole field
+// at once, so it stopped making progress and the send never completed
+TEST(AsyncMessageWriterTest, LargeExtendedFieldsChunked)
+{
+    const size_t ext_lens[] = {100, 4000, 5000, 20000};
+    const size_t bufsizes[] = {64, 4096};
+    for (size_t i = 0; i < sizeof(ext_lens) / sizeof(ext_lens[0]); i++)
+    {
+        for (size_t field = 0; field < 3; field++)
+        {
+            RR_INTRUSIVE_PTR<Message> m = CreateMessage();
+            m->header = CreateMessageHeader();
+            RR_INTRUSIVE_PTR<MessageEntry> e = CreateMessageEntry(MessageEntryType_FunctionCallReq, "func");
+            e->ServicePath = "svc";
+            e->AddElement("d", AllocateRRArray<double>(1000));
+            m->entries.push_back(e);
+
+            std::vector<uint8_t> ext(ext_lens[i]);
+            for (size_t j = 0; j < ext.size(); j++)
+                ext[j] = static_cast<uint8_t>(j * 13 + field);
+
+            switch (field)
+            {
+            case 0:
+                m->header->MessageFlags |= MessageFlags_EXTENDED;
+                m->header->Extended = ext;
+                break;
+            case 1:
+                e->EntryFlags |= MessageEntryFlags_EXTENDED;
+                e->Extended = ext;
+                break;
+            default:
+                e->elements.at(0)->ElementFlags |= MessageElementFlags_EXTENDED;
+                e->elements.at(0)->Extended = ext;
+                break;
+            }
+
+            for (size_t b = 0; b < sizeof(bufsizes) / sizeof(bufsizes[0]); b++)
+            {
+                std::vector<uint8_t> buf = AsyncWriteChunked4(m, bufsizes[b]);
+                ASSERT_EQ(buf.size(), m->ComputeSize4())
+                    << "extended length " << ext_lens[i] << " field " << field << " buffer " << bufsizes[b];
+                ArrayBinaryReader r(&buf[0], 0, buf.size());
+                RR_INTRUSIVE_PTR<Message> m2 = CreateMessage();
+                m2->Read4(r);
+                CompareMessage(m, m2);
+            }
+        }
+    }
+}
+
+// Feed buf to the async reader at most chunk bytes at a time, the way ASIOStreamBaseTransport receives (at most
+// 1024 bytes per read). Bytes the reader does not consume are offered again with no new data, as the transport
+// does, so a call that consumes nothing while data is offered would make the transport loop forever. Returns the
+// message, or null on failure
+static RR_INTRUSIVE_PTR<Message> AsyncReadChunked4(const std::vector<uint8_t>& buf, size_t chunk)
+{
+    RR_SHARED_PTR<AsyncMessageReader> r = AsyncMessageReader::CreateInstance();
+    r->Reset();
+    size_t pos = 0;
+    size_t avail_end = 0;
+    mutable_buffers continue_bufs;
+    for (size_t iter = 0; iter < 100000; iter++)
+    {
+        AsyncMessageReader::return_type ret;
+        mutable_buffers next;
+        size_t used = 0;
+        if (continue_bufs.empty())
+        {
+            if (avail_end == pos)
+                avail_end = std::min(buf.size(), pos + chunk);
+            const_buffers bufs;
+            if (pos < avail_end)
+                bufs.push_back(boost::asio::buffer(&buf[pos], avail_end - pos));
+            ret = r->Read4(bufs, used, 0, next);
+            if (ret != AsyncMessageReader::ReadReturn_done && used == 0 && pos < avail_end)
+            {
+                ADD_FAILURE() << "Async reader consumed no bytes at message position " << pos << " with "
+                              << (avail_end - pos) << " bytes offered (chunk " << chunk << ")";
+                return RR_INTRUSIVE_PTR<Message>();
+            }
+            pos += used;
+        }
+        else
+        {
+            size_t n = 0;
+            for (mutable_buffers::iterator b = continue_bufs.begin(); b != continue_bufs.end(); ++b)
+            {
+                size_t c = std::min(boost::asio::buffer_size(*b), buf.size() - pos);
+                if (c == 0)
+                    break;
+                memcpy(RR_BOOST_ASIO_BUFFER_CAST(uint8_t*, *b), &buf[pos], c);
+                pos += c;
+                n += c;
+            }
+            avail_end = pos;
+            if (n == 0)
+                return RR_INTRUSIVE_PTR<Message>();
+            const_buffers empty;
+            ret = r->Read4(empty, used, n, next);
+        }
+        if (ret == AsyncMessageReader::ReadReturn_done)
+        {
+            EXPECT_EQ(pos, buf.size());
+            if (!r->MessageReady())
+                return RR_INTRUSIVE_PTR<Message>();
+            return r->GetNextMessage();
+        }
+        continue_bufs.clear();
+        if (ret == AsyncMessageReader::ReadReturn_continue_buffers)
+            continue_bufs = next;
+    }
+    ADD_FAILURE() << "Async reader did not finish the message";
+    return RR_INTRUSIVE_PTR<Message>();
+}
+
+// Extended fields (header, entry and element) longer than the async reader's 128-byte internal buffer. The
+// reader required each Extended field to be available all at once, so when it was not, it stopped consuming
+// bytes once its internal buffer was full and the stream transport re-posted the same data forever
+TEST(AsyncMessageReaderTest, LargeExtendedFieldsChunked)
+{
+    const size_t ext_lens[] = {129, 300, 2000, 5000};
+    const size_t chunks[] = {16, 100, 1024, 1000000};
+    for (size_t i = 0; i < sizeof(ext_lens) / sizeof(ext_lens[0]); i++)
+    {
+        for (size_t field = 0; field < 3; field++)
+        {
+            RR_INTRUSIVE_PTR<Message> m = CreateMessage();
+            m->header = CreateMessageHeader();
+            RR_INTRUSIVE_PTR<MessageEntry> e = CreateMessageEntry(MessageEntryType_FunctionCallReq, "func");
+            e->ServicePath = "svc";
+            e->AddElement("d", ScalarToRRArray<double>(1.5));
+            m->entries.push_back(e);
+
+            std::vector<uint8_t> ext(ext_lens[i]);
+            for (size_t j = 0; j < ext.size(); j++)
+                ext[j] = static_cast<uint8_t>(j * 7 + field);
+
+            switch (field)
+            {
+            case 0:
+                m->header->MessageFlags |= MessageFlags_EXTENDED;
+                m->header->Extended = ext;
+                break;
+            case 1:
+                e->EntryFlags |= MessageEntryFlags_EXTENDED;
+                e->Extended = ext;
+                break;
+            default:
+                e->elements.at(0)->ElementFlags |= MessageElementFlags_EXTENDED;
+                e->elements.at(0)->Extended = ext;
+                break;
+            }
+
+            std::vector<uint8_t> buf(m->ComputeSize4());
+            ArrayBinaryWriter w(&buf[0], 0, buf.size());
+            m->Write4(w);
+            ASSERT_EQ(w.Position(), buf.size());
+
+            for (size_t c = 0; c < sizeof(chunks) / sizeof(chunks[0]); c++)
+            {
+                RR_INTRUSIVE_PTR<Message> m2 = AsyncReadChunked4(buf, chunks[c]);
+                ASSERT_TRUE(m2) << "extended length " << ext_lens[i] << " field " << field << " chunk " << chunks[c];
+                CompareMessage(m, m2);
+            }
+        }
+    }
+}
+
 int main(int argc, char* argv[])
 {
     testing::InitGoogleTest(&argc, argv);

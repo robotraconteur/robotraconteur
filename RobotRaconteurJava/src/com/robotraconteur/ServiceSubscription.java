@@ -114,6 +114,22 @@ public class ServiceSubscription
             }
             else
             {
+                if (id != 0)
+                {
+                    // The inner stub already has a stub that was not created here (asyncGetDefaultClient,
+                    // findObjRef). Use it: a second stub would take over the inner stub's director and events.
+                    Object existing;
+                    synchronized (RRObjectHeap.objects)
+                    {
+                        existing = RRObjectHeap.objects.get(id);
+                    }
+                    if (existing instanceof ServiceStub)
+                    {
+                        client_stubs.put(id, existing);
+                        return existing;
+                    }
+                }
+
                 ServiceFactory f;
 
                 f = RobotRaconteurNode.s().getServiceType(

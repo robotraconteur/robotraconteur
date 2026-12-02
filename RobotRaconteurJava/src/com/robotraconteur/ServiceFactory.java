@@ -4,12 +4,14 @@ public abstract class ServiceFactory
 {
     private ServiceDefinition sdef = null;
 
-    public final ServiceDefinition serviceDef()
+    public final synchronized ServiceDefinition serviceDef()
     {
         if (sdef == null)
         {
-            sdef = new ServiceDefinition();
-            sdef.fromString(defString());
+            // Parse before publishing, so that other threads and a failed parse never see a partial definition
+            ServiceDefinition sdef1 = new ServiceDefinition();
+            sdef1.fromString(defString());
+            sdef = sdef1;
         }
         return sdef;
     }
@@ -22,7 +24,7 @@ public abstract class ServiceFactory
     public boolean compareNamespace(String qualified_typename)
     {
         String[] s = RobotRaconteurNode.splitQualifiedName(qualified_typename);
-        return s[0] == getServiceName();
+        return s[0].equals(getServiceName());
     }
 
     public abstract String defString();

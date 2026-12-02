@@ -32,8 +32,8 @@
 #include <string>
 
 #ifdef ROBOTRACONTEUR_WINDOWS
-#include <Windows.h>
-#include <WinCrypt.h>
+#include <windows.h>
+#include <wincrypt.h>
 #else
 
 #include <openssl/conf.h>
@@ -119,11 +119,15 @@ void PasswordFileUserAuthenticator::load(boost::string_ref data)
 
     BOOST_FOREACH (std::string& l, lines)
     {
-        if (l.empty())
-            continue;
         std::vector<std::string> g;
         std::string g1 = boost::trim_copy(l);
+        // Skip blank lines, including the "\r" left by CRLF line endings
+        if (g1.empty())
+            continue;
         boost::split(g, g1, boost::is_space(), boost::algorithm::token_compress_on);
+        if (g.size() < 3)
+            throw InvalidArgumentException("Invalid password file line: expected username, password hash and "
+                                           "privileges");
         RR_SHARED_PTR<User> u = RR_MAKE_SHARED<User>();
         u->username = g.at(0);
         u->passwordhash = g.at(1);

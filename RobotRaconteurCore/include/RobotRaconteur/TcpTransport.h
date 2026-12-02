@@ -102,7 +102,7 @@ class TcpSocketAcceptor;
  * The different combinations of TLS and HTTPS for websockets are used for different scenarios.
  * Robot Raconteur Core can initiate HTTPS connections, but cannot accept them. Accepting
  * HTTPS connections requires a certificate issued by an authority like GoDaddy or Digicert,
- * and is typically used with an HTTP server running RobotRaconteurWeb.
+ * and is typically used with an HTTP server running RobotRaconteur.Sharp.
  *
  * TLS certificates for Robot Raconteur nodes are issued by Wason Technology, LLC using
  * a root certificate that is "burned in" to Robot Raconteur Core. All devices running
@@ -308,7 +308,7 @@ class ROBOTRACONTEUR_CORE_API TcpTransport : public Transport, public RR_ENABLE_
     /**
      * @brief Enable node discovery listening
      *
-     * By default enables listining on IPv6 link-local scope
+     * By default enables listening on IPv6 link-local scope
      *
      * @param flags The flags specifying the scope
      */
@@ -414,6 +414,10 @@ class ROBOTRACONTEUR_CORE_API TcpTransport : public Transport, public RR_ENABLE_
     virtual int32_t GetMaxConnectionCount();
     /**
      * @brief Set the maximum number of concurrent connections
+     *
+     * Every accepted incoming connection counts from the moment it is accepted until it is closed, including
+     * connections that have not completed the handshake. Incoming connections over the limit are closed
+     * immediately. Outgoing client connections are not counted.
      *
      * Default: 0 for unlimited
      *

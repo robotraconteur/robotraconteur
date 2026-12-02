@@ -140,9 +140,10 @@ public:
 
 	void Init(const boost::shared_ptr<WrappedPipeServer>& pipe, int32_t maximum_backlog = -1);
 
+// These take the broadcaster's endpoints_lock, which a sending thread holds while it calls a Python predicate (the
+// predicate takes the GIL)
 RR_RELEASE_GIL()
 	void SendPacket(const boost::intrusive_ptr<MessageElement>& packet);
-RR_KEEP_GIL()
 
 	void AsyncSendPacket(const boost::intrusive_ptr<MessageElement>& packet, AsyncVoidNoErrReturnDirector* handler, int32_t id);
 
@@ -152,6 +153,7 @@ RR_KEEP_GIL()
 
 	int32_t GetMaxBacklog();
 	void SetMaxBacklog(int32_t maximum_backlog);
+RR_KEEP_GIL()
 
 };
 

@@ -21,7 +21,7 @@ public class subobj_skel extends ServiceSkel {
     public MessageElement callFunction(String rr_membername, vectorptr_messageelement rr_m) {
     if(rr_membername.equals( "add_val"))
     {
-    double v=(MessageElementUtil.<double[]>castDataAndDispose(vectorptr_messageelement_util.findElement(rr_m,"v")))[0];
+    double v=(DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(vectorptr_messageelement_util.findElement(rr_m,"v")), 1, false))[0];
     double rr_ret=obj.add_val(v);
     return MessageElementUtil.<double[]>packArray("return",new double[] {rr_ret});
     }

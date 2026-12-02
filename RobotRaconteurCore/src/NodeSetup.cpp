@@ -54,7 +54,13 @@ void RobotRaconteurNodeSetup::DoSetup(const RR_SHARED_PTR<RobotRaconteurNode>& n
 
     std::string node_name = config->GetOptionOrDefaultAsString("nodename");
     std::string node_id = config->GetOptionOrDefaultAsString("nodeid", "");
-    uint16_t tcp_port = boost::numeric_cast<uint16_t>(config->GetOptionOrDefaultAsInt("tcp-port"));
+    int32_t tcp_port_option = config->GetOptionOrDefaultAsInt("tcp-port");
+    if (tcp_port_option < 0 || tcp_port_option > std::numeric_limits<uint16_t>::max())
+    {
+        ROBOTRACONTEUR_LOG_ERROR_COMPONENT(node, NodeSetup, -1, "Invalid tcp-port specified: " << tcp_port_option);
+        throw InvalidArgumentException("tcp-port must be between 0 and 65535");
+    }
+    uint16_t tcp_port = static_cast<uint16_t>(tcp_port_option);
 
     ROBOTRACONTEUR_LOG_INFO_COMPONENT(node, NodeSetup, -1,
                                       "Setting up RobotRaconteurNode version " << node->GetRobotRaconteurVersion()
@@ -72,6 +78,26 @@ void RobotRaconteurNodeSetup::DoSetup(const RR_SHARED_PTR<RobotRaconteurNode>& n
     if (config->GetOptionOrDefaultAsBool("local-enable"))
     {
         local_transport = RR_MAKE_SHARED<LocalTransport>(node);
+        // Register the transport before starting its server. A client that connects before the transport is
+        // registered gets a server endpoint without a valid transport ID, and never receives a reply to its requests
+        node->RegisterTransport(local_transport);
+
+        // Set the options before starting the server: a connection copies them when it is accepted
+        if (config->GetOptionOrDefaultAsBool("disable-message4"))
+        {
+            local_transport->SetDisableMessage4(true);
+        }
+
+        if (config->GetOptionOrDefaultAsBool("disable-stringtable"))
+        {
+            local_transport->SetDisableStringTable(true);
+        }
+
+        if (config->GetOptionOrDefaultAsBool("jumbo-message"))
+        {
+            local_transport->SetMaxMessageSize(100 * 1024 * 1024);
+        }
+
         if (config->GetOptionOrDefaultAsBool("local-start-server"))
         {
             bool public_server = config->GetOptionOrDefaultAsBool("local-server-public");
@@ -106,23 +132,6 @@ void RobotRaconteurNodeSetup::DoSetup(const RR_SHARED_PTR<RobotRaconteurNode>& n
         {
             local_transport->EnableNodeDiscoveryListening();
         }
-
-        if (config->GetOptionOrDefaultAsBool("disable-message4"))
-        {
-            local_transport->SetDisableMessage4(true);
-        }
-
-        if (config->GetOptionOrDefaultAsBool("disable-stringtable"))
-        {
-            local_transport->SetDisableStringTable(true);
-        }
-
-        if (config->GetOptionOrDefaultAsBool("jumbo-message"))
-        {
-            local_transport->SetMaxMessageSize(100 * 1024 * 1024);
-        }
-
-        node->RegisterTransport(local_transport);
     }
 
     if (!node_id.empty())
@@ -162,15 +171,9 @@ void RobotRaconteurNodeSetup::DoSetup(const RR_SHARED_PTR<RobotRaconteurNode>& n
     if (config->GetOptionOrDefaultAsBool("tcp-enable"))
     {
         tcp_transport = RR_MAKE_SHARED<TcpTransport>(node);
-        if (config->GetOptionOrDefaultAsBool("tcp-start-server-sharer"))
-        {
-            tcp_transport->StartServerUsingPortSharer();
-        }
-        else if (config->GetOptionOrDefaultAsBool("tcp-start-server"))
-        {
-            bool localhost_only = config->GetOptionOrDefaultAsBool("tcp-listen-localhost");
-            tcp_transport->StartServer(tcp_port, localhost_only);
-        }
+        // Register the transport before starting its server. A client that connects before the transport is
+        // registered gets a server endpoint without a valid transport ID, and never receives a reply to its requests
+        node->RegisterTransport(tcp_transport);
 
         if (config->GetOptionOrDefaultAsBool("disable-message4"))
         {
@@ -185,44 +188,6 @@ void RobotRaconteurNodeSetup::DoSetup(const RR_SHARED_PTR<RobotRaconteurNode>& n
         if (config->GetOptionOrDefaultAsBool("jumbo-message"))
         {
             tcp_transport->SetMaxMessageSize(100 * 1024 * 1024);
-        }
-
-        if (config->GetOptionOrDefaultAsBool("discovery-listening-enable"))
-        {
-            uint32_t listen_flags = 0;
-
-            if (config->GetOptionOrDefaultAsBool("tcp-ipv4-discovery"))
-            {
-                listen_flags |= IPNodeDiscoveryFlags_IPV4_BROADCAST;
-            }
-            if (config->GetOptionOrDefaultAsBool("tcp-ipv6-discovery"))
-            {
-                listen_flags |= IPNodeDiscoveryFlags_LINK_LOCAL;
-            }
-
-            if (listen_flags != 0)
-            {
-                tcp_transport->EnableNodeDiscoveryListening(listen_flags);
-            }
-        }
-
-        if (config->GetOptionOrDefaultAsBool("discovery-announce-enable"))
-        {
-            uint32_t announce_flags = 0;
-
-            if (config->GetOptionOrDefaultAsBool("tcp-ipv4-discovery"))
-            {
-                announce_flags |= IPNodeDiscoveryFlags_IPV4_BROADCAST;
-            }
-            if (config->GetOptionOrDefaultAsBool("tcp-ipv6-discovery"))
-            {
-                announce_flags |= IPNodeDiscoveryFlags_LINK_LOCAL;
-            }
-
-            if (announce_flags != 0)
-            {
-                tcp_transport->EnableNodeAnnounce(announce_flags);
-            }
         }
 
         if (config->GetOptionOrDefaultAsBool("load-tls"))
@@ -292,7 +257,55 @@ void RobotRaconteurNodeSetup::DoSetup(const RR_SHARED_PTR<RobotRaconteurNode>& n
             }
         }
 
-        node->RegisterTransport(tcp_transport);
+        // Start the server only after every option above is set: a connection copies the transport's settings
+        // (require-tls, message size and format, websocket origins) when it is accepted
+        if (config->GetOptionOrDefaultAsBool("tcp-start-server-sharer"))
+        {
+            tcp_transport->StartServerUsingPortSharer();
+        }
+        else if (config->GetOptionOrDefaultAsBool("tcp-start-server"))
+        {
+            bool localhost_only = config->GetOptionOrDefaultAsBool("tcp-listen-localhost");
+            tcp_transport->StartServer(tcp_port, localhost_only);
+        }
+
+        if (config->GetOptionOrDefaultAsBool("discovery-listening-enable"))
+        {
+            uint32_t listen_flags = 0;
+
+            if (config->GetOptionOrDefaultAsBool("tcp-ipv4-discovery"))
+            {
+                listen_flags |= IPNodeDiscoveryFlags_IPV4_BROADCAST;
+            }
+            if (config->GetOptionOrDefaultAsBool("tcp-ipv6-discovery"))
+            {
+                listen_flags |= IPNodeDiscoveryFlags_LINK_LOCAL;
+            }
+
+            if (listen_flags != 0)
+            {
+                tcp_transport->EnableNodeDiscoveryListening(listen_flags);
+            }
+        }
+
+        if (config->GetOptionOrDefaultAsBool("discovery-announce-enable"))
+        {
+            uint32_t announce_flags = 0;
+
+            if (config->GetOptionOrDefaultAsBool("tcp-ipv4-discovery"))
+            {
+                announce_flags |= IPNodeDiscoveryFlags_IPV4_BROADCAST;
+            }
+            if (config->GetOptionOrDefaultAsBool("tcp-ipv6-discovery"))
+            {
+                announce_flags |= IPNodeDiscoveryFlags_LINK_LOCAL;
+            }
+
+            if (announce_flags != 0)
+            {
+                tcp_transport->EnableNodeAnnounce(announce_flags);
+            }
+        }
     }
 
     if (config->GetOptionOrDefaultAsBool("hardware-enable"))
@@ -320,6 +333,9 @@ void RobotRaconteurNodeSetup::DoSetup(const RR_SHARED_PTR<RobotRaconteurNode>& n
     if (config->GetOptionOrDefaultAsBool("intra-enable"))
     {
         intra_transport = RR_MAKE_SHARED<IntraTransport>(node);
+        // Register the transport before starting its server. A client that connects before the transport is
+        // registered gets a server endpoint without a valid transport ID, and never receives a reply to its requests
+        node->RegisterTransport(intra_transport);
         if (config->GetOptionOrDefaultAsBool("intra-start-server"))
         {
             intra_transport->StartServer();
@@ -328,8 +344,6 @@ void RobotRaconteurNodeSetup::DoSetup(const RR_SHARED_PTR<RobotRaconteurNode>& n
         {
             intra_transport->StartClient();
         }
-
-        node->RegisterTransport(intra_transport);
     }
 
     if (config->GetOptionOrDefaultAsBool("disable-timeouts"))

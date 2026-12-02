@@ -139,3 +139,89 @@ TEST(WebSocketStream, PingFrameSplitAcrossReads)
     ASSERT_FALSE(r.ec) << r.ec.message();
     EXPECT_EQ(r.data, "ok");
 }
+
+// Regression test: an empty frame (an unmasked empty ping or pong, or an empty data frame) completed the read with
+// 0 bytes, which ASIOStreamBaseTransport treats as the peer closing the connection
+TEST(WebSocketStream, EmptyFramesNotReportedAsZeroByteRead)
+{
+    socket_pair p;
+    ws_t ws(p.ws);
+
+    const uint8_t frames[] = {0x8A, 0x00,                         // empty pong, unmasked
+                              0x89, 0x00,                         // empty ping, unmasked
+                              0x82, 0x00,                         // empty binary frame, unmasked
+                              0x82, 0x80, 0x01, 0x02, 0x03, 0x04, // empty binary frame, masked
+                              0x82, 0x02, 'o',  'k'};
+    boost::asio::write(p.raw, boost::asio::buffer(frames));
+
+    ws_reader<ws_t> r(ws, 2);
+    r.start();
+    run_until(p.ioc, r.done);
+    ASSERT_TRUE(r.done);
+    ASSERT_FALSE(r.ec) << r.ec.message();
+    EXPECT_EQ(r.zero_reads, 0);
+    EXPECT_EQ(r.data, "ok");
+
+    // The empty ping is answered with an empty pong before the next data frame
+    bool write_done = false;
+    boost::system::error_code write_ec;
+    const char out[] = "abc";
+    ws.async_write_some(boost::asio::buffer(out, 3), websocket_test::make_ec_size_handler(write_done, write_ec));
+    run_until(p.ioc, write_done);
+    ASSERT_TRUE(write_done);
+    ASSERT_FALSE(write_ec) << write_ec.message();
+
+    const uint8_t expected[] = {0x8A, 0x00, 0x82, 0x03, 'a', 'b', 'c'};
+    for (int i = 0; i < 200 && p.raw.available() < sizeof(expected); i++)
+    {
+        boost::this_thread::sleep(boost::posix_time::milliseconds(10));
+    }
+    ASSERT_GE(p.raw.available(), sizeof(expected));
+    uint8_t received[sizeof(expected)] = {};
+    boost::asio::read(p.raw, boost::asio::buffer(received));
+    EXPECT_EQ(std::string(reinterpret_cast<char*>(received), sizeof(received)),
+              std::string(reinterpret_cast<const char*>(expected), sizeof(expected)));
+}
+
+// Regression test: a masked ping's payload was stored without unmasking, so the pong echoed the masked bytes
+// instead of the ping's application data (RFC 6455 5.5.3)
+TEST(WebSocketStream, MaskedPingAnsweredWithUnmaskedPayload)
+{
+    socket_pair p;
+    ws_t ws(p.ws);
+
+    // Ping "abcd" with mask 11 22 33 44, then a data frame "ok"
+    const uint8_t m[4] = {0x11, 0x22, 0x33, 0x44};
+    uint8_t frames[] = {0x89, 0x84, m[0], m[1], m[2], m[3], 'a', 'b', 'c', 'd', 0x82, 0x02, 'o', 'k'};
+    for (size_t i = 0; i < 4; i++)
+    {
+        frames[6 + i] = static_cast<uint8_t>(frames[6 + i] ^ m[i]);
+    }
+    boost::asio::write(p.raw, boost::asio::buffer(frames));
+
+    ws_reader<ws_t> r(ws, 2);
+    r.start();
+    run_until(p.ioc, r.done);
+    ASSERT_TRUE(r.done);
+    ASSERT_FALSE(r.ec) << r.ec.message();
+    EXPECT_EQ(r.data, "ok");
+
+    bool write_done = false;
+    boost::system::error_code write_ec;
+    const char out[] = "abc";
+    ws.async_write_some(boost::asio::buffer(out, 3), websocket_test::make_ec_size_handler(write_done, write_ec));
+    run_until(p.ioc, write_done);
+    ASSERT_TRUE(write_done);
+    ASSERT_FALSE(write_ec) << write_ec.message();
+
+    const uint8_t expected[] = {0x8A, 0x04, 'a', 'b', 'c', 'd', 0x82, 0x03, 'a', 'b', 'c'};
+    for (int i = 0; i < 200 && p.raw.available() < sizeof(expected); i++)
+    {
+        boost::this_thread::sleep(boost::posix_time::milliseconds(10));
+    }
+    ASSERT_GE(p.raw.available(), sizeof(expected));
+    uint8_t received[sizeof(expected)] = {};
+    boost::asio::read(p.raw, boost::asio::buffer(received));
+    EXPECT_EQ(std::string(reinterpret_cast<char*>(received), sizeof(received)),
+              std::string(reinterpret_cast<const char*>(expected), sizeof(expected)));
+}

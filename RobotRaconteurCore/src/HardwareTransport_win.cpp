@@ -276,6 +276,8 @@ std::list<UsbDeviceManager_detected_device> WinUsbDeviceManager::GetDetectedDevi
         UsbDeviceManager_detected_device d;
         d.path = std::wstring(detailData->DevicePath);
         d.interface_ = 0;
+        // Not read on Windows: the default Robot Raconteur vendor code
+        d.rr_desc_vendor_code = 0xBA;
 
         devices.push_back(d);
     }
@@ -702,6 +704,9 @@ void WinUsbDevice_Claim::ClearHalt(uint8_t ep)
 
     if (!device_handle)
         return;
+
+    // WinUSB's equivalent of libusb_clear_halt
+    f->WinUsb_ResetPipe(device_handle->hInterface.get(), ep);
 }
 
 // WinUsbDevice
@@ -816,6 +821,10 @@ std::list<BluetoothConnector<SOCKADDR_BTH, AF_BTH, BTHPROTO_RFCOMM>::device_info
 
         SOCKADDR_BTH b = *((SOCKADDR_BTH*)pwsaResults->lpcsaBuffer->RemoteAddr.lpSockaddr);
 
+        // A result without an SDP record blob cannot be a Robot Raconteur service
+        if (!pwsaResults->lpBlob)
+            continue;
+
         boost::asio::mutable_buffer raw_record(pwsaResults->lpBlob->pBlobData, pwsaResults->lpBlob->cbSize);
 
         device_info info;
@@ -869,8 +878,7 @@ boost::optional<std::wstring> HardwareTransport_win_find_deviceinterface(const R
 
     while (true)
     {
-        bResult = f1->SetupDiEnumDeviceInterfaces(deviceInfo, NULL, &GUID_DEVINTERFACE_RobotRaconteurUSBDriver, i,
-                                                  &interfaceData);
+        bResult = f1->SetupDiEnumDeviceInterfaces(deviceInfo, NULL, interface_guid, i, &interfaceData);
 
         i++;
 
@@ -948,7 +956,7 @@ boost::optional<std::wstring> HardwareTransport_win_find_deviceinterface(const R
             }
             else if (!nodeid.IsAnyNode() && nodename.empty())
             {
-                if (nodename != nodename2_2)
+                if (nodeid != nodeid2)
                 {
                     continue;
                 }
@@ -1228,7 +1236,8 @@ static BOOL DoRegisterBluetoothRadioToHwd(const RR_SHARED_PTR<void>& f, HWND hWn
         return FALSE;
     }
 
-    deviceInfo_sp = RR_SHARED_PTR<void>(deviceInfo_sp, setupapi_f->SetupDiDestroyDeviceInfoList);
+    deviceInfo_sp = RR_SHARED_PTR<void>(deviceInfo, boost::bind(&SetupApi_Functions_SetupDiDestroyDeviceInfoList,
+                                                                setupapi_f, RR_BOOST_PLACEHOLDERS(_1)));
 
     interfaceData.cbSize = sizeof(SP_DEVICE_INTERFACE_DATA);
 
@@ -1321,7 +1330,9 @@ HWND HardwareTransport_win_discovery::CreateMessageWindow()
     wx.lpfnWndProc = &HardwareTransport_win_discovery::WndProc; // function which will handle messages
     wx.hInstance = NULL;
     wx.lpszClassName = class_name;
-    if (!RegisterClassExW(&wx))
+    // The class is process-wide and never unregistered: a second discovery instance (another node, or a restart
+    // after Close) finds it already registered
+    if (!RegisterClassExW(&wx) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
     {
         throw SystemResourceException("Could not initialize device update window");
     }
@@ -1445,11 +1456,7 @@ void HardwareTransport_win_discovery::OnBluetoothChanged_win(GUID guid, DWORD ev
         }
         if (IsEqualGUID(guid, GUID_BLUETOOTH_RADIO_OUT_OF_RANGE))
         {
-            SOCKADDR_BTH addr;
-            ZeroMemory(&addr, sizeof(addr));
-            addr.addressFamily = AF_BTH;
-            addr.btAddr = *reinterpret_cast<PBTH_ADDR>(buf);
-
+            // Nothing to probe for a device that went away; its discovery entries expire on their own
             return;
         }
         if (IsEqualGUID(guid, GUID_BLUETOOTH_HCI_EVENT))
@@ -1542,7 +1549,8 @@ std::list<boost::tuple<NodeID, std::string> > HardwareTransport_win_find_devicei
         return o;
     }
 
-    deviceInfo_sp = RR_SHARED_PTR<void>(deviceInfo_sp, f1->SetupDiDestroyDeviceInfoList);
+    deviceInfo_sp = RR_SHARED_PTR<void>(
+        deviceInfo, boost::bind(&SetupApi_Functions_SetupDiDestroyDeviceInfoList, f1, RR_BOOST_PLACEHOLDERS(_1)));
 
     interfaceData.cbSize = sizeof(SP_DEVICE_INTERFACE_DATA);
 
@@ -1550,8 +1558,7 @@ std::list<boost::tuple<NodeID, std::string> > HardwareTransport_win_find_devicei
 
     while (true)
     {
-        bResult = f1->SetupDiEnumDeviceInterfaces(deviceInfo, NULL, &GUID_DEVINTERFACE_RobotRaconteurUSBDriver, i,
-                                                  &interfaceData);
+        bResult = f1->SetupDiEnumDeviceInterfaces(deviceInfo, NULL, interface_guid, i, &interfaceData);
 
         i++;
 

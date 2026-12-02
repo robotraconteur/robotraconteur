@@ -7,6 +7,7 @@ public class transform_stub extends NamedArrayStub<transform,double[]> {
     return s.getNumericArray();
     }
     public transform getNamedArrayStructFromNumericArray(double[] m) {
+    if (m.length != 7) throw new DataTypeException("Invalid namedarray array");
     transform s = new transform();
     s.assignFromNumericArray(m,0);
     return s;
@@ -15,6 +16,7 @@ public class transform_stub extends NamedArrayStub<transform,double[]> {
     return transform.getNumericArray(s);
     }
     public transform[] getNamedArrayFromNumericArray(double[] m) {
+    if (m.length % 7 != 0) throw new DataTypeException("Invalid namedarray array");
     transform[] s = new transform[m.length / 7];
     for (int i=0; i<s.length; i++) s[i] = new transform();
     transform.assignFromNumericArray(s,m,0);

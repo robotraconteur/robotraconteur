@@ -1,4 +1,5 @@
 #include <boost/shared_array.hpp>
+#include <boost/atomic.hpp>
 
 #include <gtest/gtest.h>
 #include <boost/assign/list_of.hpp>
@@ -416,6 +417,44 @@ TEST_F(ServiceTest, PipeSubscriptionTryReceivePacketWaitNoEndpoint)
     sub->Close();
 }
 
+// SetIgnoreReceived held the subscription's this_lock while calling into the pipe endpoints (recvlock), and a packet
+// arriving holds recvlock while the subscription takes this_lock. This takes both paths; it passes either
+// way in a normal build, and ThreadSanitizer reports the lock-order inversion before the fix.
+TEST_F(ServiceTest, PipeSubscriptionSetIgnoreReceivedWhileReceiving)
+{
+    RobotRaconteurNode::s()->SetLogLevelFromEnvVariable();
+
+    RR_SHARED_PTR<ServiceSubscription> sub = RobotRaconteurNode::s()->SubscribeService(service_url);
+    RR_SHARED_PTR<PipeSubscription<double> > pipe_sub = sub->SubscribePipe<double>("broadcastpipe");
+
+    bool received = false;
+    for (size_t i = 0; i < 100 && !received; i++)
+    {
+        double packet = 0;
+        received = pipe_sub->TryReceivePacketWait(packet, 100);
+    }
+    ASSERT_TRUE(received);
+
+    // SetIgnoreReceived(false) changes nothing here, but takes this_lock and then each endpoint's recvlock while
+    // packets keep arriving
+    for (size_t i = 0; i < 20; i++)
+    {
+        pipe_sub->SetIgnoreReceived(false);
+        boost::this_thread::sleep(boost::posix_time::milliseconds(20));
+    }
+
+    // Once ignoring, received packets are dropped (endpoints cannot stop ignoring again)
+    pipe_sub->SetIgnoreReceived(true);
+    boost::this_thread::sleep(boost::posix_time::milliseconds(200));
+    double packet = 0;
+    while (pipe_sub->TryReceivePacket(packet))
+    {}
+    boost::this_thread::sleep(boost::posix_time::milliseconds(500));
+    EXPECT_FALSE(pipe_sub->TryReceivePacket(packet)) << "packets queued while ignoring";
+
+    sub->Close();
+}
+
 struct ServiceTest_DisconnectHandler
 {
     RR_SHARED_PTR<AutoResetEvent> ev;
@@ -632,6 +671,173 @@ TEST_F(ServiceTest, WireBroadcasterDuplicateConnect)
     EXPECT_EQ(obj->broadcastwire->GetActiveWireConnectionCount(), count_before + 1);
 
     EXPECT_NO_THROW(RobotRaconteurNode::s()->DisconnectService(r));
+}
+
+// SetIgnoreInValue while wire packets arrive. The packet handler must read the flag under the lock that guards it
+// (ThreadSanitizer reports the race otherwise), and once ignoring, no new in value is stored
+TEST_F(ServiceTest, WireSetIgnoreInValueWhileReceiving)
+{
+    RobotRaconteurNode::s()->SetLogLevelFromEnvVariable();
+
+    RR_SHARED_PTR<com::robotraconteur::testing::TestService1::testroot> r;
+    ASSERT_NO_THROW(r = rr_cast<com::robotraconteur::testing::TestService1::testroot>(
+                        RobotRaconteurNode::s()->ConnectService(service_url)));
+    RR_SHARED_PTR<WireConnection<double> > c;
+    ASSERT_NO_THROW(c = r->get_broadcastwire()->Connect());
+
+    // The service sends 100 values every 100 ms
+    ASSERT_TRUE(c->WaitInValueValid(5000));
+
+    for (size_t i = 0; i < 50; i++)
+    {
+        c->SetIgnoreInValue((i % 2) == 0);
+        boost::this_thread::sleep(boost::posix_time::milliseconds(10));
+    }
+
+    c->SetIgnoreInValue(true);
+    double value = 0;
+    TimeSpec ts1;
+    ASSERT_TRUE(c->TryGetInValue(value, ts1));
+    boost::this_thread::sleep(boost::posix_time::milliseconds(300));
+    TimeSpec ts2;
+    ASSERT_TRUE(c->TryGetInValue(value, ts2));
+    EXPECT_TRUE(ts1 == ts2) << "in value changed while ignoring";
+
+    EXPECT_NO_THROW(c->Close());
+    EXPECT_NO_THROW(RobotRaconteurNode::s()->DisconnectService(r));
+}
+
+static void ServiceTest_MonitorEnterExitThread(const RR_SHARED_PTR<RRObject>& obj, boost::atomic<int>* result)
+{
+    try
+    {
+        RobotRaconteurNode::s()->MonitorEnter(obj, 5000);
+        RobotRaconteurNode::s()->MonitorExit(obj);
+        result->store(1);
+    }
+    catch (std::exception&)
+    {
+        result->store(2);
+    }
+}
+
+// MonitorExit from a thread that did not enter the monitor (no MonitorEnter, or a second exit) must not unlock the
+// stub's mutex, which that thread does not own (undefined behavior; assertion-enabled builds abort, ThreadSanitizer
+// reports it)
+TEST_F(ServiceTest, MonitorExitWithoutEnter)
+{
+    RobotRaconteurNode::s()->SetLogLevelFromEnvVariable();
+
+    RR_SHARED_PTR<com::robotraconteur::testing::TestService1::testroot> root;
+    ASSERT_NO_THROW(root = rr_cast<com::robotraconteur::testing::TestService1::testroot>(
+                        RobotRaconteurNode::s()->ConnectService(service_url)));
+    // The root object is not monitor lockable; o1 is
+    RR_SHARED_PTR<com::robotraconteur::testing::TestService1::sub1> r;
+    ASSERT_NO_THROW(r = root->get_o1());
+
+    EXPECT_NO_THROW(RobotRaconteurNode::s()->MonitorExit(r));
+
+    ASSERT_NO_THROW(RobotRaconteurNode::s()->MonitorEnter(r, 5000));
+    EXPECT_NO_THROW(RobotRaconteurNode::s()->MonitorExit(r));
+    EXPECT_NO_THROW(RobotRaconteurNode::s()->MonitorExit(r));
+
+    // The monitor is free again: another thread can enter and exit it
+    boost::atomic<int> result(0);
+    boost::thread t(boost::bind(&ServiceTest_MonitorEnterExitThread, RR_SHARED_PTR<RRObject>(r), &result));
+    EXPECT_TRUE(t.try_join_for(boost::chrono::seconds(30)));
+    EXPECT_EQ(result.load(), 1);
+
+    EXPECT_NO_THROW(RobotRaconteurNode::s()->DisconnectService(root));
+}
+
+static void ServiceTest_MonitorEnterNoExitThread(const RR_SHARED_PTR<RRObject>& obj, boost::atomic<int>* result)
+{
+    try
+    {
+        RobotRaconteurNode::s()->MonitorEnter(obj, 5000);
+        result->store(1);
+    }
+    catch (std::exception&)
+    {
+        result->store(2);
+    }
+}
+
+// A thread that enters a monitor and exits without MonitorExit, then the client disconnects and the stub is
+// destroyed: the stub's monitor mutex must not be destroyed while locked (undefined behavior; ThreadSanitizer
+// reports "destroy of locked mutex")
+TEST_F(ServiceTest, MonitorHeldWhenThreadExitsAndStubDestroyed)
+{
+    RobotRaconteurNode::s()->SetLogLevelFromEnvVariable();
+
+    RR_SHARED_PTR<com::robotraconteur::testing::TestService1::testroot> root;
+    ASSERT_NO_THROW(root = rr_cast<com::robotraconteur::testing::TestService1::testroot>(
+                        RobotRaconteurNode::s()->ConnectService(service_url)));
+    RR_SHARED_PTR<com::robotraconteur::testing::TestService1::sub1> r;
+    ASSERT_NO_THROW(r = root->get_o1());
+
+    boost::atomic<int> result(0);
+    boost::thread t(boost::bind(&ServiceTest_MonitorEnterNoExitThread, RR_SHARED_PTR<RRObject>(r), &result));
+    EXPECT_TRUE(t.try_join_for(boost::chrono::seconds(30)));
+    EXPECT_EQ(result.load(), 1);
+
+    // The disconnect releases the service side of the monitor; dropping the last references destroys the stub
+    EXPECT_NO_THROW(RobotRaconteurNode::s()->DisconnectService(root));
+    r.reset();
+    root.reset();
+}
+
+// A client that disconnects while holding a monitor lock can never exit it. The service releases the lock when the
+// client disconnects, so another client can use the object right away instead of after the 30 s monitor timeout
+TEST_F(ServiceTest, MonitorReleasedWhenClientDisconnects)
+{
+    RobotRaconteurNode::s()->SetLogLevelFromEnvVariable();
+
+    RR_SHARED_PTR<com::robotraconteur::testing::TestService1::testroot> root1;
+    ASSERT_NO_THROW(root1 = rr_cast<com::robotraconteur::testing::TestService1::testroot>(
+                        RobotRaconteurNode::s()->ConnectService(service_url)));
+    RR_SHARED_PTR<com::robotraconteur::testing::TestService1::sub1> o1;
+    ASSERT_NO_THROW(o1 = root1->get_o1());
+
+    boost::atomic<int> result(0);
+    boost::thread t(boost::bind(&ServiceTest_MonitorEnterNoExitThread, RR_SHARED_PTR<RRObject>(o1), &result));
+    ASSERT_TRUE(t.try_join_for(boost::chrono::seconds(30)));
+    ASSERT_EQ(result.load(), 1);
+
+    EXPECT_NO_THROW(RobotRaconteurNode::s()->DisconnectService(root1));
+    o1.reset();
+    root1.reset();
+
+    RR_SHARED_PTR<com::robotraconteur::testing::TestService1::testroot> root2;
+    ASSERT_NO_THROW(root2 = rr_cast<com::robotraconteur::testing::TestService1::testroot>(
+                        RobotRaconteurNode::s()->ConnectService(service_url)));
+    RR_SHARED_PTR<com::robotraconteur::testing::TestService1::sub1> o2;
+    ASSERT_NO_THROW(o2 = root2->get_o1());
+
+    double d1[] = {1.0};
+    RR_INTRUSIVE_PTR<RRArray<double> > d = AttachRRArrayCopy(d1, 1);
+    // The service releases the monitor on its monitor thread, so allow a moment
+    bool set_ok = false;
+    std::string last_error;
+    boost::posix_time::ptime deadline =
+        boost::posix_time::microsec_clock::universal_time() + boost::posix_time::seconds(10);
+    while (boost::posix_time::microsec_clock::universal_time() < deadline)
+    {
+        try
+        {
+            o2->set_d1(d);
+            set_ok = true;
+            break;
+        }
+        catch (InvalidOperationException& e)
+        {
+            last_error = e.what();
+        }
+        boost::this_thread::sleep(boost::posix_time::milliseconds(100));
+    }
+    EXPECT_TRUE(set_ok) << "o1 still monitor locked after the client that held it disconnected: " << last_error;
+
+    EXPECT_NO_THROW(RobotRaconteurNode::s()->DisconnectService(root2));
 }
 
 namespace
@@ -1058,6 +1264,116 @@ TEST_F(ServiceTest, ObjectLockRequiresAllowObjectLockPolicy)
 
     EXPECT_NO_THROW(RobotRaconteurNode::s()->DisconnectService(r));
     EXPECT_NO_THROW(test_server_node_config->node->CloseService("RobotRaconteurTestService_nolockpolicy"));
+}
+
+static void heartbeat_test_client_listener(boost::atomic<int>* closed_count, const RR_SHARED_PTR<ClientContext>&,
+                                           ClientServiceListenerEventType ev, const RR_SHARED_PTR<void>&)
+{
+    if (ev == ClientServiceListenerEventType_ClientClosed ||
+        ev == ClientServiceListenerEventType_TransportConnectionClosed)
+    {
+        (*closed_count)++;
+    }
+}
+
+TEST(ServiceTestHeartbeat, ListenOnlyClientStaysConnected)
+{
+    // A client that only receives (here a wire the service streams to) sends nothing but heartbeats, and the
+    // service is always sending, so it sends none of its own. The client's heartbeats are all that keeps the
+    // service's receive timeout from expiring. The heartbeat timer skipped a heartbeat when it fired up to 1 ms
+    // after the period and then waited a whole period, so heartbeats went out about every two periods and the
+    // service closed the connection. Use the default ratio of heartbeat period to receive timeout (10 s / 15 s),
+    // scaled down.
+    TestServerNodeConfig cfg("unit_heartbeat_listen_only_test");
+    if (!cfg.node)
+        return; // external test server (ROBOTRACONTEUR_TEST_SERVER_URL), its timeouts cannot be set
+    cfg.server->GetTcpTransport()->SetDefaultReceiveTimeout(3000);
+    // The service checks its receive timeout when its heartbeat timer fires. It is always sending, so it sends no
+    // heartbeats of its own; a short period only makes it check often enough to see a late client heartbeat
+    cfg.server->GetTcpTransport()->SetDefaultHeartbeatPeriod(200);
+    std::string url = cfg.GetServiceURL("RobotRaconteurTestService");
+
+    RR_SHARED_PTR<RobotRaconteurNode> cnode = RR_MAKE_SHARED<RobotRaconteurNode>();
+    cnode->Init();
+    {
+        ClientNodeSetup csetup(cnode, ROBOTRACONTEUR_SERVICE_TYPES, "",
+                               RobotRaconteurNodeSetupFlags_CLIENT_DEFAULT &
+                                   ~RobotRaconteurNodeSetupFlags_LOCAL_TRANSPORT_START_SERVER);
+        csetup.GetTcpTransport()->SetDefaultHeartbeatPeriod(2000);
+
+        boost::atomic<int> closed_count(0);
+        RR_SHARED_PTR<com::robotraconteur::testing::TestService1::testroot> r;
+        ASSERT_NO_THROW(r = rr_cast<com::robotraconteur::testing::TestService1::testroot>(cnode->ConnectService(
+                            url, "", RR_INTRUSIVE_PTR<RRMap<std::string, RRValue> >(),
+                            boost::bind(&heartbeat_test_client_listener, &closed_count, RR_BOOST_PLACEHOLDERS(_1),
+                                        RR_BOOST_PLACEHOLDERS(_2), RR_BOOST_PLACEHOLDERS(_3)))));
+        RR_SHARED_PTR<WireConnection<double> > w;
+        ASSERT_NO_THROW(w = r->get_broadcastwire()->Connect());
+
+        // Listen only for several receive timeouts
+        boost::this_thread::sleep(boost::posix_time::seconds(16));
+
+        EXPECT_EQ(closed_count.load(), 0) << "listen-only client connection was closed";
+        EXPECT_NO_THROW(r->get_d1());
+        double v = 0;
+        TimeSpec ts;
+        EXPECT_TRUE(w->TryGetInValue(v, ts));
+        cnode->Shutdown();
+    }
+    cfg.Shutdown();
+}
+
+TEST(ServiceTestPipe, PipeEchoBurstSmallThreadPool)
+{
+    // The test service echoes p1 packets from tasks it posts to the thread pool, one task per received packet. Each
+    // task blocked on the pipe lock or in a synchronous SendPacket, whose completion needs a free pool thread, so a
+    // burst of packets filled the pool with blocked tasks and the server deadlocked
+    if (std::getenv("ROBOTRACONTEUR_TEST_SERVER_URL"))
+        return; // external test server, its thread pool cannot be set
+
+    RR_SHARED_PTR<RobotRaconteurNode> snode = RR_MAKE_SHARED<RobotRaconteurNode>();
+    snode->Init();
+    snode->SetThreadPoolCount(4);
+    RR_SHARED_PTR<ServerNodeSetup> ssetup = RR_MAKE_SHARED<ServerNodeSetup>(
+        snode, ROBOTRACONTEUR_SERVICE_TYPES, "unit_pipe_echo_burst_test", 0,
+        RobotRaconteurNodeSetupFlags_SERVER_DEFAULT & ~RobotRaconteurNodeSetupFlags_LOCAL_TRANSPORT_START_SERVER);
+    RobotRaconteurTestServiceSupport s;
+    s.RegisterServices(ssetup->GetTcpTransport(), snode);
+    std::string url =
+        "rr+tcp://localhost:" + boost::lexical_cast<std::string>(ssetup->GetTcpTransport()->GetListenPort()) +
+        "?service=RobotRaconteurTestService";
+
+    RR_SHARED_PTR<RobotRaconteurNode> cnode = RR_MAKE_SHARED<RobotRaconteurNode>();
+    cnode->Init();
+    {
+        ClientNodeSetup csetup(cnode, ROBOTRACONTEUR_SERVICE_TYPES, "",
+                               RobotRaconteurNodeSetupFlags_CLIENT_DEFAULT &
+                                   ~RobotRaconteurNodeSetupFlags_LOCAL_TRANSPORT_START_SERVER);
+        RR_SHARED_PTR<com::robotraconteur::testing::TestService1::testroot> r;
+        ASSERT_NO_THROW(r = rr_cast<com::robotraconteur::testing::TestService1::testroot>(cnode->ConnectService(url)));
+        RR_SHARED_PTR<PipeEndpoint<RR_INTRUSIVE_PTR<RRArray<double> > > > e;
+        ASSERT_NO_THROW(e = r->get_p1()->Connect(-1));
+
+        const size_t n = 200;
+        for (size_t i = 0; i < n; i++)
+        {
+            EXPECT_NO_THROW(e->SendPacket(ScalarToRRArray(static_cast<double>(i))));
+        }
+        size_t received = 0;
+        RR_INTRUSIVE_PTR<RRArray<double> > d;
+        while (received < n && e->TryReceivePacketWait(d, 10000))
+        {
+            received++;
+        }
+        EXPECT_EQ(received, n) << "server stopped echoing p1 packets";
+        if (received < n)
+        {
+            // Free the blocked server tasks so the server can shut down
+            snode->SetThreadPoolCount(n + 4);
+        }
+        cnode->Shutdown();
+    }
+    ssetup.reset();
 }
 
 int main(int argc, char* argv[])

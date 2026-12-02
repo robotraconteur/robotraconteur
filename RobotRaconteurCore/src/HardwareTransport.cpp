@@ -24,7 +24,7 @@
 #include <boost/algorithm/string.hpp>
 
 #ifdef ROBOTRACONTEUR_WINDOWS
-#include <Shlobj.h>
+#include <shlobj.h>
 #else
 #include <unistd.h>
 #include <sys/file.h>
@@ -386,7 +386,7 @@ void HardwareTransport::AsyncCreateTransportConnection(
                                                                                    << "\" for URL: " << url);
 
             int fd = open(dev_path->c_str(), O_RDWR);
-            if (fd > 0)
+            if (fd >= 0)
             {
                 RR_SHARED_PTR<HardwareTransportConnection_driver::socket_type> socket1(
                     new HardwareTransportConnection_driver::socket_type(GetNode()->GetThreadPool()->get_io_context(),
@@ -412,7 +412,7 @@ void HardwareTransport::AsyncCreateTransportConnection(
                                                                                        << "\" for URL: " << url);
 
                 int fd = open(dev_path->c_str(), O_RDWR);
-                if (fd > 0)
+                if (fd >= 0)
                 {
                     RR_SHARED_PTR<HardwareTransportConnection_driver::socket_type> socket1(
                         new HardwareTransportConnection_driver::socket_type(
@@ -450,7 +450,7 @@ void HardwareTransport::AsyncCreateTransportConnection(
                                                    "HardwareTransport opening path \"" << *dev_path
                                                                                        << "\" for URL: " << url);
                 int fd = open(dev_path->c_str(), O_RDWR);
-                if (fd > 0)
+                if (fd >= 0)
                 {
                     RR_SHARED_PTR<HardwareTransportConnection_driver::socket_type> socket1(
                         new HardwareTransportConnection_driver::socket_type(
@@ -1026,6 +1026,25 @@ void HardwareTransportConnection::MessageReceived(const RR_INTRUSIVE_PTR<Message
     RR_SHARED_PTR<HardwareTransport> p = parent.lock();
     if (!p)
         return;
+
+    // A connection carries one client/service endpoint pair. Refuse a second connect request, closing the connection
+    // as the check after SpecialRequest does, before SpecialRequest creates a server endpoint nothing could reach
+    if (m->entries.size() == 1 && (m->entries[0]->EntryType == MessageEntryType_ConnectClient ||
+                                   m->entries[0]->EntryType == MessageEntryType_ConnectClientCombined))
+    {
+        bool already_connected = false;
+        {
+            boost::shared_lock<boost::shared_mutex> lock(RemoteNodeID_lock);
+            already_connected = (m_LocalEndpoint != 0);
+        }
+        if (already_connected)
+        {
+            ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(node, Transport, m_LocalEndpoint,
+                                               "Connect request received on a connected transport, closing");
+            Close();
+            return;
+        }
+    }
 
     RR_INTRUSIVE_PTR<Message> ret = p->SpecialRequest(m, shared_from_this());
     if (ret != 0)

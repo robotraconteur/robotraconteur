@@ -137,6 +137,9 @@ class TcpTransportConnection : public detail::ASIOStreamBaseTransport
 
     RR_OVIRTUAL RR_SHARED_PTR<Transport> GetTransport() RR_OVERRIDE;
 
+    // Keep the server's MaxConnectionCount slot of this connection until it closes
+    void SetAcceptCounterToken(const RR_SHARED_PTR<void>& token);
+
   protected:
     RR_SHARED_PTR<boost::asio::ip::tcp::socket> socket;
     boost::mutex socket_lock;
@@ -149,6 +152,7 @@ class TcpTransportConnection : public detail::ASIOStreamBaseTransport
 
     boost::recursive_mutex close_lock;
     bool closing;
+    RR_SHARED_PTR<void> accept_counter_token;
 
     RR_OVIRTUAL void StreamOpMessageReceived(const RR_INTRUSIVE_PTR<Message>& m) RR_OVERRIDE;
 
@@ -201,7 +205,8 @@ void TcpTransport_attach_transport(
 void TcpTransport_connected_callback2(const RR_SHARED_PTR<TcpTransport>& parent,
                                       const RR_SHARED_PTR<boost::asio::ip::tcp::socket>& socket,
                                       const RR_SHARED_PTR<ITransportConnection>& connection,
-                                      const RR_SHARED_PTR<RobotRaconteurException>& err);
+                                      const RR_SHARED_PTR<RobotRaconteurException>& err,
+                                      const RR_SHARED_PTR<void>& accept_counter_token);
 
 namespace detail
 {
@@ -375,6 +380,8 @@ class TcpWebSocketConnector : public RR_ENABLE_SHARED_FROM_THIS<TcpWebSocketConn
     std::string url;
     std::string ws_url;
     RR_WEAK_PTR<RobotRaconteurNode> node;
+    // Limits the HTTP upgrade after the TCP connect (the TCP connector's timer stops at connect)
+    RR_SHARED_PTR<boost::asio::deadline_timer> handshake_timer;
 
     void Connect4(const RR_SHARED_PTR<RobotRaconteurException>& err,
                   const RR_SHARED_PTR<ITransportConnection>& connection,
@@ -413,6 +420,8 @@ class TcpWSSWebSocketConnector : public RR_ENABLE_SHARED_FROM_THIS<TcpWSSWebSock
     std::string ws_url;
     std::string servername;
     RR_WEAK_PTR<RobotRaconteurNode> node;
+    // Limits the TLS handshake and HTTP upgrade after the TCP connect (the TCP connector's timer stops at connect)
+    RR_SHARED_PTR<boost::asio::deadline_timer> handshake_timer;
 
   protected:
     void Connect4(const RR_SHARED_PTR<RobotRaconteurException>& err,
@@ -463,6 +472,8 @@ class TcpWSSWebSocketConnector : public RR_ENABLE_SHARED_FROM_THIS<TcpWSSWebSock
     RR_SHARED_PTR<boost::asio::ssl::context> context;
 
     RR_WEAK_PTR<RobotRaconteurNode> node;
+    // Limits the TLS handshake and HTTP upgrade after the TCP connect (the TCP connector's timer stops at connect)
+    RR_SHARED_PTR<boost::asio::deadline_timer> handshake_timer;
 
     void Connect4(
         const RR_SHARED_PTR<RobotRaconteurException>& err, const RR_SHARED_PTR<ITransportConnection>& connection,
@@ -604,6 +615,8 @@ class IPNodeDiscovery : public RR_ENABLE_SHARED_FROM_THIS<IPNodeDiscovery>
     NodeID this_request_id;
 };
 
+class TcpAcceptCounter;
+
 class TcpTransportPortSharerClient : public RR_ENABLE_SHARED_FROM_THIS<TcpTransportPortSharerClient>
 {
   protected:
@@ -619,6 +632,8 @@ class TcpTransportPortSharerClient : public RR_ENABLE_SHARED_FROM_THIS<TcpTransp
     RR_SHARED_PTR<AutoResetEvent> delay_event;
     uint32_t port;
     bool sharer_connected;
+    // Connections handed over by the port sharer, for MaxConnectionCount
+    RR_SHARED_PTR<TcpAcceptCounter> accept_counter;
 
   public:
     TcpTransportPortSharerClient(const RR_SHARED_PTR<TcpTransport>& parent);
@@ -643,17 +658,61 @@ ssize_t read_fd(int fd, void* ptr, size_t nbytes, int* recvfd);
 
 #endif
 
+// Number of accepted connections of a TcpTransport server, from accept until the connection closes, for
+// MaxConnectionCount. Shared by all acceptors of the transport.
+class TcpAcceptCounter
+{
+  public:
+    boost::mutex lock;
+    int32_t count;
+
+    TcpAcceptCounter() : count(0) {}
+};
+
+// Holds one slot of a TcpAcceptCounter and releases it when destroyed
+class TcpAcceptCounterToken : private boost::noncopyable
+{
+    RR_SHARED_PTR<TcpAcceptCounter> counter;
+    bool acquired;
+
+    TcpAcceptCounterToken(const RR_SHARED_PTR<TcpAcceptCounter>& counter) : counter(counter), acquired(false) {}
+
+  public:
+    // Returns a token for a new slot, or null if max_count (> 0) slots are in use
+    static RR_SHARED_PTR<TcpAcceptCounterToken> TryAcquire(const RR_SHARED_PTR<TcpAcceptCounter>& counter,
+                                                           int32_t max_count)
+    {
+        RR_SHARED_PTR<TcpAcceptCounterToken> t(new TcpAcceptCounterToken(counter));
+        boost::mutex::scoped_lock lock(counter->lock);
+        if (max_count > 0 && counter->count >= max_count)
+            return RR_SHARED_PTR<TcpAcceptCounterToken>();
+        counter->count++;
+        t->acquired = true;
+        return t;
+    }
+
+    // NOLINTBEGIN(bugprone-exception-escape)
+    ~TcpAcceptCounterToken()
+    {
+        if (!acquired)
+            return;
+        boost::mutex::scoped_lock lock(counter->lock);
+        counter->count--;
+    }
+    // NOLINTEND(bugprone-exception-escape)
+};
+
 class TcpSocketAcceptor
 {
   public:
     RR_SHARED_PTR<boost::asio::ip::tcp::acceptor> acceptor;
-    bool paused;
+    RR_SHARED_PTR<TcpAcceptCounter> counter;
     boost::function<bool(const boost::asio::ip::tcp::endpoint&)> accept_filter;
 
-    TcpSocketAcceptor(RR_SHARED_PTR<boost::asio::ip::tcp::acceptor> acceptor)
+    TcpSocketAcceptor(RR_SHARED_PTR<boost::asio::ip::tcp::acceptor> acceptor, RR_SHARED_PTR<TcpAcceptCounter> counter)
     {
         this->acceptor = RR_MOVE(acceptor);
-        paused = false;
+        this->counter = RR_MOVE(counter);
     }
 };
 

@@ -434,7 +434,7 @@ std::vector<uint32_t> StringTable::GetTableFlags()
 {
     boost::mutex::scoped_lock lock(this_lock);
     std::vector<uint32_t> o;
-    o.push_back(flags & TransportCapabilityCode_MESSAGE4_STRINGTABLE_PAGE);
+    o.push_back(flags | TransportCapabilityCode_MESSAGE4_STRINGTABLE_PAGE);
     return o;
 }
 void StringTable::SetTableFlags(std::vector<uint32_t> flags_)

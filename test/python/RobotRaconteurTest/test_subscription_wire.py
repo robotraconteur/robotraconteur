@@ -31,6 +31,16 @@ class _testobj2_impl:
         pass
 
 
+def _wait_for(cond, timeout=10):
+    # Poll instead of a fixed wait, so a slow or stalled runner does not fail the test
+    deadline = time.time() + timeout
+    while not cond():
+        if time.time() > deadline:
+            return False
+        time.sleep(0.01)
+    return True
+
+
 intra_server_flags = RR.RobotRaconteurNodeSetupFlags_ENABLE_INTRA_TRANSPORT \
     | RR.RobotRaconteurNodeSetupFlags_INTRA_TRANSPORT_START_SERVER \
     | RR.RobotRaconteurNodeSetupFlags_ENABLE_NODE_ANNOUNCE \
@@ -96,12 +106,7 @@ def test_wire_subscription():
         wire_sub.WireValueChanged += value_changed
         sub.GetDefaultClientWait(5)
 
-        for _ in range(10):
-            if wire_sub.ActiveWireConnectionCount > 0:
-                break
-            time.sleep(0.01)
-        else:
-            assert False
+        assert _wait_for(lambda: wire_sub.ActiveWireConnectionCount > 0)
 
         with pytest.raises(RR.ValueNotSetException):
             _ = wire_sub.InValue
@@ -111,17 +116,12 @@ def test_wire_subscription():
         time.sleep(0.001)
         server1.obj.testwire1.OutValue = 5.0
 
-        wire_sub.WaitInValueValid(1)
+        wire_sub.WaitInValueValid(10)
 
         assert wire_sub.InValue == 5.0
         assert wire_sub.TryGetInValue()[1] == 5.0
 
-        for _ in range(10):
-            if value_changed_count[0] > 0:
-                break
-            time.sleep(0.01)
-        else:
-            assert False
+        assert _wait_for(lambda: value_changed_count[0] > 0)
 
         wire_sub.InValueLifespan = 0.1
         assert wire_sub.InValueLifespan == 0.1
@@ -130,30 +130,27 @@ def test_wire_subscription():
 
         wire_sub.InValueLifespan = 10
         server1.obj.testwire1.OutValue = 6.0
-        time.sleep(0.05)
+        assert _wait_for(lambda: wire_sub.TryGetInValue()[1] == 6.0)
         assert wire_sub.InValue == 6.0
 
         wire_sub2 = sub.SubscribeWire("testwire3", "*.subobj")
 
-        time.sleep(0.05)
-
-        assert wire_sub2.ActiveWireConnectionCount > 0
+        assert _wait_for(lambda: wire_sub2.ActiveWireConnectionCount > 0)
 
         time.sleep(0.2)
 
         server1.obj.subobj.testwire3.OutValue = 12.345
 
-        wire_sub2.WaitInValueValid(1)
+        wire_sub2.WaitInValueValid(10)
         assert wire_sub2.InValue == 12.345
 
         wire_sub2.Close()
 
         wire_sub3 = sub.SubscribeWire("testwire2")
-        time.sleep(0.05)
-        assert wire_sub3.ActiveWireConnectionCount > 0
+        assert _wait_for(lambda: wire_sub3.ActiveWireConnectionCount > 0)
         wire_sub3.SetOutValueAll(17.0)
 
-        time.sleep(0.05)
+        assert _wait_for(lambda: server1.obj.testwire2.TryGetInValue()[1] == 17.0)
         assert server1.obj.testwire2.InValue[0] == 17.0
         res, val, _, _ = server1.obj.testwire2.TryGetInValue()
         assert res and val == 17.0

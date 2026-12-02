@@ -21,8 +21,21 @@ public class PodArrayMemoryClient<T> extends PodArrayMemory<T>
         public void unpackReadResult(MessageElementNestedElementList res, java.math.BigInteger bufferpos,
                                      java.math.BigInteger count)
         {
-            T res1 = (T)RobotRaconteurNode.s().unpackStructureDispose(res);
-            System.arraycopy(res1, 0, buffer, bufferpos.intValue(), count.intValue());
+            try
+            {
+                T res1 = (T)RobotRaconteurNode.s().unpackStructureDispose(res);
+                // The reply comes from the service: it must hold exactly the requested elements
+                if (res1 == null || Array.getLength(res1) != count.longValue())
+                    throw new DataTypeException("Invalid memory read return");
+                System.arraycopy(res1, 0, buffer, bufferpos.intValue(), count.intValue());
+            }
+            catch (Exception e)
+            {
+                MessageEntry merr = new MessageEntry();
+                RobotRaconteurExceptionUtil.exceptionToMessageEntry(e, merr);
+                RRDirectorExceptionHelper.setError(merr, RRDirectorExceptionHelper.exceptionToStackTraceString(e));
+                merr.delete();
+            }
         }
 
         @Override

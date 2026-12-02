@@ -32,7 +32,7 @@ public class testpod1_stub extends PodStub<testpod1> {
     vectorptr_messageelement mm=m.getElements();
     try {
     testpod1 s = new testpod1();
-    s.d1 =(MessageElementUtil.<double[]>castDataAndDispose(MessageElement.findElement(mm,"d1")))[0];
+    s.d1 =(DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(MessageElement.findElement(mm,"d1")), 1, false))[0];
     s.d2 =DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>unpackArray(MessageElement.findElement(mm,"d2")), 6, false);
     s.d3 =DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>unpackArray(MessageElement.findElement(mm,"d3")), 6, true);
     s.d4 =DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>unpackArray(MessageElement.findElement(mm,"d4")), 9, false);

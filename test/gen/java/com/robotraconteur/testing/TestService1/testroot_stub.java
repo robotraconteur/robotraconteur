@@ -37,7 +37,7 @@ public class testroot_stub extends ServiceStub implements testroot, async_testro
     rr_m3=new MultiDimArrayMemoryClient<UnsignedBytes>(innerstub.getMultiDimArrayMemory("m3"));
     }
     public double get_d1() {
-    return (MessageElementUtil.<double[]>castDataAndDispose(rr_innerstub.propertyGet("d1")))[0];
+    return (DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(rr_innerstub.propertyGet("d1")), 1, false))[0];
     }
     public void set_d1(double value) {
     MessageElement m=null;
@@ -115,7 +115,7 @@ public class testroot_stub extends ServiceStub implements testroot, async_testro
     }
     }
     public float get_s1() {
-    return (MessageElementUtil.<float[]>castDataAndDispose(rr_innerstub.propertyGet("s1")))[0];
+    return (DataTypeUtil.verifyArrayLength(MessageElementUtil.<float[]>castDataAndDispose(rr_innerstub.propertyGet("s1")), 1, false))[0];
     }
     public void set_s1(float value) {
     MessageElement m=null;
@@ -141,7 +141,7 @@ public class testroot_stub extends ServiceStub implements testroot, async_testro
     }
     }
     public byte get_i8_1() {
-    return (MessageElementUtil.<byte[]>castDataAndDispose(rr_innerstub.propertyGet("i8_1")))[0];
+    return (DataTypeUtil.verifyArrayLength(MessageElementUtil.<byte[]>castDataAndDispose(rr_innerstub.propertyGet("i8_1")), 1, false))[0];
     }
     public void set_i8_1(byte value) {
     MessageElement m=null;
@@ -167,7 +167,7 @@ public class testroot_stub extends ServiceStub implements testroot, async_testro
     }
     }
     public UnsignedByte get_u8_1() {
-    return MessageElementUtil.<UnsignedBytes>castDataAndDispose(rr_innerstub.propertyGet("u8_1")).get(0);
+    return DataTypeUtil.verifyArrayLength(MessageElementUtil.<UnsignedBytes>castDataAndDispose(rr_innerstub.propertyGet("u8_1")), 1, false).get(0);
     }
     public void set_u8_1(UnsignedByte value) {
     MessageElement m=null;
@@ -206,7 +206,7 @@ public class testroot_stub extends ServiceStub implements testroot, async_testro
     }
     }
     public short get_i16_1() {
-    return (MessageElementUtil.<short[]>castDataAndDispose(rr_innerstub.propertyGet("i16_1")))[0];
+    return (DataTypeUtil.verifyArrayLength(MessageElementUtil.<short[]>castDataAndDispose(rr_innerstub.propertyGet("i16_1")), 1, false))[0];
     }
     public void set_i16_1(short value) {
     MessageElement m=null;
@@ -232,7 +232,7 @@ public class testroot_stub extends ServiceStub implements testroot, async_testro
     }
     }
     public UnsignedShort get_u16_1() {
-    return MessageElementUtil.<UnsignedShorts>castDataAndDispose(rr_innerstub.propertyGet("u16_1")).get(0);
+    return DataTypeUtil.verifyArrayLength(MessageElementUtil.<UnsignedShorts>castDataAndDispose(rr_innerstub.propertyGet("u16_1")), 1, false).get(0);
     }
     public void set_u16_1(UnsignedShort value) {
     MessageElement m=null;
@@ -258,7 +258,7 @@ public class testroot_stub extends ServiceStub implements testroot, async_testro
     }
     }
     public int get_i32_1() {
-    return (MessageElementUtil.<int[]>castDataAndDispose(rr_innerstub.propertyGet("i32_1")))[0];
+    return (DataTypeUtil.verifyArrayLength(MessageElementUtil.<int[]>castDataAndDispose(rr_innerstub.propertyGet("i32_1")), 1, false))[0];
     }
     public void set_i32_1(int value) {
     MessageElement m=null;
@@ -297,7 +297,7 @@ public class testroot_stub extends ServiceStub implements testroot, async_testro
     }
     }
     public UnsignedInt get_u32_1() {
-    return MessageElementUtil.<UnsignedInts>castDataAndDispose(rr_innerstub.propertyGet("u32_1")).get(0);
+    return DataTypeUtil.verifyArrayLength(MessageElementUtil.<UnsignedInts>castDataAndDispose(rr_innerstub.propertyGet("u32_1")), 1, false).get(0);
     }
     public void set_u32_1(UnsignedInt value) {
     MessageElement m=null;
@@ -323,7 +323,7 @@ public class testroot_stub extends ServiceStub implements testroot, async_testro
     }
     }
     public long get_i64_1() {
-    return (MessageElementUtil.<long[]>castDataAndDispose(rr_innerstub.propertyGet("i64_1")))[0];
+    return (DataTypeUtil.verifyArrayLength(MessageElementUtil.<long[]>castDataAndDispose(rr_innerstub.propertyGet("i64_1")), 1, false))[0];
     }
     public void set_i64_1(long value) {
     MessageElement m=null;
@@ -349,7 +349,7 @@ public class testroot_stub extends ServiceStub implements testroot, async_testro
     }
     }
     public UnsignedLong get_u64_1() {
-    return MessageElementUtil.<UnsignedLongs>castDataAndDispose(rr_innerstub.propertyGet("u64_1")).get(0);
+    return DataTypeUtil.verifyArrayLength(MessageElementUtil.<UnsignedLongs>castDataAndDispose(rr_innerstub.propertyGet("u64_1")), 1, false).get(0);
     }
     public void set_u64_1(UnsignedLong value) {
     MessageElement m=null;
@@ -739,7 +739,7 @@ public class testroot_stub extends ServiceStub implements testroot, async_testro
     }
     }
     public double get_errtest() {
-    return (MessageElementUtil.<double[]>castDataAndDispose(rr_innerstub.propertyGet("errtest")))[0];
+    return (DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(rr_innerstub.propertyGet("errtest")), 1, false))[0];
     }
     public void set_errtest(double value) {
     MessageElement m=null;
@@ -795,7 +795,7 @@ public class testroot_stub extends ServiceStub implements testroot, async_testro
     MessageElementUtil.addMessageElementDispose(rr_param, MessageElementUtil.<double[]>packArray("d1",new double[] {d1}));
     MessageElementUtil.addMessageElementDispose(rr_param, MessageElementUtil.<double[]>packArray("d2",new double[] {d2}));
     rr_me=rr_innerstub.functionCall("func3",rr_param);
-    return (MessageElementUtil.<double[]>castDataAndDispose(rr_me))[0];
+    return (DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(rr_me), 1, false))[0];
     }
     finally {
     rr_param.delete();
@@ -807,7 +807,7 @@ public class testroot_stub extends ServiceStub implements testroot, async_testro
     MessageElement rr_me=null;
     try {
     rr_me=rr_innerstub.functionCall("meaning_of_life",rr_param);
-    return (MessageElementUtil.<int[]>castDataAndDispose(rr_me))[0];
+    return (DataTypeUtil.verifyArrayLength(MessageElementUtil.<int[]>castDataAndDispose(rr_me), 1, false))[0];
     }
     finally {
     rr_param.delete();
@@ -924,7 +924,7 @@ public class testroot_stub extends ServiceStub implements testroot, async_testro
     }
     if(rr_membername.equals( "ev2"))
     {
-    double d1=(MessageElementUtil.<double[]>castDataAndDispose(vectorptr_messageelement_util.findElement(rr_m,"d1")))[0];
+    double d1=(DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(vectorptr_messageelement_util.findElement(rr_m,"d1")), 1, false))[0];
     teststruct2 s2=MessageElementUtil.<teststruct2>unpackStructure(vectorptr_messageelement_util.findElement(rr_m,"s2"));
     for (Action2<Double, teststruct2> rr_e : this.rr_ev2) {
     rr_e.action(Double.valueOf(d1), s2);
@@ -1006,15 +1006,15 @@ public class testroot_stub extends ServiceStub implements testroot, async_testro
     }
     if(rr_membername.equals( "cb2"))
     {
-    double d1=(MessageElementUtil.<double[]>castDataAndDispose(vectorptr_messageelement_util.findElement(rr_m,"d1")))[0];
-    double d2=(MessageElementUtil.<double[]>castDataAndDispose(vectorptr_messageelement_util.findElement(rr_m,"d2")))[0];
+    double d1=(DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(vectorptr_messageelement_util.findElement(rr_m,"d1")), 1, false))[0];
+    double d2=(DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(vectorptr_messageelement_util.findElement(rr_m,"d2")), 1, false))[0];
     get_cb2().getFunction().action(Double.valueOf(d1), Double.valueOf(d2));
     return new MessageElement("return",new int[] {0});
     }
     if(rr_membername.equals( "cb3"))
     {
-    double d1=(MessageElementUtil.<double[]>castDataAndDispose(vectorptr_messageelement_util.findElement(rr_m,"d1")))[0];
-    double d2=(MessageElementUtil.<double[]>castDataAndDispose(vectorptr_messageelement_util.findElement(rr_m,"d2")))[0];
+    double d1=(DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(vectorptr_messageelement_util.findElement(rr_m,"d1")), 1, false))[0];
+    double d2=(DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(vectorptr_messageelement_util.findElement(rr_m,"d2")), 1, false))[0];
     double rr_ret=get_cb3().getFunction().func(Double.valueOf(d1), Double.valueOf(d2));
     return MessageElementUtil.<double[]>packArray("return",new double[] {rr_ret});
     }
@@ -1051,7 +1051,7 @@ public class testroot_stub extends ServiceStub implements testroot, async_testro
     }
     Double rr_ret;
     try {
-    rr_ret=(MessageElementUtil.<double[]>castDataAndDispose(value))[0];
+    rr_ret=(DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(value), 1, false))[0];
     } catch (RuntimeException err2) {
     rr_handler.action(0.0,err2);
     return;
@@ -1327,7 +1327,7 @@ public class testroot_stub extends ServiceStub implements testroot, async_testro
     }
     Float rr_ret;
     try {
-    rr_ret=(MessageElementUtil.<float[]>castDataAndDispose(value))[0];
+    rr_ret=(DataTypeUtil.verifyArrayLength(MessageElementUtil.<float[]>castDataAndDispose(value), 1, false))[0];
     } catch (RuntimeException err2) {
     rr_handler.action((float)0.0,err2);
     return;
@@ -1419,7 +1419,7 @@ public class testroot_stub extends ServiceStub implements testroot, async_testro
     }
     Byte rr_ret;
     try {
-    rr_ret=(MessageElementUtil.<byte[]>castDataAndDispose(value))[0];
+    rr_ret=(DataTypeUtil.verifyArrayLength(MessageElementUtil.<byte[]>castDataAndDispose(value), 1, false))[0];
     } catch (RuntimeException err2) {
     rr_handler.action((byte)0,err2);
     return;
@@ -1511,7 +1511,7 @@ public class testroot_stub extends ServiceStub implements testroot, async_testro
     }
     UnsignedByte rr_ret;
     try {
-    rr_ret=MessageElementUtil.<UnsignedBytes>castDataAndDispose(value).get(0);
+    rr_ret=DataTypeUtil.verifyArrayLength(MessageElementUtil.<UnsignedBytes>castDataAndDispose(value), 1, false).get(0);
     } catch (RuntimeException err2) {
     rr_handler.action(new UnsignedByte((byte)0),err2);
     return;
@@ -1649,7 +1649,7 @@ public class testroot_stub extends ServiceStub implements testroot, async_testro
     }
     Short rr_ret;
     try {
-    rr_ret=(MessageElementUtil.<short[]>castDataAndDispose(value))[0];
+    rr_ret=(DataTypeUtil.verifyArrayLength(MessageElementUtil.<short[]>castDataAndDispose(value), 1, false))[0];
     } catch (RuntimeException err2) {
     rr_handler.action((short)0,err2);
     return;
@@ -1741,7 +1741,7 @@ public class testroot_stub extends ServiceStub implements testroot, async_testro
     }
     UnsignedShort rr_ret;
     try {
-    rr_ret=MessageElementUtil.<UnsignedShorts>castDataAndDispose(value).get(0);
+    rr_ret=DataTypeUtil.verifyArrayLength(MessageElementUtil.<UnsignedShorts>castDataAndDispose(value), 1, false).get(0);
     } catch (RuntimeException err2) {
     rr_handler.action(new UnsignedShort((short)0),err2);
     return;
@@ -1833,7 +1833,7 @@ public class testroot_stub extends ServiceStub implements testroot, async_testro
     }
     Integer rr_ret;
     try {
-    rr_ret=(MessageElementUtil.<int[]>castDataAndDispose(value))[0];
+    rr_ret=(DataTypeUtil.verifyArrayLength(MessageElementUtil.<int[]>castDataAndDispose(value), 1, false))[0];
     } catch (RuntimeException err2) {
     rr_handler.action((int)0,err2);
     return;
@@ -1971,7 +1971,7 @@ public class testroot_stub extends ServiceStub implements testroot, async_testro
     }
     UnsignedInt rr_ret;
     try {
-    rr_ret=MessageElementUtil.<UnsignedInts>castDataAndDispose(value).get(0);
+    rr_ret=DataTypeUtil.verifyArrayLength(MessageElementUtil.<UnsignedInts>castDataAndDispose(value), 1, false).get(0);
     } catch (RuntimeException err2) {
     rr_handler.action(new UnsignedInt((int)0),err2);
     return;
@@ -2063,7 +2063,7 @@ public class testroot_stub extends ServiceStub implements testroot, async_testro
     }
     Long rr_ret;
     try {
-    rr_ret=(MessageElementUtil.<long[]>castDataAndDispose(value))[0];
+    rr_ret=(DataTypeUtil.verifyArrayLength(MessageElementUtil.<long[]>castDataAndDispose(value), 1, false))[0];
     } catch (RuntimeException err2) {
     rr_handler.action((long)0,err2);
     return;
@@ -2155,7 +2155,7 @@ public class testroot_stub extends ServiceStub implements testroot, async_testro
     }
     UnsignedLong rr_ret;
     try {
-    rr_ret=MessageElementUtil.<UnsignedLongs>castDataAndDispose(value).get(0);
+    rr_ret=DataTypeUtil.verifyArrayLength(MessageElementUtil.<UnsignedLongs>castDataAndDispose(value), 1, false).get(0);
     } catch (RuntimeException err2) {
     rr_handler.action(new UnsignedLong((long)0),err2);
     return;
@@ -3535,7 +3535,7 @@ public class testroot_stub extends ServiceStub implements testroot, async_testro
     }
     Double rr_ret;
     try {
-    rr_ret=(MessageElementUtil.<double[]>castDataAndDispose(value))[0];
+    rr_ret=(DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(value), 1, false))[0];
     } catch (RuntimeException err2) {
     rr_handler.action(0.0,err2);
     return;
@@ -3681,7 +3681,7 @@ public class testroot_stub extends ServiceStub implements testroot, async_testro
     }
     Double rr_ret;
     try {
-    rr_ret=(MessageElementUtil.<double[]>castDataAndDispose(ret))[0];
+    rr_ret=(DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(ret), 1, false))[0];
     } catch (RuntimeException err2) {
     rr_handler.action(0.0,err2);
     return;
@@ -3710,7 +3710,7 @@ public class testroot_stub extends ServiceStub implements testroot, async_testro
     }
     Integer rr_ret;
     try {
-    rr_ret=(MessageElementUtil.<int[]>castDataAndDispose(ret))[0];
+    rr_ret=(DataTypeUtil.verifyArrayLength(MessageElementUtil.<int[]>castDataAndDispose(ret), 1, false))[0];
     } catch (RuntimeException err2) {
     rr_handler.action((int)0,err2);
     return;

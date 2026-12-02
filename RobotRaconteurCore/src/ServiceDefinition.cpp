@@ -285,6 +285,7 @@ static bool ServiceDefinition_GetLine(T& is, std::string& l, std::string& docstr
             if (!std::getline(is, l3))
                 throw ServiceDefinitionParseException("Service definition line continuation must not be on last line",
                                                       parse_info);
+            parse_info.LineNumber++;
             boost::trim_right_if(l3, boost::is_any_of("\r"));
 
             if (l3.find('\0') != std::string::npos)
@@ -457,7 +458,7 @@ void ServiceDefinition::ToStream(std::ostream& o) const
 
     BOOST_FOREACH (const std::string& option, Options)
     {
-        o << "option " << option << "\n"; // replace_all_copy((*option),"\"", "\"\"") + "\n";
+        o << "option " << option << "\n";
     }
 
     if (!Options.empty())
@@ -481,8 +482,7 @@ void ServiceDefinition::ToStream(std::ostream& o) const
 
     BOOST_FOREACH (const RR_SHARED_PTR<ExceptionDefinition>& exception, Exceptions)
     {
-        o << ServiceDefinition_DocStringLines(exception->DocString, "") << exception->ToString()
-          << "\n"; // replace_all_copy((*option),"\"", "\"\"") + "\n";
+        o << ServiceDefinition_DocStringLines(exception->DocString, "") << exception->ToString() << "\n";
     }
 
     if (!Exceptions.empty())
@@ -1300,50 +1300,80 @@ class MemberDefinition_ParseResults
     boost::optional<std::vector<std::string> > Modifiers;
 };
 
-template <typename T>
-static bool MemberDefinition_ParseCommaList(const boost::regex& r, boost::string_ref s, std::vector<T>& res)
+static const char* MemberDefinition_SkipBlanks(const char* pos, const char* end)
 {
-    static boost::regex r_empty("^[ \\t]*$");
-    if (boost::regex_match(s.begin(), s.end(), r_empty))
-    {
-        return true;
-    }
+    while (pos != end && (*pos == ' ' || *pos == '\t'))
+        ++pos;
+    return pos;
+}
 
-    ref_match r_match;
-    if (!boost::regex_match(s.begin(), s.end(), r_match, r))
-    {
-        return false;
-    }
+// Parse a comma separated list one element at a time. r_element matches one element, with its leading blanks,
+// at the start of the remaining text. The list used to be parsed by a regex that matched the first element and
+// the whole remaining text, and then recursed on the remaining text: quadratic in the length of the list, and
+// one stack frame per element.
+//
+// params_format true: blanks are allowed around the commas and at the end, a comma must be followed by an element
+// params_format false: blanks are allowed before an element and before a comma, and a trailing comma is accepted
+template <typename T>
+static bool MemberDefinition_ParseCommaList(const boost::regex& r_element, boost::string_ref s, std::vector<T>& res,
+                                            bool params_format)
+{
+    const char* pos = s.begin();
+    const char* end = s.end();
 
-    res.push_back(r_match[1]);
-    if (r_match[2].matched)
+    while (true)
     {
-        if (!MemberDefinition_ParseCommaList(r, to_ref(r_match[2]), res))
+        if (MemberDefinition_SkipBlanks(pos, end) == end)
+        {
+            return true;
+        }
+
+        ref_match r_match;
+        if (!boost::regex_search(pos, end, r_match, r_element, boost::match_continuous))
         {
             return false;
         }
-    }
 
-    return true;
+        res.push_back(r_match[1]);
+        pos = r_match[0].second;
+
+        if (params_format)
+        {
+            pos = MemberDefinition_SkipBlanks(pos, end);
+            if (pos == end)
+                return true;
+            if (*pos != ',')
+                return false;
+            pos = MemberDefinition_SkipBlanks(pos + 1, end);
+            if (pos == end)
+                return false;
+        }
+        else
+        {
+            if (pos == end)
+                return true;
+            pos = MemberDefinition_SkipBlanks(pos, end);
+            if (pos == end || *pos != ',')
+                return false;
+            ++pos;
+        }
+    }
 }
 
 template <typename T>
 static bool MemberDefinition_ParseParameters(boost::string_ref s, std::vector<T>& res)
 {
-    static boost::regex r_params("^[ \\t]*(" RR_TYPE_REGEX
-                                 "(?:\\[[0-9\\,\\*\\-]*\\])?(?:\\{\\w{1,16}\\})?[ \\t]+\\w+)(?:[ \\t]*,[ \\t]*([ "
-                                 "-~\\t]*\\w[ -~\\t]*))?[ \\t]*$");
+    static boost::regex r_param("[ \\t]*(" RR_TYPE_REGEX "(?:\\[[0-9\\,\\*\\-]*\\])?(?:\\{\\w{1,16}\\})?[ \\t]+\\w+)");
 
-    return MemberDefinition_ParseCommaList(r_params, s, res);
+    return MemberDefinition_ParseCommaList(r_param, s, res, true);
 }
 
 template <typename T>
 static bool MemberDefinition_ParseModifiers(boost::string_ref s, std::vector<T>& res)
 {
-    static boost::regex r_modifiers("^[ \\t]*(" RR_NAME_REGEX
-                                    "(?:\\([\\w\\-\\+\\., \\t]*\\))?)(?:[ \\t]*,([ -~\\t]*))?$");
+    static boost::regex r_modifier_element("[ \\t]*(" RR_NAME_REGEX "(?:\\([\\w\\-\\+\\., \\t]*\\))?)");
 
-    if (!MemberDefinition_ParseCommaList(r_modifiers, s, res))
+    if (!MemberDefinition_ParseCommaList(r_modifier_element, s, res, false))
     {
         return false;
     }
@@ -1440,8 +1470,11 @@ static void MemberDefinition_FromStringFormat_common(MemberDefinition_ParseResul
         throw ServiceDefinitionParseException("Format Error", parse_info);
     }
 
+    // Callers pass the member's own ParseInfo as parse_info, which Reset() clears. Copy it first, or every member
+    // and its types lose their line number and service name
+    ServiceDefinitionParseInfo parse_info1 = parse_info;
     def->Reset();
-    def->ParseInfo = parse_info;
+    def->ParseInfo = RR_MOVE(parse_info1);
     def->Name = parse_res.Name;
 }
 
@@ -1569,7 +1602,8 @@ static void MemberDefinition_FromStringFormat3(boost::string_ref s1, boost::stri
 
     if (parse_res.DataType || !parse_res.Parameters)
         throw ServiceDefinitionParseException("Format error for " + member_types.at(0) + " definition \"" +
-                                              boost::trim_copy(s1.to_string()) + "\"");
+                                                  boost::trim_copy(s1.to_string()) + "\"",
+                                              parse_info);
 
     MemberDefinition_ParamatersFromStrings(*parse_res.Parameters, params, def, parse_info);
 
@@ -2136,8 +2170,10 @@ void TypeDefinition::FromString(boost::string_ref s, const ServiceDefinitionPars
         ParseInfo = *parse_info;
     }
 
-    if (ParseInfo.Line.empty())
-        ParseInfo.Line = s.to_string();
+    // Keep only the text of this type, not the line of the member it belongs to. Every parameter of a function
+    // is a TypeDefinition, so copying the member line made the memory used quadratic in the number of parameters.
+    // Errors inside a service definition are reported with the service name and line number, not with Line.
+    ParseInfo.Line = s.to_string();
 
     static boost::regex r("^[ "
                           "\\t]*([a-zA-Z][\\w\\.]*)(?:(\\[\\])|\\[(([0-9]+)|([0-9]+)\\-|(\\*)|([0-9]+)\\,|([0-9\\,]+))"
@@ -3226,6 +3262,11 @@ void EnumDefinition::FromString(boost::string_ref s, const ServiceDefinitionPars
                     throw ServiceDefinitionParseException("Enum first value must be specified", working_info);
                 }
 
+                if ((Values.rbegin() + 1)->Value == std::numeric_limits<int32_t>::max())
+                {
+                    throw ServiceDefinitionParseException("Enum implicit value out of range", working_info);
+                }
+
                 enum_i.ImplicitValue = true;
                 enum_i.Value = (Values.rbegin() + 1)->Value + 1;
                 enum_i.HexValue = (Values.rbegin() + 1)->HexValue;
@@ -3240,25 +3281,15 @@ void EnumDefinition::FromString(boost::string_ref s, const ServiceDefinitionPars
 }
 bool EnumDefinition::VerifyValues() const
 {
-    if (Values.size() <= 1)
+    // Names and values must be unique
+    std::set<int32_t> values;
+    std::set<std::string> names;
+    BOOST_FOREACH (const EnumDefinitionValue& e, Values)
     {
-        return true;
-    }
-
-    std::vector<EnumDefinitionValue>::const_iterator e = Values.begin();
-    std::vector<EnumDefinitionValue>::const_iterator e_end = Values.end() - 1;
-
-    std::vector<EnumDefinitionValue>::const_iterator e2_end = Values.end();
-    for (; e != e_end; e++)
-    {
-        std::vector<EnumDefinitionValue>::const_iterator e2 = e + 1;
-        for (; e2 != e2_end; e2++)
-        {
-            if (e->Value == e2->Value)
-                return false;
-            if (e->Name == e2->Name)
-                return false;
-        }
+        if (!values.insert(e.Value).second)
+            return false;
+        if (!names.insert(e.Name).second)
+            return false;
     }
 
     return true;
@@ -3470,7 +3501,7 @@ std::string VerifyConstant(boost::string_ref constant, const RR_SHARED_PTR<Servi
 
 void VerifyConstantStruct(const RR_SHARED_PTR<ConstantDefinition>& c, const RR_SHARED_PTR<ServiceDefinition>& def,
                           std::vector<RR_SHARED_PTR<ConstantDefinition> >& constants,
-                          std::vector<std::string> parent_types)
+                          std::vector<std::string> parent_types, std::set<std::string>* verified = NULL)
 {
     std::vector<ConstantDefinition_StructField> fields;
     fields = c->ValueToStructFields();
@@ -3490,9 +3521,11 @@ void VerifyConstantStruct(const RR_SHARED_PTR<ConstantDefinition>& c, const RR_S
             if (f->Name == e.ConstantRefName)
             {
                 found = true;
-                if (f->Type->Type == DataTypes_namedtype_t)
+                // A struct constant that was already verified is not walked again. Without this a constant
+                // that is referenced by several fields is walked once per path, 2^N times for a chain of N
+                if (f->Type->Type == DataTypes_namedtype_t && !(verified && verified->count(f->Name) != 0))
                 {
-                    VerifyConstantStruct(f, def, constants, parent_types);
+                    VerifyConstantStruct(f, def, constants, parent_types, verified);
                 }
                 break;
             }
@@ -3502,6 +3535,9 @@ void VerifyConstantStruct(const RR_SHARED_PTR<ConstantDefinition>& c, const RR_S
             throw ServiceDefinitionVerifyException(
                 "Error in constant " + c->Name + ": struct field " + e.ConstantRefName + " not found", c->ParseInfo);
     }
+
+    if (verified)
+        verified->insert(c->Name);
 }
 
 std::string VerifyConstant(const RR_SHARED_PTR<ConstantDefinition>& c, const RR_SHARED_PTR<ServiceDefinition>& def,
@@ -3513,7 +3549,8 @@ std::string VerifyConstant(const RR_SHARED_PTR<ConstantDefinition>& c, const RR_
 
     if (c->Type->Type == DataTypes_namedtype_t)
     {
-        VerifyConstantStruct(c, def, constants, std::vector<std::string>());
+        std::set<std::string> verified;
+        VerifyConstantStruct(c, def, constants, std::vector<std::string>(), &verified);
     }
 
     return c->Name;
@@ -3692,13 +3729,12 @@ void VerifyReturnType(const RR_SHARED_PTR<TypeDefinition>& t, const RR_SHARED_PT
 void VerifyParameters(const std::vector<RR_SHARED_PTR<TypeDefinition> >& p, const RR_SHARED_PTR<ServiceDefinition>& def,
                       const std::vector<RR_SHARED_PTR<ServiceDefinition> >& defs)
 {
-    std::vector<std::string*> names;
+    std::set<std::string> names;
     BOOST_FOREACH (const RR_SHARED_PTR<TypeDefinition>& t, p)
     {
         VerifyType(t, def, defs);
-        if (boost::range::find(names | boost::adaptors::indirected, t->Name) != boost::adaptors::indirect(names).end())
+        if (!names.insert(t->Name).second)
             throw ServiceDefinitionVerifyException("Parameters must have unique names", t->ParseInfo);
-        names.push_back(&t->Name);
     }
 }
 
@@ -4097,11 +4133,21 @@ rrimplements get_implements(const RR_SHARED_PTR<ServiceEntryDefinition>& obj,
                             const RR_SHARED_PTR<ServiceDefinition>& def,
                             const std::vector<RR_SHARED_PTR<ServiceDefinition> >& defs,
                             ServiceDefinitionParseInfo& parse_info, std::string rootobj = "",
-                            std::set<std::string> parent_objs = std::set<std::string>())
+                            std::set<std::string> parent_objs = std::set<std::string>(),
+                            std::map<std::string, rrimplements>* checked = NULL)
 {
     rrimplements out;
     out.obj = obj;
     out.name = def->Name + "." + obj->Name;
+
+    // An object that was already checked is not walked again. Without this an object that is implemented
+    // through several paths is walked once per path, 2^N times for a chain of N objects
+    if (checked)
+    {
+        std::map<std::string, rrimplements>::iterator e_checked = checked->find(out.name);
+        if (e_checked != checked->end())
+            return e_checked->second;
+    }
 
     if (rootobj.empty())
         rootobj = out.name;
@@ -4136,7 +4182,7 @@ rrimplements get_implements(const RR_SHARED_PTR<ServiceEntryDefinition>& obj,
                                                            def->Name + "." + obj2->Name + "\"",
                                                        parse_info);
 
-            rrimplements imp2 = get_implements(obj2, def, defs, parse_info, rootobj, parent_objs);
+            rrimplements imp2 = get_implements(obj2, def, defs, parse_info, rootobj, parent_objs, checked);
             out.implements.push_back(imp2);
         }
         else
@@ -4181,32 +4227,37 @@ rrimplements get_implements(const RR_SHARED_PTR<ServiceEntryDefinition>& obj,
                                                            def2->Name + "." + obj2->Name + "\"",
                                                        parse_info);
 
-            rrimplements imp2 = get_implements(obj2, def2, defs, parse_info, rootobj, parent_objs);
+            rrimplements imp2 = get_implements(obj2, def2, defs, parse_info, rootobj, parent_objs, checked);
             out.implements.push_back(RR_MOVE(imp2));
         }
+    }
+
+    std::set<std::string> implements_names;
+    BOOST_FOREACH (rrimplements& r3, out.implements)
+    {
+        implements_names.insert(r3.name);
     }
 
     BOOST_FOREACH (rrimplements& r, out.implements)
     {
         BOOST_FOREACH (rrimplements& r2, r.implements)
         {
-            bool found = false;
-            BOOST_FOREACH (rrimplements& r3, out.implements)
-            {
-                if (r2.name == r3.name)
-                {
-                    found = true;
-                    break;
-                }
-            }
-
-            if (!found)
+            if (implements_names.count(r2.name) == 0)
             {
                 throw ServiceDefinitionVerifyException(
                     "Object \"" + out.name + "\" does not implement inherited type \"" + r2.name + "\"", parse_info);
             }
         }
     }
+
+    // Callers only use the directly implemented objects, do not return the whole tree
+    BOOST_FOREACH (rrimplements& r, out.implements)
+    {
+        r.implements.clear();
+    }
+
+    if (checked)
+        checked->insert(std::make_pair(out.name, out));
 
     return out;
 }
@@ -4409,14 +4460,15 @@ bool CompareMember(const RR_SHARED_PTR<MemberDefinition>& m1, const RR_SHARED_PT
 
 void VerifyObject(const RR_SHARED_PTR<ServiceEntryDefinition>& obj, const RR_SHARED_PTR<ServiceDefinition>& def,
                   const std::vector<RR_SHARED_PTR<ServiceDefinition> >& defs,
-                  std::vector<ServiceDefinitionParseException>& warnings)
+                  std::vector<ServiceDefinitionParseException>& warnings,
+                  std::map<std::string, rrimplements>* checked_implements = NULL)
 {
     if (obj->EntryType != DataTypes_object_t)
         throw ServiceDefinitionVerifyException("Invalid EntryType \"" + obj->Name + "\"", obj->ParseInfo);
 
     VerifyName(obj->Name, def, obj->ParseInfo);
 
-    std::vector<std::string> membernames;
+    std::set<std::string> membernames;
 
     BOOST_FOREACH (std::string& e, obj->Options)
     {
@@ -4425,11 +4477,11 @@ void VerifyObject(const RR_SHARED_PTR<ServiceEntryDefinition>& obj, const RR_SHA
         if (s1.at(0) == "constant")
         {
             std::string membername = VerifyConstant(e, def, obj->ParseInfo);
-            if (boost::range::find(membernames, membername) != membernames.end())
+            if (membernames.count(membername) != 0)
                 throw ServiceDefinitionVerifyException("Object \"" + obj->Name +
                                                            "\" contains multiple members named \"" + membername + "\"",
                                                        obj->ParseInfo);
-            membernames.push_back(membername);
+            membernames.insert(membername);
         }
     }
 
@@ -4442,23 +4494,23 @@ void VerifyObject(const RR_SHARED_PTR<ServiceEntryDefinition>& obj, const RR_SHA
     BOOST_FOREACH (const RR_SHARED_PTR<ConstantDefinition>& e, obj->Constants)
     {
         std::string membername = VerifyConstant(e, def, obj->Constants);
-        if (boost::range::find(membernames, membername) != membernames.end())
+        if (membernames.count(membername) != 0)
             throw ServiceDefinitionVerifyException(
                 "Object \"" + obj->Name + "\" contains multiple members named \"" + membername + "\"", obj->ParseInfo);
-        membernames.push_back(membername);
+        membernames.insert(membername);
     }
 
     BOOST_FOREACH (const RR_SHARED_PTR<MemberDefinition>& e, obj->Members)
     {
 
         std::string membername = VerifyMember(e, def, defs, warnings);
-        if (boost::range::find(membernames, membername) != membernames.end())
+        if (membernames.count(membername) != 0)
             throw ServiceDefinitionVerifyException(
                 "Object \"" + obj->Name + "\" contains multiple members named \"" + membername + "\"", obj->ParseInfo);
-        membernames.push_back(RR_MOVE(membername));
+        membernames.insert(RR_MOVE(membername));
     }
 
-    rrimplements r = get_implements(obj, def, defs, obj->ParseInfo);
+    rrimplements r = get_implements(obj, def, defs, obj->ParseInfo, "", std::set<std::string>(), checked_implements);
 
     BOOST_FOREACH (rrimplements& e, r.implements)
     {
@@ -4486,16 +4538,27 @@ void VerifyObject(const RR_SHARED_PTR<ServiceEntryDefinition>& obj, const RR_SHA
     }
 }
 
+// The name used by the recursive pod and namedarray checks. Types in different service definitions can have
+// the same unqualified name
+static std::string ServiceEntryDefinition_RecursionCheckName(const RR_SHARED_PTR<ServiceEntryDefinition>& e)
+{
+    RR_SHARED_PTR<ServiceDefinition> d = e->ServiceDefinition_.lock();
+    if (!d)
+        return e->Name;
+    return d->Name + "." + e->Name;
+}
+
 void VerifyStructure_check_recursion(const RR_SHARED_PTR<ServiceEntryDefinition>& strut,
                                      const std::vector<RR_SHARED_PTR<ServiceDefinition> >& defs,
-                                     std::set<std::string> names, DataTypes entry_type)
+                                     std::set<std::string> names, DataTypes entry_type,
+                                     std::set<RR_SHARED_PTR<ServiceEntryDefinition> >* checked = NULL)
 {
     if (strut->EntryType != entry_type && strut->EntryType != DataTypes_namedarray_t)
     {
         throw InternalErrorException("");
     }
 
-    names.insert(strut->Name);
+    names.insert(ServiceEntryDefinition_RecursionCheckName(strut));
 
     BOOST_FOREACH (RR_SHARED_PTR<MemberDefinition>& e, strut->Members)
     {
@@ -4512,15 +4575,23 @@ void VerifyStructure_check_recursion(const RR_SHARED_PTR<ServiceEntryDefinition>
             if (et_def->EntryType != entry_type && et_def->EntryType != DataTypes_namedarray_t)
                 throw InternalErrorException("");
 
-            if (names.find(et_def->Name) != names.end())
+            if (names.find(ServiceEntryDefinition_RecursionCheckName(et_def)) != names.end())
             {
                 throw ServiceDefinitionVerifyException("Recursive namedarray/pod detected in \"" + strut->Name + "\"",
                                                        strut->ParseInfo);
             }
 
-            VerifyStructure_check_recursion(et_def, defs, names, entry_type);
+            // A pod that was already checked is not walked again. Without this a pod that is used by several
+            // fields is walked once per path, 2^N times for a chain of N pods
+            if (!(checked && checked->count(et_def) != 0))
+            {
+                VerifyStructure_check_recursion(et_def, defs, names, entry_type, checked);
+            }
         }
     }
+
+    if (checked)
+        checked->insert(strut);
 }
 
 void VerifyStructure_common(const RR_SHARED_PTR<ServiceEntryDefinition>& strut,
@@ -4533,7 +4604,7 @@ void VerifyStructure_common(const RR_SHARED_PTR<ServiceEntryDefinition>& strut,
         throw ServiceDefinitionVerifyException("Invalid EntryType in \"" + strut->Name + "\"", strut->ParseInfo);
 
     VerifyName(strut->Name, def, strut->ParseInfo);
-    std::vector<std::string> membernames;
+    std::set<std::string> membernames;
 
     BOOST_FOREACH (std::string& e, strut->Options)
     {
@@ -4542,22 +4613,22 @@ void VerifyStructure_common(const RR_SHARED_PTR<ServiceEntryDefinition>& strut,
         if (s1.at(0) == "constant")
         {
             std::string membername = VerifyConstant(e, def, strut->ParseInfo);
-            if (boost::range::find(membernames, membername) != membernames.end())
+            if (membernames.count(membername) != 0)
                 throw ServiceDefinitionVerifyException("Structure \"" + strut->Name +
                                                            "\" contains multiple members named \"" + membername + "\"",
                                                        strut->ParseInfo);
-            membernames.push_back(RR_MOVE(membername));
+            membernames.insert(RR_MOVE(membername));
         }
     }
 
     BOOST_FOREACH (const RR_SHARED_PTR<ConstantDefinition>& e, strut->Constants)
     {
         std::string membername = VerifyConstant(e, def, strut->Constants);
-        if (boost::range::find(membernames, membername) != membernames.end())
+        if (membernames.count(membername) != 0)
             throw ServiceDefinitionVerifyException("Struct \"" + strut->Name + "\" contains multiple members named \"" +
                                                        membername + "\"",
                                                    strut->ParseInfo);
-        membernames.push_back(membername);
+        membernames.insert(membername);
     }
 
     BOOST_FOREACH (RR_SHARED_PTR<MemberDefinition>& e, strut->Members)
@@ -4641,17 +4712,18 @@ void VerifyStructure_common(const RR_SHARED_PTR<ServiceEntryDefinition>& strut,
             std::set<std::string> n;
         }
 
-        if (boost::range::find(membernames, membername) != membernames.end())
+        if (membernames.count(membername) != 0)
             throw ServiceDefinitionVerifyException("Structure \"" + strut->Name +
                                                        "\" contains multiple members named \"" + membername + "\"",
                                                    e->ParseInfo);
-        membernames.push_back(membername);
+        membernames.insert(membername);
     }
 
     if (entry_type == DataTypes_pod_t)
     {
         std::set<std::string> n;
-        VerifyStructure_check_recursion(strut, all_defs, RR_MOVE(n), DataTypes_pod_t);
+        std::set<RR_SHARED_PTR<ServiceEntryDefinition> > checked;
+        VerifyStructure_check_recursion(strut, all_defs, RR_MOVE(n), DataTypes_pod_t, &checked);
     }
 
     if (entry_type == DataTypes_namedarray_t)
@@ -4758,6 +4830,8 @@ void VerifyImports(const RR_SHARED_PTR<ServiceDefinition>& def,
 ROBOTRACONTEUR_CORE_API void VerifyServiceDefinitions(const std::vector<RR_SHARED_PTR<ServiceDefinition> >& def,
                                                       std::vector<ServiceDefinitionParseException>& warnings)
 {
+    std::map<std::string, rrimplements> checked_implements;
+
     BOOST_FOREACH (const RR_SHARED_PTR<ServiceDefinition>& e, def)
     {
         e->CheckVersion();
@@ -4771,7 +4845,7 @@ ROBOTRACONTEUR_CORE_API void VerifyServiceDefinitions(const std::vector<RR_SHARE
 
         VerifyImports(e, def);
 
-        std::vector<std::string> names;
+        std::set<std::string> names;
         BOOST_FOREACH (std::string& ee, e->Options)
         {
             std::vector<std::string> s1;
@@ -4779,11 +4853,11 @@ ROBOTRACONTEUR_CORE_API void VerifyServiceDefinitions(const std::vector<RR_SHARE
             if (s1.at(0) == "constant")
             {
                 std::string name = VerifyConstant(ee, e, e->ParseInfo);
-                if (boost::range::find(names, name) != names.end())
+                if (names.count(name) != 0)
                     throw ServiceDefinitionVerifyException("Service definition \"" + e->Name +
                                                                "\" contains multiple high level names \"" + name + "\"",
                                                            e->ParseInfo);
-                names.push_back(name);
+                names.insert(name);
             }
         }
 
@@ -4796,22 +4870,22 @@ ROBOTRACONTEUR_CORE_API void VerifyServiceDefinitions(const std::vector<RR_SHARE
         BOOST_FOREACH (const RR_SHARED_PTR<ConstantDefinition>& ee, e->Constants)
         {
             std::string name = VerifyConstant(ee, e, e->Constants);
-            if (boost::range::find(names, name) != names.end())
+            if (names.count(name) != 0)
                 throw ServiceDefinitionVerifyException("Service definition \"" + e->Name +
                                                            "\" contains multiple high level names \"" + name + "\"",
                                                        ee->ParseInfo);
-            names.push_back(name);
+            names.insert(name);
         }
 
         BOOST_FOREACH (const RR_SHARED_PTR<ExceptionDefinition>& ee, e->Exceptions)
         {
             VerifyName(ee->Name, e, e->ParseInfo);
             std::string name = ee->Name;
-            if (boost::range::find(names, name) != names.end())
+            if (names.count(name) != 0)
                 throw ServiceDefinitionVerifyException("Service definition \"" + e->Name +
                                                            "\" contains multiple high level names \"" + name + "\"",
                                                        e->ParseInfo);
-            names.push_back(name);
+            names.insert(name);
         }
 
         std::vector<RR_SHARED_PTR<ServiceDefinition> > importeddefs;
@@ -4849,12 +4923,12 @@ ROBOTRACONTEUR_CORE_API void VerifyServiceDefinitions(const std::vector<RR_SHARE
         BOOST_FOREACH (RR_SHARED_PTR<UsingDefinition>& ee, e->Using)
         {
             std::string name = ee->UnqualifiedName;
-            if (boost::range::find(names, name) != names.end())
+            if (names.count(name) != 0)
                 throw ServiceDefinitionVerifyException("Service definition \"" + e->Name +
                                                            "\" contains multiple high level names \"" + name + "\"",
                                                        ee->ParseInfo);
             VerifyUsing(*ee, e, importeddefs);
-            names.push_back(name);
+            names.insert(name);
         }
 
         if (!e->Enums.empty())
@@ -4867,11 +4941,11 @@ ROBOTRACONTEUR_CORE_API void VerifyServiceDefinitions(const std::vector<RR_SHARE
         {
             VerifyEnum(*ee, e);
             std::string name = ee->Name;
-            if (boost::range::find(names, name) != names.end())
+            if (names.count(name) != 0)
                 throw ServiceDefinitionVerifyException("Service definition \"" + e->Name +
                                                            "\" contains multiple high level names \"" + name + "\"",
                                                        ee->ParseInfo);
-            names.push_back(name);
+            names.insert(name);
         }
 
         BOOST_FOREACH (const RR_SHARED_PTR<ServiceEntryDefinition>& ee, e->Structures)
@@ -4880,11 +4954,11 @@ ROBOTRACONTEUR_CORE_API void VerifyServiceDefinitions(const std::vector<RR_SHARE
             VerifyStructure(ee, e, importeddefs, def, warnings);
 
             std::string name = ee->Name;
-            if (boost::range::find(names, name) != names.end())
+            if (names.count(name) != 0)
                 throw ServiceDefinitionVerifyException("Service definition \"" + e->Name +
                                                            "\" contains multiple high level names \"" + name + "\"",
                                                        ee->ParseInfo);
-            names.push_back(name);
+            names.insert(name);
         }
 
         BOOST_FOREACH (const RR_SHARED_PTR<ServiceEntryDefinition>& ee, e->Pods)
@@ -4893,11 +4967,11 @@ ROBOTRACONTEUR_CORE_API void VerifyServiceDefinitions(const std::vector<RR_SHARE
             VerifyPod(ee, e, importeddefs, def, warnings);
 
             std::string name = ee->Name;
-            if (boost::range::find(names, name) != names.end())
+            if (names.count(name) != 0)
                 throw ServiceDefinitionVerifyException("Service definition \"" + e->Name +
                                                            "\" contains multiple high level names \"" + name + "\"",
                                                        ee->ParseInfo);
-            names.push_back(name);
+            names.insert(name);
         }
 
         BOOST_FOREACH (const RR_SHARED_PTR<ServiceEntryDefinition>& ee, e->NamedArrays)
@@ -4906,24 +4980,24 @@ ROBOTRACONTEUR_CORE_API void VerifyServiceDefinitions(const std::vector<RR_SHARE
             VerifyNamedArray(ee, e, importeddefs, def, warnings);
 
             std::string name = ee->Name;
-            if (boost::range::find(names, name) != names.end())
+            if (names.count(name) != 0)
                 throw ServiceDefinitionVerifyException("Service definition \"" + e->Name +
                                                            "\" contains multiple high level names \"" + name + "\"",
                                                        ee->ParseInfo);
-            names.push_back(RR_MOVE(name));
+            names.insert(RR_MOVE(name));
         }
 
         BOOST_FOREACH (RR_SHARED_PTR<ServiceEntryDefinition>& ee, e->Objects)
         {
 
-            VerifyObject(ee, e, importeddefs, warnings);
+            VerifyObject(ee, e, importeddefs, warnings, &checked_implements);
 
             std::string name = ee->Name;
-            if (boost::range::find(names, name) != names.end())
+            if (names.count(name) != 0)
                 throw ServiceDefinitionVerifyException("Service definition \"" + e->Name +
                                                            "\" contains multiple high level names \"" + name + "\"",
                                                        ee->ParseInfo);
-            names.push_back(name);
+            names.insert(name);
         }
     }
 }
@@ -5129,10 +5203,18 @@ static size_t EstimatePodPackedElementSize_Add(size_t s, size_t element_size, si
 static size_t EstimatePodPackedElementSize1(const RR_SHARED_PTR<ServiceEntryDefinition>& def,
                                             const std::vector<RR_SHARED_PTR<ServiceDefinition> >& other_defs,
                                             const RR_SHARED_PTR<RobotRaconteurNode>& node,
-                                            const RR_SHARED_PTR<RRObject>& client, std::set<std::string>& parent_pods)
+                                            const RR_SHARED_PTR<RRObject>& client, std::set<std::string>& parent_pods,
+                                            std::map<std::string, size_t>& pod_sizes)
 {
-    // Service definitions pulled from a service are not verified, so guard against recursive pods
+    // Guard against recursive pods
     std::string def_name = def->ResolveQualifiedName();
+
+    // The size of a pod is computed once. Without this a pod that is used by several fields is walked
+    // once per path, 2^N times for a chain of N pods
+    std::map<std::string, size_t>::iterator e_pod_size = pod_sizes.find(def_name);
+    if (e_pod_size != pod_sizes.end())
+        return e_pod_size->second;
+
     if (!parent_pods.insert(def_name).second)
     {
         throw ServiceDefinitionVerifyException("Recursive pod \"" + def_name + "\"");
@@ -5159,10 +5241,11 @@ static size_t EstimatePodPackedElementSize1(const RR_SHARED_PTR<ServiceEntryDefi
             s += ArrayBinaryWriter::GetStringByteCount8(nt->ResolveQualifiedName());
             size_t array_count = EstimatePodPackedElementSize_ArrayCount(p->Type);
             s = EstimatePodPackedElementSize_Add(
-                s, EstimatePodPackedElementSize1(nt, other_defs, node, client, parent_pods), array_count);
+                s, EstimatePodPackedElementSize1(nt, other_defs, node, client, parent_pods, pod_sizes), array_count);
         }
     }
     parent_pods.erase(def_name);
+    pod_sizes.insert(std::make_pair(def_name, s));
     return s;
 }
 
@@ -5171,19 +5254,21 @@ ROBOTRACONTEUR_CORE_API size_t EstimatePodPackedElementSize(
     const RR_SHARED_PTR<RobotRaconteurNode>& node, const RR_SHARED_PTR<RRObject>& client)
 {
     std::set<std::string> parent_pods;
-    return EstimatePodPackedElementSize1(def, other_defs, node, client, parent_pods);
+    std::map<std::string, size_t> pod_sizes;
+    return EstimatePodPackedElementSize1(def, other_defs, node, client, parent_pods, pod_sizes);
 }
 
 boost::tuple<DataTypes, size_t> GetNamedArrayElementTypeAndCount(
     const RR_SHARED_PTR<ServiceEntryDefinition>& def, const std::vector<RR_SHARED_PTR<ServiceDefinition> >& other_defs,
-    const RR_SHARED_PTR<RobotRaconteurNode>& node, const RR_SHARED_PTR<RRObject>& client, std::set<std::string> n)
+    const RR_SHARED_PTR<RobotRaconteurNode>& node, const RR_SHARED_PTR<RRObject>& client, std::set<std::string> n,
+    std::map<RR_SHARED_PTR<ServiceEntryDefinition>, boost::tuple<DataTypes, size_t> >* counted = NULL)
 {
     if (def->EntryType != DataTypes_namedarray_t)
     {
         throw InvalidOperationException("Argument must be an namedarray");
     }
 
-    n.insert(def->Name);
+    n.insert(ServiceEntryDefinition_RecursionCheckName(def));
 
     DataTypes element_type = DataTypes_void_t;
     size_t element_count = 0;
@@ -5213,8 +5298,25 @@ boost::tuple<DataTypes, size_t> GetNamedArrayElementTypeAndCount(
 
         if (p->Type->ArrayType != DataTypes_ArrayTypes_none)
         {
-            field_element_count =
-                boost::numeric_cast<size_t>(boost::accumulate(p->Type->ArrayLength, 1, std::multiplies<int32_t>()));
+            // A zero length field would give the namedarray an element count of zero, which the users of the
+            // count divide by. Multiply in size_t and check for overflow
+            if (p->Type->ArrayLength.empty())
+            {
+                throw ServiceDefinitionException("namedarray must not contain empty arrays: " + def->Name);
+            }
+            BOOST_FOREACH (int32_t l, p->Type->ArrayLength)
+            {
+                if (l <= 0)
+                {
+                    throw ServiceDefinitionException("namedarray must not contain empty arrays: " + def->Name);
+                }
+                size_t l1 = boost::numeric_cast<size_t>(l);
+                if (field_element_count > std::numeric_limits<size_t>::max() / l1)
+                {
+                    throw ServiceDefinitionException("namedarray too large: " + def->Name);
+                }
+                field_element_count *= l1;
+            }
         }
 
         if (IsTypeNumeric(p->Type->Type))
@@ -5229,6 +5331,10 @@ boost::tuple<DataTypes, size_t> GetNamedArrayElementTypeAndCount(
                     throw ServiceDefinitionException("namedarray must contain same numeric type: " + def->Name);
             }
 
+            if (field_element_count > std::numeric_limits<size_t>::max() - element_count)
+            {
+                throw ServiceDefinitionException("namedarray too large: " + def->Name);
+            }
             element_count += field_element_count;
         }
         else if (p->Type->Type == DataTypes_namedtype_t)
@@ -5240,12 +5346,25 @@ boost::tuple<DataTypes, size_t> GetNamedArrayElementTypeAndCount(
             if (et_def->EntryType != DataTypes_namedarray_t)
                 throw InternalErrorException("");
 
-            if (n.find(et_def->Name) != n.end())
+            if (n.find(ServiceEntryDefinition_RecursionCheckName(et_def)) != n.end())
             {
                 throw ServiceDefinitionException("Recursive namedarray detected in " + def->Name);
             }
 
-            boost::tuple<DataTypes, size_t> v = GetNamedArrayElementTypeAndCount(et_def, other_defs, node, client, n);
+            // The count of a namedarray is computed once. Without this a namedarray that is used by several
+            // fields is walked once per path, 2^N times for a chain of N namedarrays
+            boost::tuple<DataTypes, size_t> v;
+            std::map<RR_SHARED_PTR<ServiceEntryDefinition>, boost::tuple<DataTypes, size_t> >::iterator e_counted;
+            if (counted && (e_counted = counted->find(et_def)) != counted->end())
+            {
+                v = e_counted->second;
+            }
+            else
+            {
+                v = GetNamedArrayElementTypeAndCount(et_def, other_defs, node, client, n, counted);
+                if (counted)
+                    counted->insert(std::make_pair(et_def, v));
+            }
             if (element_type == DataTypes_void_t)
             {
                 element_type = v.get<0>();
@@ -5256,6 +5375,11 @@ boost::tuple<DataTypes, size_t> GetNamedArrayElementTypeAndCount(
                     throw ServiceDefinitionException("namedarray must contain same numeric type: " + def->Name);
             }
 
+            if (v.get<1>() == 0 ||
+                field_element_count > (std::numeric_limits<size_t>::max() - element_count) / v.get<1>())
+            {
+                throw ServiceDefinitionException("namedarray too large: " + def->Name);
+            }
             element_count += field_element_count * v.get<1>();
         }
         else
@@ -5272,6 +5396,7 @@ ROBOTRACONTEUR_CORE_API boost::tuple<DataTypes, size_t> GetNamedArrayElementType
     const RR_SHARED_PTR<RobotRaconteurNode>& node, const RR_SHARED_PTR<RRObject>& client)
 {
     std::set<std::string> n;
-    return GetNamedArrayElementTypeAndCount(def, other_defs, node, client, RR_MOVE(n));
+    std::map<RR_SHARED_PTR<ServiceEntryDefinition>, boost::tuple<DataTypes, size_t> > counted;
+    return GetNamedArrayElementTypeAndCount(def, other_defs, node, client, RR_MOVE(n), &counted);
 }
 } // namespace RobotRaconteur

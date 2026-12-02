@@ -92,11 +92,12 @@ bool BroadcastDownsampler::wire_predicate(RR_WEAK_PTR<BroadcastDownsampler> this
 
     boost::mutex::scoped_lock lock(this1->this_lock);
 
-    uint32_t downsample = this1->default_downsample + 1;
+    // 64-bit: downsample + 1 wraps to 0 in 32 bits for a downsample of UINT32_MAX (divide by zero)
+    uint64_t downsample = static_cast<uint64_t>(this1->default_downsample) + 1;
 
     RR_UNORDERED_MAP<uint32_t, uint32_t>::iterator e = this1->client_downsamples.find(ep);
     if (e != this1->client_downsamples.end())
-        downsample = e->second + 1;
+        downsample = static_cast<uint64_t>(e->second) + 1;
 
     uint64_t step_count = this1->step_count;
     bool drop = (step_count % downsample) == 0;
@@ -115,11 +116,12 @@ bool BroadcastDownsampler::pipe_predicate(RR_WEAK_PTR<BroadcastDownsampler> this
 
     boost::mutex::scoped_lock lock(this1->this_lock);
 
-    uint32_t downsample = this1->default_downsample + 1;
+    // 64-bit: downsample + 1 wraps to 0 in 32 bits for a downsample of UINT32_MAX (divide by zero)
+    uint64_t downsample = static_cast<uint64_t>(this1->default_downsample) + 1;
 
     RR_UNORDERED_MAP<uint32_t, uint32_t>::iterator e = this1->client_downsamples.find(ep);
     if (e != this1->client_downsamples.end())
-        downsample = e->second + 1;
+        downsample = static_cast<uint64_t>(e->second) + 1;
 
     uint64_t step_count = this1->step_count;
     bool drop = (step_count % downsample) == 0;

@@ -298,7 +298,7 @@ public class testroot_skel extends ServiceSkel {
     public void callSetProperty(String membername, MessageElement m) {
     if(membername.equals( "d1"))
     {
-    obj.set_d1((MessageElementUtil.<double[]>castDataAndDispose(m))[0]);
+    obj.set_d1((DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(m), 1, false))[0]);
     return;
     }
     if(membername.equals( "d2"))
@@ -328,7 +328,7 @@ public class testroot_skel extends ServiceSkel {
     }
     if(membername.equals( "s1"))
     {
-    obj.set_s1((MessageElementUtil.<float[]>castDataAndDispose(m))[0]);
+    obj.set_s1((DataTypeUtil.verifyArrayLength(MessageElementUtil.<float[]>castDataAndDispose(m), 1, false))[0]);
     return;
     }
     if(membername.equals( "s2"))
@@ -338,7 +338,7 @@ public class testroot_skel extends ServiceSkel {
     }
     if(membername.equals( "i8_1"))
     {
-    obj.set_i8_1((MessageElementUtil.<byte[]>castDataAndDispose(m))[0]);
+    obj.set_i8_1((DataTypeUtil.verifyArrayLength(MessageElementUtil.<byte[]>castDataAndDispose(m), 1, false))[0]);
     return;
     }
     if(membername.equals( "i8_2"))
@@ -348,7 +348,7 @@ public class testroot_skel extends ServiceSkel {
     }
     if(membername.equals( "u8_1"))
     {
-    obj.set_u8_1(MessageElementUtil.<UnsignedBytes>castDataAndDispose(m).get(0));
+    obj.set_u8_1(DataTypeUtil.verifyArrayLength(MessageElementUtil.<UnsignedBytes>castDataAndDispose(m), 1, false).get(0));
     return;
     }
     if(membername.equals( "u8_2"))
@@ -363,7 +363,7 @@ public class testroot_skel extends ServiceSkel {
     }
     if(membername.equals( "i16_1"))
     {
-    obj.set_i16_1((MessageElementUtil.<short[]>castDataAndDispose(m))[0]);
+    obj.set_i16_1((DataTypeUtil.verifyArrayLength(MessageElementUtil.<short[]>castDataAndDispose(m), 1, false))[0]);
     return;
     }
     if(membername.equals( "i16_2"))
@@ -373,7 +373,7 @@ public class testroot_skel extends ServiceSkel {
     }
     if(membername.equals( "u16_1"))
     {
-    obj.set_u16_1(MessageElementUtil.<UnsignedShorts>castDataAndDispose(m).get(0));
+    obj.set_u16_1(DataTypeUtil.verifyArrayLength(MessageElementUtil.<UnsignedShorts>castDataAndDispose(m), 1, false).get(0));
     return;
     }
     if(membername.equals( "u16_2"))
@@ -383,7 +383,7 @@ public class testroot_skel extends ServiceSkel {
     }
     if(membername.equals( "i32_1"))
     {
-    obj.set_i32_1((MessageElementUtil.<int[]>castDataAndDispose(m))[0]);
+    obj.set_i32_1((DataTypeUtil.verifyArrayLength(MessageElementUtil.<int[]>castDataAndDispose(m), 1, false))[0]);
     return;
     }
     if(membername.equals( "i32_2"))
@@ -398,7 +398,7 @@ public class testroot_skel extends ServiceSkel {
     }
     if(membername.equals( "u32_1"))
     {
-    obj.set_u32_1(MessageElementUtil.<UnsignedInts>castDataAndDispose(m).get(0));
+    obj.set_u32_1(DataTypeUtil.verifyArrayLength(MessageElementUtil.<UnsignedInts>castDataAndDispose(m), 1, false).get(0));
     return;
     }
     if(membername.equals( "u32_2"))
@@ -408,7 +408,7 @@ public class testroot_skel extends ServiceSkel {
     }
     if(membername.equals( "i64_1"))
     {
-    obj.set_i64_1((MessageElementUtil.<long[]>castDataAndDispose(m))[0]);
+    obj.set_i64_1((DataTypeUtil.verifyArrayLength(MessageElementUtil.<long[]>castDataAndDispose(m), 1, false))[0]);
     return;
     }
     if(membername.equals( "i64_2"))
@@ -418,7 +418,7 @@ public class testroot_skel extends ServiceSkel {
     }
     if(membername.equals( "u64_1"))
     {
-    obj.set_u64_1(MessageElementUtil.<UnsignedLongs>castDataAndDispose(m).get(0));
+    obj.set_u64_1(DataTypeUtil.verifyArrayLength(MessageElementUtil.<UnsignedLongs>castDataAndDispose(m), 1, false).get(0));
     return;
     }
     if(membername.equals( "u64_2"))
@@ -568,7 +568,7 @@ public class testroot_skel extends ServiceSkel {
     }
     if(membername.equals( "errtest"))
     {
-    obj.set_errtest((MessageElementUtil.<double[]>castDataAndDispose(m))[0]);
+    obj.set_errtest((DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(m), 1, false))[0]);
     return;
     }
     if(membername.equals( "nulltest"))
@@ -586,15 +586,15 @@ public class testroot_skel extends ServiceSkel {
     }
     if(rr_membername.equals( "func2"))
     {
-    double d1=(MessageElementUtil.<double[]>castDataAndDispose(vectorptr_messageelement_util.findElement(rr_m,"d1")))[0];
-    double d2=(MessageElementUtil.<double[]>castDataAndDispose(vectorptr_messageelement_util.findElement(rr_m,"d2")))[0];
+    double d1=(DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(vectorptr_messageelement_util.findElement(rr_m,"d1")), 1, false))[0];
+    double d2=(DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(vectorptr_messageelement_util.findElement(rr_m,"d2")), 1, false))[0];
     this.obj.func2(d1, d2);
     return new MessageElement("return",new int[] {0});
     }
     if(rr_membername.equals( "func3"))
     {
-    double d1=(MessageElementUtil.<double[]>castDataAndDispose(vectorptr_messageelement_util.findElement(rr_m,"d1")))[0];
-    double d2=(MessageElementUtil.<double[]>castDataAndDispose(vectorptr_messageelement_util.findElement(rr_m,"d2")))[0];
+    double d1=(DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(vectorptr_messageelement_util.findElement(rr_m,"d1")), 1, false))[0];
+    double d2=(DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(vectorptr_messageelement_util.findElement(rr_m,"d2")), 1, false))[0];
     double rr_ret=obj.func3(d1, d2);
     return MessageElementUtil.<double[]>packArray("return",new double[] {rr_ret});
     }
@@ -625,7 +625,7 @@ public class testroot_skel extends ServiceSkel {
     }
     if(rr_membername.equals( "o6_op"))
     {
-    int op=(MessageElementUtil.<int[]>castDataAndDispose(vectorptr_messageelement_util.findElement(rr_m,"op")))[0];
+    int op=(DataTypeUtil.verifyArrayLength(MessageElementUtil.<int[]>castDataAndDispose(vectorptr_messageelement_util.findElement(rr_m,"op")), 1, false))[0];
     this.obj.o6_op(op);
     return new MessageElement("return",new int[] {0});
     }
@@ -740,7 +740,7 @@ public class testroot_skel extends ServiceSkel {
     MessageElementUtil.addMessageElementDispose(rr_param,MessageElementUtil.<double[]>packArray("d1",new double[] {d1}));
     MessageElementUtil.addMessageElementDispose(rr_param,MessageElementUtil.<double[]>packArray("d2",new double[] {d2}));
     rr_me=testroot_skel.this.innerskel.wrappedCallbackCall("cb3",this.endpoint,rr_param);
-    return (MessageElementUtil.<double[]>castDataAndDispose(rr_me))[0];
+    return (DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(rr_me), 1, false))[0];
     }
     finally {
     rr_param.delete();
@@ -756,7 +756,7 @@ public class testroot_skel extends ServiceSkel {
     MessageElement rr_me=null;
     try {
     rr_me=testroot_skel.this.innerskel.wrappedCallbackCall("cb_meaning_of_life",this.endpoint,rr_param);
-    return (MessageElementUtil.<int[]>castDataAndDispose(rr_me))[0];
+    return (DataTypeUtil.verifyArrayLength(MessageElementUtil.<int[]>castDataAndDispose(rr_me), 1, false))[0];
     }
     finally {
     rr_param.delete();

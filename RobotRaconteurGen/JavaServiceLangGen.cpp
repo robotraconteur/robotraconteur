@@ -102,12 +102,11 @@ JavaServiceLangGen::convert_type_result JavaServiceLangGen::convert_type_array(T
             throw DataTypeException("Data type not resolved");
         if (nt->RRDataType() == DataTypes_enum_t)
         {
-
-            JavaServiceLangGen::convert_type_result o1 = convert_type(tdef);
-
+            // Enums in containers, wires, pipes and generators travel as int32[1] (C++ uses RRArray<int32_t>);
+            // the Java runtime has no enum conversion there, so they are typed int[]
             JavaServiceLangGen::convert_type_result o;
             o.name = tdef.Name;
-            o.java_type = o1.java_type;
+            o.java_type = "int";
             o.java_arr_type = "[]";
             return o;
         }
@@ -273,6 +272,12 @@ JavaServiceLangGen::convert_type_result JavaServiceLangGen::convert_type(const T
         if ((nt->RRDataType() == DataTypes_pod_t || nt->RRDataType() == DataTypes_namedarray_t) &&
             tdef.ArrayType == DataTypes_ArrayTypes_none)
         {
+            o.java_arr_type = "[]";
+        }
+        if (nt->RRDataType() == DataTypes_enum_t)
+        {
+            // Container elements of an enum type are int32[1] on the wire, as in convert_type_array
+            o.java_type = "int";
             o.java_arr_type = "[]";
         }
     }
@@ -623,13 +628,13 @@ std::string JavaServiceLangGen::str_unpack_message_element(const std::string& va
             if (t->Type == DataTypes_uint8_t || t->Type == DataTypes_uint16_t || t->Type == DataTypes_uint32_t ||
                 t->Type == DataTypes_uint64_t)
             {
-                structunpackstring = "MessageElementUtil.<" + tt.java_type + tt.java_arr_type +
-                                     "s>castDataAndDispose(" + varname + ").get(0)";
+                structunpackstring = "DataTypeUtil.verifyArrayLength(MessageElementUtil.<" + tt.java_type +
+                                     tt.java_arr_type + "s>castDataAndDispose(" + varname + "), 1, false).get(0)";
             }
             else
             {
-                structunpackstring = "(MessageElementUtil.<" + tt.java_type + tt.java_arr_type +
-                                     "[]>castDataAndDispose(" + varname + "))[0]";
+                structunpackstring = "(DataTypeUtil.verifyArrayLength(MessageElementUtil.<" + tt.java_type +
+                                     tt.java_arr_type + "[]>castDataAndDispose(" + varname + "), 1, false))[0]";
             }
             break;
         }
@@ -661,7 +666,9 @@ std::string JavaServiceLangGen::str_unpack_message_element(const std::string& va
             break;
         case DataTypes_enum_t:
             structunpackstring =
-                "" + tt.java_type + ".intToEnum((MessageElementUtil.<int[]>castDataAndDispose(" + varname + ")[0]))";
+                "" + tt.java_type +
+                ".intToEnum((DataTypeUtil.verifyArrayLength(MessageElementUtil.<int[]>castDataAndDispose(" + varname +
+                "), 1, false)[0]))";
             break;
         case DataTypes_pod_t:
             switch (t->ArrayType)
@@ -1592,8 +1599,11 @@ void JavaServiceLangGen::GenerateNamedArrayStub(const RR_SHARED_PTR<ServiceEntry
        << fix_name(e->Name) << " s) {" << std::endl;
     w2 << "    return s.getNumericArray();" << std::endl;
     w2 << "    }" << std::endl;
+    std::string m_length = unsigned_int ? "m.value.length" : "m.length";
     w2 << "    public " << fix_name(e->Name) << " getNamedArrayStructFromNumericArray(" << t6.java_type
        << t6.java_arr_type << " m) {" << std::endl;
+    w2 << "    if (" << m_length << " != " << t4.get<1>()
+       << ") throw new DataTypeException(\"Invalid namedarray array\");" << std::endl;
     w2 << "    " << fix_name(e->Name) << " s = new " << fix_name(e->Name) << "();" << std::endl;
     w2 << "    s.assignFromNumericArray(m,0);" << std::endl;
     w2 << "    return s;" << std::endl;
@@ -1604,6 +1614,8 @@ void JavaServiceLangGen::GenerateNamedArrayStub(const RR_SHARED_PTR<ServiceEntry
     w2 << "    }" << std::endl;
     w2 << "    public " << fix_name(e->Name) << "[] getNamedArrayFromNumericArray(" << t6.java_type << t6.java_arr_type
        << " m) {" << std::endl;
+    w2 << "    if (" << m_length << " % " << t4.get<1>()
+       << " != 0) throw new DataTypeException(\"Invalid namedarray array\");" << std::endl;
     w2 << "    " << fix_name(e->Name) << "[] s = new " << fix_name(e->Name);
     if (!unsigned_int)
     {

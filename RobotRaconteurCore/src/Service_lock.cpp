@@ -271,9 +271,12 @@ std::string ServerContext_MonitorObjectSkel::MonitorExit(uint32_t local_endpoint
     RR_UNUSED(local_endpoint);
     maintain_lock = false;
     monitor_thread_event->Set();
+    // Wait for the monitor thread to run the object's RobotRaconteurMonitorExit. It sets wait_event when done;
+    // poll the flag with a short wait instead of spinning on a pool thread for as long as the user code takes
     while (monitor_acquired)
     {
         monitor_thread_event->Set();
+        wait_event->WaitOne(10);
     }
 
     boost::mutex::scoped_lock lock(close_lock);
@@ -342,6 +345,7 @@ void ServerContext_MonitorObjectSkel::thread_func()
                 RR_SHARED_PTR<ServiceSkel> s = skel.lock();
                 if (!s)
                 {
+                    monitor_acquired = false;
                     wait_event->Set();
                     return;
                 }
@@ -355,6 +359,7 @@ void ServerContext_MonitorObjectSkel::thread_func()
                 RR_SHARED_PTR<IRobotRaconteurMonitorObject> o = obj.lock();
                 if (!o)
                 {
+                    monitor_acquired = false;
                     wait_event->Set();
                     return;
                 }

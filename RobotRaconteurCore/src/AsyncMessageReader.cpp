@@ -349,7 +349,7 @@ bool AsyncMessageReaderImpl::read_int_x(int32_t& num)
         read_number(num);
         return true;
     }
-    throw ProtocolException("Invalid uint_x in read");
+    throw ProtocolException("Invalid int_x in read");
 }
 
 bool AsyncMessageReaderImpl::read_int_x2(int64_t& num)
@@ -1088,13 +1088,18 @@ AsyncMessageReaderImpl::return_type AsyncMessageReaderImpl::Read4(const const_bu
             if (n > distance_from_limit())
                 throw ProtocolException("Message extended data exceeds message limit");
             h->Extended.resize(n);
+            param2() = 0;
             state() = MessageHeader_extended2;
         }
         case MessageHeader_extended2: {
             MessageHeader* h = data<MessageHeader>();
-            if (!h->Extended.empty())
+            // Read incrementally (param2 is the number of bytes read): the field can be longer than the
+            // internal buffer, so waiting for all of it to be available at once would never complete
+            size_t& p = param2();
+            if (p < h->Extended.size())
             {
-                R(read_all_bytes(&h->Extended[0], h->Extended.size()));
+                p += read_some_bytes(&h->Extended[p], h->Extended.size() - p);
+                R(p == h->Extended.size());
             }
             if (distance_from_limit() != 0)
                 throw ProtocolException("MessageHeader did not consume all data");
@@ -1214,13 +1219,18 @@ AsyncMessageReaderImpl::return_type AsyncMessageReaderImpl::Read4(const const_bu
             if (n > distance_from_limit())
                 throw ProtocolException("Message extended data exceeds message limit");
             ee->Extended.resize(n);
+            param2() = 0;
             state() = MessageEntry_extended2;
         }
         case MessageEntry_extended2: {
             MessageEntry* ee = data<MessageEntry>();
-            if (!ee->Extended.empty())
+            // Read incrementally (param2 is the number of bytes read): the field can be longer than the
+            // internal buffer, so waiting for all of it to be available at once would never complete
+            size_t& p = param2();
+            if (p < ee->Extended.size())
             {
-                R(read_all_bytes(&ee->Extended[0], ee->Extended.size()));
+                p += read_some_bytes(&ee->Extended[p], ee->Extended.size() - p);
+                R(p == ee->Extended.size());
             }
             state() = MessageEntry_elementcount;
         }
@@ -1335,13 +1345,18 @@ AsyncMessageReaderImpl::return_type AsyncMessageReaderImpl::Read4(const const_bu
             if (n > distance_from_limit())
                 throw ProtocolException("Message extended data exceeds message limit");
             ee->Extended.resize(n);
+            param2() = 0;
             state() = MessageElement_extended2;
         }
         case MessageElement_extended2: {
             MessageElement* ee = data<MessageElement>();
-            if (!ee->Extended.empty())
+            // Read incrementally (param2 is the number of bytes read): the field can be longer than the
+            // internal buffer, so waiting for all of it to be available at once would never complete
+            size_t& p = param2();
+            if (p < ee->Extended.size())
             {
-                R(read_all_bytes(&ee->Extended[0], ee->Extended.size()));
+                p += read_some_bytes(&ee->Extended[p], ee->Extended.size() - p);
+                R(p == ee->Extended.size());
             }
             state() = MessageElement_datacount;
         }

@@ -353,8 +353,9 @@ class LibUsbDeviceManager : public UsbDeviceManager
                                  void* user_data);
 
   public:
+    // ctx keeps the libusb context alive until the handle is closed: libusb_exit must not run before
     static void LibUsbCloseDevice(RR_WEAK_PTR<LibUsbDeviceManager> d, const RR_SHARED_PTR<LibUsb_Functions>& f,
-                                  libusb_device_handle* h);
+                                  const RR_SHARED_PTR<libusb_context>& ctx, libusb_device_handle* h);
 
   protected:
     void submit_transfer(boost::intrusive_ptr<LibUsb_Transfer>& transfer);

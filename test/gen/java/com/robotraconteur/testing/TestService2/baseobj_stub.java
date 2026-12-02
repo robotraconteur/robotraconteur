@@ -15,7 +15,7 @@ public class baseobj_stub extends ServiceStub implements baseobj, async_baseobj 
     rr_m1=new ArrayMemoryClient<double[]>(innerstub.getArrayMemory("m1"));
     }
     public double get_d1() {
-    return (MessageElementUtil.<double[]>castDataAndDispose(rr_innerstub.propertyGet("d1")))[0];
+    return (DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(rr_innerstub.propertyGet("d1")), 1, false))[0];
     }
     public void set_d1(double value) {
     MessageElement m=null;
@@ -47,7 +47,7 @@ public class baseobj_stub extends ServiceStub implements baseobj, async_baseobj 
     MessageElementUtil.addMessageElementDispose(rr_param, MessageElementUtil.<double[]>packArray("d1",new double[] {d1}));
     MessageElementUtil.addMessageElementDispose(rr_param, MessageElementUtil.<double[]>packArray("d2",new double[] {d2}));
     rr_me=rr_innerstub.functionCall("func3",rr_param);
-    return (MessageElementUtil.<double[]>castDataAndDispose(rr_me))[0];
+    return (DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(rr_me), 1, false))[0];
     }
     finally {
     rr_param.delete();
@@ -92,8 +92,8 @@ public class baseobj_stub extends ServiceStub implements baseobj, async_baseobj 
     public MessageElement callbackCall(String rr_membername, vectorptr_messageelement rr_m) {
     if(rr_membername.equals( "cb2"))
     {
-    double d1=(MessageElementUtil.<double[]>castDataAndDispose(vectorptr_messageelement_util.findElement(rr_m,"d1")))[0];
-    double d2=(MessageElementUtil.<double[]>castDataAndDispose(vectorptr_messageelement_util.findElement(rr_m,"d2")))[0];
+    double d1=(DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(vectorptr_messageelement_util.findElement(rr_m,"d1")), 1, false))[0];
+    double d2=(DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(vectorptr_messageelement_util.findElement(rr_m,"d2")), 1, false))[0];
     get_cb2().getFunction().action(Double.valueOf(d1), Double.valueOf(d2));
     return new MessageElement("return",new int[] {0});
     }
@@ -116,7 +116,7 @@ public class baseobj_stub extends ServiceStub implements baseobj, async_baseobj 
     }
     Double rr_ret;
     try {
-    rr_ret=(MessageElementUtil.<double[]>castDataAndDispose(value))[0];
+    rr_ret=(DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(value), 1, false))[0];
     } catch (RuntimeException err2) {
     rr_handler.action(0.0,err2);
     return;
@@ -216,7 +216,7 @@ public class baseobj_stub extends ServiceStub implements baseobj, async_baseobj 
     }
     Double rr_ret;
     try {
-    rr_ret=(MessageElementUtil.<double[]>castDataAndDispose(ret))[0];
+    rr_ret=(DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(ret), 1, false))[0];
     } catch (RuntimeException err2) {
     rr_handler.action(0.0,err2);
     return;

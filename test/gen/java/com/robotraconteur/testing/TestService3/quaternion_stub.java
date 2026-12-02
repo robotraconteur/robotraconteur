@@ -7,6 +7,7 @@ public class quaternion_stub extends NamedArrayStub<quaternion,double[]> {
     return s.getNumericArray();
     }
     public quaternion getNamedArrayStructFromNumericArray(double[] m) {
+    if (m.length != 4) throw new DataTypeException("Invalid namedarray array");
     quaternion s = new quaternion();
     s.assignFromNumericArray(m,0);
     return s;
@@ -15,6 +16,7 @@ public class quaternion_stub extends NamedArrayStub<quaternion,double[]> {
     return quaternion.getNumericArray(s);
     }
     public quaternion[] getNamedArrayFromNumericArray(double[] m) {
+    if (m.length % 4 != 0) throw new DataTypeException("Invalid namedarray array");
     quaternion[] s = new quaternion[m.length / 4];
     for (int i=0; i<s.length; i++) s[i] = new quaternion();
     quaternion.assignFromNumericArray(s,m,0);

@@ -3201,6 +3201,7 @@ void CPPServiceLangGen::GenerateStubDefinition(ServiceDefinition* d,
             w2 << "RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, "
                   "RobotRaconteur::MessageErrorType_DataTypeError);"
                << std::endl;
+            w2 << "return;" << std::endl;
             w2 << "}" << std::endl;
 
             w2 << "handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());" << std::endl;
@@ -3333,6 +3334,7 @@ void CPPServiceLangGen::GenerateStubDefinition(ServiceDefinition* d,
                 w2 << "RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, "
                       "RobotRaconteur::MessageErrorType_DataTypeError);"
                    << std::endl;
+                w2 << "return;" << std::endl;
                 w2 << "}" << std::endl;
 
                 w2 << "handler(rr_ret, RR_SHARED_PTR<RobotRaconteur::RobotRaconteurException>());" << std::endl;
@@ -3386,6 +3388,7 @@ void CPPServiceLangGen::GenerateStubDefinition(ServiceDefinition* d,
             w2 << "RobotRaconteur::detail::InvokeHandlerWithException(node, handler, err2, "
                   "RobotRaconteur::MessageErrorType_DataTypeError);"
                << std::endl;
+            w2 << "return;" << std::endl;
             w2 << "}" << std::endl;
             w2 << "handler(RR_MAKE_SHARED<RobotRaconteur::GeneratorClient<" << t.return_type << "," << t.param_type
                << " > >(\"" << m->Name
