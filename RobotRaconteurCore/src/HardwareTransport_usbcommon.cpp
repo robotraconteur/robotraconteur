@@ -137,8 +137,8 @@ void UsbDeviceManager::UpdateDevices1(boost::function<void()> handler)
 
     if (is_shutdown)
     {
-        detail::InvokeHandler(node, handler);
         lock.unlock();
+        detail::InvokeHandler(node, handler);
         return;
     }
 
@@ -183,6 +183,23 @@ void UsbDeviceManager::UpdateDevices1(boost::function<void()> handler)
         if (!found)
         {
             removed_devices.push_back(e.second);
+        }
+    }
+
+    // Forget removed devices: a shut down device left in the map is never initialized again when a device
+    // reappears at the same path
+    BOOST_FOREACH (const RR_SHARED_PTR<UsbDevice>& d, removed_devices)
+    {
+        for (std::map<std::wstring, RR_SHARED_PTR<UsbDevice> >::iterator e = devices.begin(); e != devices.end();)
+        {
+            if (e->second == d)
+            {
+                devices.erase(e++);
+            }
+            else
+            {
+                ++e;
+            }
         }
     }
 
@@ -456,7 +473,7 @@ void UsbDevice_Initialize::InitializeDevice1(uint32_t attempt, boost::function<v
     if (res2 != Open)
     {
         lock.unlock();
-        InitializeDevice_err(handler, res);
+        InitializeDevice_err(handler, res2);
         return;
     }
 
@@ -571,9 +588,10 @@ void UsbDevice_Initialize::InitializeDevice2(const boost::system::error_code& ec
 
     UsbDeviceStatus res3 = ReadPipeSettings(dev_h, settings1);
     if (res3 == Open && (settings1->in_pipe_buffer_size < sizeof(subpacket_header) ||
-                         settings1->out_pipe_buffer_size < sizeof(subpacket_header)))
+                         settings1->out_pipe_buffer_size <= sizeof(subpacket_header)))
     {
-        // The subpacket header is written into buffers of this size
+        // The subpacket header is written into buffers of this size. An OUT buffer with no room after the header
+        // would send empty subpackets forever without making progress
         res3 = Error;
     }
     if (res3 != Open)
@@ -784,7 +802,9 @@ void UsbDevice_Initialize::ReadRRDescriptor(
     boost::shared_array<uint8_t> buf(new uint8_t[8192]);
 
     boost::asio::mutable_buffer buf3(buf.get(), 8);
-    AsyncControlTransfer(VendorInterfaceRequest, 0xBA, 0, (descriptor_index << 8) | interface_number, buf3,
+    // Use the vendor code the device advertised in its descriptor; 0xBA is the Robot Raconteur default
+    uint8_t vendor_code = detected_device.rr_desc_vendor_code != 0 ? detected_device.rr_desc_vendor_code : 0xBA;
+    AsyncControlTransfer(VendorInterfaceRequest, vendor_code, 0, (descriptor_index << 8) | interface_number, buf3,
                          boost::bind(&UsbDevice_Initialize::ReadRRDescriptor1, shared_from_this(),
                                      RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2), interface_number,
                                      descriptor_index, buf, boost::protect(RR_MOVE(handler)), dev_h),
@@ -828,7 +848,9 @@ void UsbDevice_Initialize::ReadRRDescriptor1(
         buf2 = boost::shared_array<uint8_t>(new uint8_t[total_len]);
     }
     boost::asio::mutable_buffer buf3(buf2.get(), total_len);
-    AsyncControlTransfer(VendorInterfaceRequest, 0xBA, 0, (descriptor_index << 8) | interface_number, buf3,
+    // Same vendor code as the header read in ReadRRDescriptor
+    uint8_t vendor_code = detected_device.rr_desc_vendor_code != 0 ? detected_device.rr_desc_vendor_code : 0xBA;
+    AsyncControlTransfer(VendorInterfaceRequest, vendor_code, 0, (descriptor_index << 8) | interface_number, buf3,
                          boost::bind(&UsbDevice_Initialize::ReadRRDescriptor2, shared_from_this(),
                                      RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2), interface_number,
                                      descriptor_index, buf2, total_len, boost::protect(handler), dev_h),
@@ -1146,7 +1168,6 @@ void UsbDevice_Claim::AsyncCreateTransportConnection6(
         handler)
 {
     RR_UNUSED(url_res);
-    RR_UNUSED(bytes_transferred);
     try
     {
         boost::mutex::scoped_lock lock(this_lock);
@@ -1167,12 +1188,24 @@ void UsbDevice_Claim::AsyncCreateTransportConnection6(
             return;
         }
 
-        int32_t id = *reinterpret_cast<int32_t*>(buf.get());
+        // A reply shorter than the 4-byte stream id leaves the buffer uninitialized
+        int32_t id = -1;
+        if (bytes_transferred >= sizeof(id))
+        {
+            memcpy(&id, buf.get(), sizeof(id));
+        }
 
         if (id < 0)
         {
+            // The device refused this stream: fail only this connection, not every pending connection on the claim,
+            // and run the handler after releasing this_lock
             CleanupConnections();
-            AsyncCreateTransportConnection_err(handler);
+            lock.unlock();
+            RobotRaconteurNode::TryPostToThreadPool(
+                node,
+                boost::bind(handler, RR_SHARED_PTR<ITransportConnection>(),
+                            RR_MAKE_SHARED<ConnectionException>("USB device refused the stream connection")),
+                true);
             return;
         }
 
@@ -1303,6 +1336,13 @@ void UsbDevice_Claim::ConnectionClosed(const RR_SHARED_PTR<UsbDeviceTransportCon
                                        settings->interface_number, b1,
                                        boost::bind(&UsbDevice_Claim::ConnectionClosed1, shared_from_this(),
                                                    RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2), buf));
+        }
+        else
+        {
+            // The device closed the stream, so no CLOSE_STREAM transfer is sent and ConnectionClosed1 will not run:
+            // release the claim here once the last stream is gone
+            boost::mutex::scoped_lock lock(this_lock);
+            CleanupConnections();
         }
     }
     catch (std::exception&)
@@ -1514,6 +1554,14 @@ void UsbDevice_Claim::EndRead2(size_t bytes_transferred, const boost::shared_arr
     // Ignore zero length packets
     if (bytes_transferred == 0)
         return;
+
+    // A packet must hold at least the subpacket header (len, flags, id)
+    if (bytes_transferred < sizeof(subpacket_header))
+    {
+        RobotRaconteurNode::TryPostToThreadPool(
+            node, boost::bind(&UsbDevice_Claim::DeviceError, shared_from_this(), boost::asio::error::fault), true);
+        return;
+    }
 
     boost::asio::mutable_buffer b(buf.get(), bytes_transferred);
 
@@ -1911,13 +1959,12 @@ void UsbDevice::DeviceInitialized(const RR_SHARED_PTR<UsbDevice_Settings>& setti
 
 void UsbDevice::DeviceClaimed(const RR_SHARED_PTR<UsbDevice_Claim>& claim, UsbDeviceStatus status)
 {
-    RR_UNUSED(claim);
     boost::mutex::scoped_lock lock(this_lock);
 
     RR_SHARED_PTR<UsbDevice_Claim> c = this->claim.lock();
     if (!c)
     {
-        this->claim = c;
+        this->claim = claim;
         this->status = status;
     }
 }

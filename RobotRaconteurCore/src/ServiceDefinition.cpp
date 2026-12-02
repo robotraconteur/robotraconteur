@@ -285,6 +285,7 @@ static bool ServiceDefinition_GetLine(T& is, std::string& l, std::string& docstr
             if (!std::getline(is, l3))
                 throw ServiceDefinitionParseException("Service definition line continuation must not be on last line",
                                                       parse_info);
+            parse_info.LineNumber++;
             boost::trim_right_if(l3, boost::is_any_of("\r"));
 
             if (l3.find('\0') != std::string::npos)
@@ -457,7 +458,7 @@ void ServiceDefinition::ToStream(std::ostream& o) const
 
     BOOST_FOREACH (const std::string& option, Options)
     {
-        o << "option " << option << "\n"; // replace_all_copy((*option),"\"", "\"\"") + "\n";
+        o << "option " << option << "\n";
     }
 
     if (!Options.empty())
@@ -481,8 +482,7 @@ void ServiceDefinition::ToStream(std::ostream& o) const
 
     BOOST_FOREACH (const RR_SHARED_PTR<ExceptionDefinition>& exception, Exceptions)
     {
-        o << ServiceDefinition_DocStringLines(exception->DocString, "") << exception->ToString()
-          << "\n"; // replace_all_copy((*option),"\"", "\"\"") + "\n";
+        o << ServiceDefinition_DocStringLines(exception->DocString, "") << exception->ToString() << "\n";
     }
 
     if (!Exceptions.empty())
@@ -3226,6 +3226,11 @@ void EnumDefinition::FromString(boost::string_ref s, const ServiceDefinitionPars
                     throw ServiceDefinitionParseException("Enum first value must be specified", working_info);
                 }
 
+                if ((Values.rbegin() + 1)->Value == std::numeric_limits<int32_t>::max())
+                {
+                    throw ServiceDefinitionParseException("Enum implicit value out of range", working_info);
+                }
+
                 enum_i.ImplicitValue = true;
                 enum_i.Value = (Values.rbegin() + 1)->Value + 1;
                 enum_i.HexValue = (Values.rbegin() + 1)->HexValue;
@@ -4486,6 +4491,16 @@ void VerifyObject(const RR_SHARED_PTR<ServiceEntryDefinition>& obj, const RR_SHA
     }
 }
 
+// The name used by the recursive pod and namedarray checks. Types in different service definitions can have
+// the same unqualified name
+static std::string ServiceEntryDefinition_RecursionCheckName(const RR_SHARED_PTR<ServiceEntryDefinition>& e)
+{
+    RR_SHARED_PTR<ServiceDefinition> d = e->ServiceDefinition_.lock();
+    if (!d)
+        return e->Name;
+    return d->Name + "." + e->Name;
+}
+
 void VerifyStructure_check_recursion(const RR_SHARED_PTR<ServiceEntryDefinition>& strut,
                                      const std::vector<RR_SHARED_PTR<ServiceDefinition> >& defs,
                                      std::set<std::string> names, DataTypes entry_type)
@@ -4495,7 +4510,7 @@ void VerifyStructure_check_recursion(const RR_SHARED_PTR<ServiceEntryDefinition>
         throw InternalErrorException("");
     }
 
-    names.insert(strut->Name);
+    names.insert(ServiceEntryDefinition_RecursionCheckName(strut));
 
     BOOST_FOREACH (RR_SHARED_PTR<MemberDefinition>& e, strut->Members)
     {
@@ -4512,7 +4527,7 @@ void VerifyStructure_check_recursion(const RR_SHARED_PTR<ServiceEntryDefinition>
             if (et_def->EntryType != entry_type && et_def->EntryType != DataTypes_namedarray_t)
                 throw InternalErrorException("");
 
-            if (names.find(et_def->Name) != names.end())
+            if (names.find(ServiceEntryDefinition_RecursionCheckName(et_def)) != names.end())
             {
                 throw ServiceDefinitionVerifyException("Recursive namedarray/pod detected in \"" + strut->Name + "\"",
                                                        strut->ParseInfo);
@@ -5183,7 +5198,7 @@ boost::tuple<DataTypes, size_t> GetNamedArrayElementTypeAndCount(
         throw InvalidOperationException("Argument must be an namedarray");
     }
 
-    n.insert(def->Name);
+    n.insert(ServiceEntryDefinition_RecursionCheckName(def));
 
     DataTypes element_type = DataTypes_void_t;
     size_t element_count = 0;
@@ -5240,7 +5255,7 @@ boost::tuple<DataTypes, size_t> GetNamedArrayElementTypeAndCount(
             if (et_def->EntryType != DataTypes_namedarray_t)
                 throw InternalErrorException("");
 
-            if (n.find(et_def->Name) != n.end())
+            if (n.find(ServiceEntryDefinition_RecursionCheckName(et_def)) != n.end())
             {
                 throw ServiceDefinitionException("Recursive namedarray detected in " + def->Name);
             }

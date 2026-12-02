@@ -20,4 +20,10 @@ public class CSingle
         }
         return false;
     }
+
+    // Consistent with equals, which compares with ==: 0.0f and -0.0f are equal, so they must hash the same
+    @Override public int hashCode()
+    {
+        return 31 * Float.hashCode(real == 0.0f ? 0.0f : real) + Float.hashCode(imag == 0.0f ? 0.0f : imag);
+    }
 }

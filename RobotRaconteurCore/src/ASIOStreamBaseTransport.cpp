@@ -169,7 +169,10 @@ void ASIOStreamBaseTransport::AsyncAttachStream(
     {
         ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(node, Transport, GetLocalEndpoint(),
                                            "AsyncAttachStream failed: " << e.what());
-        detail::InvokeHandlerWithException(node, callback, e, MessageErrorType_ConnectionError);
+        // Post, do not invoke: the caller may hold a lock that the handler takes (TcpConnector::connected_callback
+        // holds this_lock while attaching, and its handler calls handle_error). If the node is already released
+        // there is no one left to notify, so do not throw.
+        detail::PostHandlerWithException(node, callback, e, MessageErrorType_ConnectionError, true, false);
     }
 }
 
@@ -578,6 +581,7 @@ void ASIOStreamBaseTransport::EndSendMessage2(
     const boost::system::error_code& error, size_t bytes_transferred,
     const boost::function<void(const RR_SHARED_PTR<RobotRaconteurException>&)>& callback)
 {
+    bool send_failed = false;
     try
     {
         if (error)
@@ -647,6 +651,7 @@ void ASIOStreamBaseTransport::EndSendMessage2(
         Close();
         detail::InvokeHandlerWithException(
             node, callback, RR_MAKE_SHARED<ConnectionException>("Send message error: " + std::string(exp.what())));
+        send_failed = true;
     }
 
     try
@@ -659,6 +664,10 @@ void ASIOStreamBaseTransport::EndSendMessage2(
                                            "Error sending next message: " << exp.what());
         Close();
     }
+
+    // The callback already received the error above; don't report success as well
+    if (send_failed)
+        return;
 
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT(node, Transport, GetLocalEndpoint(), "Message sent");
     detail::InvokeHandler(node, callback);
@@ -1631,11 +1640,14 @@ void ASIOStreamBaseTransport::Close()
 
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT(node, Transport, GetLocalEndpoint(), "Close requested");
 
-    if (heartbeat_timer)
     {
+        // Check under the lock: heartbeat_timer_func uses it under the lock, and a concurrent Close() resets it
         boost::mutex::scoped_lock lock(heartbeat_timer_lock);
-        heartbeat_timer->cancel();
-        heartbeat_timer.reset();
+        if (heartbeat_timer)
+        {
+            heartbeat_timer->cancel();
+            heartbeat_timer.reset();
+        }
     }
 
     try
@@ -1716,7 +1728,7 @@ void ASIOStreamBaseTransport::Close()
     while (!streamop_queue.empty())
     {
         boost::tuple<
-            std::string, const RR_SHARED_PTR<RRObject>&,
+            std::string, RR_SHARED_PTR<RRObject>,
             boost::function<void(const RR_SHARED_PTR<RRObject>&, const RR_SHARED_PTR<RobotRaconteurException>&)> >
             d = streamop_queue.front();
         streamop_queue.pop();
@@ -2304,7 +2316,7 @@ void ASIOStreamBaseTransport::StreamOp_EndSendMessage(const RR_SHARED_PTR<RobotR
             }
             if (!streamop_queue.empty())
             {
-                boost::tuple<std::string, const RR_SHARED_PTR<RRObject>&,
+                boost::tuple<std::string, RR_SHARED_PTR<RRObject>,
                              boost::function<void(const RR_SHARED_PTR<RRObject>&,
                                                   const RR_SHARED_PTR<RobotRaconteurException>&)> >
                     d = streamop_queue.front();
@@ -2346,7 +2358,7 @@ void ASIOStreamBaseTransport::StreamOp_timercallback(RR_WEAK_PTR<ASIOStreamBaseT
 
             while (!t2->streamop_queue.empty())
             {
-                boost::tuple<std::string, const RR_SHARED_PTR<RRObject>&,
+                boost::tuple<std::string, RR_SHARED_PTR<RRObject>,
                              boost::function<void(const RR_SHARED_PTR<RRObject>&,
                                                   const RR_SHARED_PTR<RobotRaconteurException>&)> >
                     d = t2->streamop_queue.front();
@@ -2445,7 +2457,7 @@ RR_INTRUSIVE_PTR<MessageEntry> ASIOStreamBaseTransport::ProcessStreamOpRequest(
                                                    "Server transport negotiated capabilities: "
                                                        << ASIOStreamBaseTransport_log_caps(ret_caps)
                                                        << " client requested capabilities: "
-                                                       << ASIOStreamBaseTransport_log_caps(ret_caps));
+                                                       << ASIOStreamBaseTransport_log_caps(caps_array1));
                 mmret->AddElement("capabilities", VectorToRRArray<uint32_t>(ret_caps));
             }
 
@@ -2539,6 +2551,8 @@ void ASIOStreamBaseTransport::StreamOpMessageReceived(const RR_INTRUSIVE_PTR<Mes
         if (streamop_waiting)
         {
             streamop_waiting = false;
+            // Close() takes streamop_lock: a close requested by the callback runs after the lock is released
+            bool close_transport = false;
 
             const MessageStringPtr& command = mm->MemberName;
 
@@ -2573,7 +2587,7 @@ void ASIOStreamBaseTransport::StreamOpMessageReceived(const RR_INTRUSIVE_PTR<Mes
                                                        "Error in StreamOp \"" << m->entries.at(0)->MemberName
                                                                               << "\" handler: " << exp.what()
                                                                               << ", closing transport connection");
-                    Close();
+                    close_transport = true;
                 }
             }
             streamop_callback.clear();
@@ -2584,7 +2598,7 @@ void ASIOStreamBaseTransport::StreamOpMessageReceived(const RR_INTRUSIVE_PTR<Mes
             }
             while (!streamop_queue.empty())
             {
-                boost::tuple<std::string, const RR_SHARED_PTR<RRObject>&,
+                boost::tuple<std::string, RR_SHARED_PTR<RRObject>,
                              boost::function<void(const RR_SHARED_PTR<RRObject>&,
                                                   const RR_SHARED_PTR<RobotRaconteurException>&)> >
                     d = streamop_queue.front();
@@ -2598,6 +2612,12 @@ void ASIOStreamBaseTransport::StreamOpMessageReceived(const RR_INTRUSIVE_PTR<Mes
                 {
                     detail::InvokeHandlerWithException(node, d.get<2>(), exp);
                 }
+            }
+
+            if (close_transport)
+            {
+                lock.unlock();
+                Close();
             }
         }
     }
@@ -2777,7 +2797,7 @@ RR_SHARED_PTR<RRObject> ASIOStreamBaseTransport::UnpackStreamOpResponse(const RR
 
             if (message4_basic_caps)
             {
-                active_capabilities_message4_basic = message4_basic_caps | TransportCapabilityCode_MESSAGE2_BASIC_PAGE;
+                active_capabilities_message4_basic = message4_basic_caps | TransportCapabilityCode_MESSAGE4_BASIC_PAGE;
                 send_version4.store(true);
                 if (message4_string_caps)
                 {

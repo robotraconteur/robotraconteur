@@ -308,7 +308,7 @@ class ROBOTRACONTEUR_CORE_API TcpTransport : public Transport, public RR_ENABLE_
     /**
      * @brief Enable node discovery listening
      *
-     * By default enables listining on IPv6 link-local scope
+     * By default enables listening on IPv6 link-local scope
      *
      * @param flags The flags specifying the scope
      */

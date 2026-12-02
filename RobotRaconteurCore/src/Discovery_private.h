@@ -37,7 +37,6 @@ class Discovery_nodestorage
     RR_WEAK_PTR<Discovery_updateserviceinfo> updater;
     std::deque<std::string> recent_service_nonce;
     boost::initialized<uint32_t> retry_count;
-    boost::posix_time::ptime retry_window_start;
 };
 
 class Discovery : public RR_ENABLE_SHARED_FROM_THIS<Discovery>
@@ -52,6 +51,10 @@ class Discovery : public RR_ENABLE_SHARED_FROM_THIS<Discovery>
     std::list<RR_WEAK_PTR<IServiceSubscription> > subscriptions;
 
     boost::initialized<bool> is_shutdown;
+
+    // A refresh of nodes about to expire, started by CleanDiscoveredNodes, is in progress
+    boost::initialized<bool> expiry_refresh_active;
+    void EndExpiryRefresh();
 
   public:
     friend class ::RobotRaconteur::ServiceSubscription;

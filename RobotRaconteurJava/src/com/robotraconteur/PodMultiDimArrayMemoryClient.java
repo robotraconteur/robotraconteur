@@ -56,8 +56,18 @@ public class PodMultiDimArrayMemoryClient<T> extends PodMultiDimArrayMemory<T>
             try
             {
                 PodMultiDimArray res1 = (PodMultiDimArray)RobotRaconteurNode.s().unpackStructure(res);
-                buffer.assignSubArray(vector_uint64_to_int(bufferpos), res1, new int[buffer.dims.length],
-                                      vector_uint64_to_int(count));
+                int[] count1 = vector_uint64_to_int(count);
+                // The reply comes from the service: its dimensions must be the requested count
+                if (res1 == null || !java.util.Arrays.equals(res1.dims, count1))
+                    throw new DataTypeException("Invalid memory read return");
+                buffer.assignSubArray(vector_uint64_to_int(bufferpos), res1, new int[buffer.dims.length], count1);
+            }
+            catch (Exception e)
+            {
+                MessageEntry merr = new MessageEntry();
+                RobotRaconteurExceptionUtil.exceptionToMessageEntry(e, merr);
+                RRDirectorExceptionHelper.setError(merr, RRDirectorExceptionHelper.exceptionToStackTraceString(e));
+                merr.delete();
             }
             finally
             {
@@ -95,7 +105,7 @@ public class PodMultiDimArrayMemoryClient<T> extends PodMultiDimArrayMemory<T>
         return innerclient.direction();
     }
 
-    public void Attach(PodMultiDimArray memory)
+    @Override public void attach(PodMultiDimArray memory)
     {
         throw new IllegalStateException("Invalid for memory client");
     }

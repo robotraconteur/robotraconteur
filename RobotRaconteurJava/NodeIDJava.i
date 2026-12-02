@@ -5,6 +5,19 @@ namespace RobotRaconteur
 %typemap("javacode") NodeID
 %{
 
+// operator== is renamed to equals(NodeID), an overload; override equals(Object) and hashCode so that
+// NodeID objects for the same node are equal keys in hash maps and sets
+@Override public boolean equals(Object o)
+{
+	if (!(o instanceof NodeID)) return false;
+	return equals((NodeID)o);
+}
+
+@Override public int hashCode()
+{
+	return toString().hashCode();
+}
+
 /*public byte[] toByteArray()
 {
 vector_uint8_t o1=ToByteArrayC();

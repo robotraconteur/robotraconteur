@@ -17,6 +17,7 @@
 #endif
 
 #include "RobotRaconteur/Timer.h"
+#include <cerrno>
 #include "RobotRaconteur/AutoResetEvent.h"
 #include "RobotRaconteur/RobotRaconteurNode.h"
 
@@ -88,6 +89,17 @@ TimerEvent::TimerEvent() { stopped = false; }
 
 void WallTimer::timer_handler(const boost::system::error_code& ec)
 {
+    RR_SHARED_PTR<boost::asio::deadline_timer> wait_timer;
+    {
+        boost::mutex::scoped_lock lock(running_lock);
+        wait_timer = timer;
+    }
+    timer_handler2(ec, wait_timer);
+}
+
+void WallTimer::timer_handler2(const boost::system::error_code& ec,
+                               const RR_SHARED_PTR<boost::asio::deadline_timer>& wait_timer)
+{
     TimerEvent ev;
 
     RR_SHARED_PTR<RobotRaconteurNode> n = node.lock();
@@ -99,6 +111,12 @@ void WallTimer::timer_handler(const boost::system::error_code& ec)
     {
 
         boost::mutex::scoped_lock lock(running_lock);
+
+        if (running && timer != wait_timer)
+        {
+            // Wait on a timer that Stop() and Start() have replaced. It must not stop the restarted timer.
+            return;
+        }
 
         if (ec)
         {
@@ -135,7 +153,8 @@ void WallTimer::timer_handler(const boost::system::error_code& ec)
     boost::mutex::scoped_lock lock(running_lock);
     if (!oneshot)
     {
-        if (running)
+        // Start() in the handler has armed a new timer, leave it alone
+        if (running && timer == wait_timer)
         {
             last_time = ev.current_expected;
             actual_last_time = ev.current_real;
@@ -145,10 +164,17 @@ void WallTimer::timer_handler(const boost::system::error_code& ec)
                 last_time += period;
             }
 
-            timer->expires_at(last_time + period);
+            // The deadline timer runs on the wall clock, which can differ from node time after a wall clock step.
+            // Arm it with the time left in node time instead of an absolute node time
+            boost::posix_time::time_duration remaining = (last_time + period) - n->NowNodeTime();
+            if (remaining.is_negative())
+            {
+                remaining = boost::posix_time::time_duration(0, 0, 0, 0);
+            }
+            timer->expires_from_now(remaining);
             RobotRaconteurNode::asio_async_wait(
                 node, timer,
-                boost::bind(&WallTimer::timer_handler, shared_from_this(), boost::asio::placeholders::error));
+                boost::bind(&WallTimer::timer_handler2, shared_from_this(), boost::asio::placeholders::error, timer));
         }
     }
     else
@@ -195,9 +221,11 @@ void WallTimer::Start()
     timer = RR_SHARED_PTR<boost::asio::deadline_timer>(
         new boost::asio::deadline_timer(n->GetThreadPool()->get_io_context()));
 
-    timer->expires_at(last_time + period);
+    // Relative expiry: the deadline timer runs on the wall clock, not node time
+    timer->expires_from_now(period);
     if (!RobotRaconteurNode::asio_async_wait(
-            node, timer, boost::bind(&WallTimer::timer_handler, shared_from_this(), boost::asio::placeholders::error)))
+            node, timer,
+            boost::bind(&WallTimer::timer_handler2, shared_from_this(), boost::asio::placeholders::error, timer)))
     {
         throw InvalidOperationException("Node released");
     }
@@ -341,7 +369,8 @@ void WallRate::Sleep()
     last_time = p2;
 #elif defined(ROBOTRACONTEUR_USE_CLOCK_NANOSLEEP)
 
-    while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL) != 0)
+    // Retry only when interrupted by a signal: any other error (EINVAL) would repeat forever
+    while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL) == EINTR)
         ;
 
     // Increment the timespec by the period
@@ -350,6 +379,11 @@ void WallRate::Sleep()
     {
         ts.tv_nsec -= 1000000000;
         ts.tv_sec++;
+    }
+    while (ts.tv_nsec < 0)
+    {
+        ts.tv_nsec += 1000000000;
+        ts.tv_sec--;
     }
 #else
     // Use boost::asio::deadline_timer
@@ -399,8 +433,15 @@ void HighResolutionSleep(const boost::posix_time::time_duration& duration)
         ts.tv_nsec -= 1000000000;
         ts.tv_sec++;
     }
+    // A negative duration: normalize, the deadline is then in the past and the sleep returns at once
+    while (ts.tv_nsec < 0)
+    {
+        ts.tv_nsec += 1000000000;
+        ts.tv_sec--;
+    }
 
-    while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL) != 0)
+    // Retry only when interrupted by a signal: any other error (EINVAL) would repeat forever
+    while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL) == EINTR)
         ;
 
 #else

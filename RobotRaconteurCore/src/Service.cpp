@@ -128,6 +128,18 @@ void ServiceSkel::Init(boost::string_ref s, const RR_SHARED_PTR<RRObject>& o, co
     {
         ROBOTRACONTEUR_LOG_DEBUG_COMPONENT_PATH(node, Service, -1, s, "",
                                                 "Initializing service skel failed: " << exp.what());
+        // Do not serve a half-initialized skel. The object's event signals hold the skel, so disconnect them before
+        // the error reaches the caller
+        if (o)
+        {
+            try
+            {
+                UnregisterEvents(o);
+            }
+            catch (std::exception&)
+            {}
+        }
+        throw;
     }
 }
 
@@ -192,6 +204,36 @@ void ServiceSkel::ObjRefChanged(boost::string_ref name)
     GetContext()->ReplaceObject(path);
 }
 
+namespace detail
+{
+// The service released the object while an async member handler was pending. Reply with an error instead of
+// dropping the reply, or the client waits for its request timeout (forever with RR_TIMEOUT_INFINITE)
+void ServiceSkel_SendObjectReleasedReply(MessageEntryType res_type, const RR_INTRUSIVE_PTR<MessageEntry>& m,
+                                         const RR_SHARED_PTR<ServerEndpoint>& ep)
+{
+    if (!m || !ep)
+        return;
+    RR_SHARED_PTR<ServerContext> context = ep->service;
+    if (!context)
+        return;
+    try
+    {
+        RR_INTRUSIVE_PTR<MessageEntry> ret = CreateMessageEntry(res_type, m->MemberName);
+        ret->RequestID = m->RequestID;
+        ret->ServicePath = m->ServicePath;
+        ObjectNotFoundException err("Service object released");
+        RobotRaconteurExceptionUtil::ExceptionToMessageEntry(err, ret);
+        boost::function<void(const RR_SHARED_PTR<RobotRaconteurException>&)> h =
+            boost::bind(&rr_context_emptyhandler, RR_BOOST_PLACEHOLDERS(_1));
+        context->AsyncSendMessage(ret, ep, h);
+    }
+    catch (std::exception& exp)
+    {
+        RobotRaconteurNode::TryHandleException(context->GetNode(), &exp);
+    }
+}
+} // namespace detail
+
 void ServiceSkel::EndAsyncCallGetProperty(RR_WEAK_PTR<ServiceSkel> skel, const RR_INTRUSIVE_PTR<MessageElement>& value,
                                           const RR_SHARED_PTR<RobotRaconteurException>& err,
                                           const RR_INTRUSIVE_PTR<MessageEntry>& m,
@@ -199,7 +241,10 @@ void ServiceSkel::EndAsyncCallGetProperty(RR_WEAK_PTR<ServiceSkel> skel, const R
 {
     RR_SHARED_PTR<ServiceSkel> skel1 = skel.lock();
     if (!skel1)
+    {
+        detail::ServiceSkel_SendObjectReleasedReply(MessageEntryType_PropertyGetRes, m, ep);
         return;
+    }
 
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(skel1->node, Service, ep->GetLocalEndpoint(), skel1->m_ServicePath,
                                             m->MemberName, "Begin EndAsyncCallGetProperty");
@@ -246,7 +291,10 @@ void ServiceSkel::EndAsyncCallSetProperty(RR_WEAK_PTR<ServiceSkel> skel,
 {
     RR_SHARED_PTR<ServiceSkel> skel1 = skel.lock();
     if (!skel1)
+    {
+        detail::ServiceSkel_SendObjectReleasedReply(MessageEntryType_PropertySetRes, m, ep);
         return;
+    }
 
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(skel1->node, Service, ep->GetLocalEndpoint(), skel1->m_ServicePath,
                                             m->MemberName, "Begin EndAsyncCallSetProperty");
@@ -274,7 +322,7 @@ void ServiceSkel::EndAsyncCallSetProperty(RR_WEAK_PTR<ServiceSkel> skel,
     catch (std::exception& exp)
     {
         ROBOTRACONTEUR_LOG_DEBUG_COMPONENT_PATH(skel1->node, Service, ep->GetLocalEndpoint(), skel1->m_ServicePath,
-                                                m->MemberName, "EndAsyncCallGetProperty failed: " << exp.what());
+                                                m->MemberName, "EndAsyncCallSetProperty failed: " << exp.what());
         RobotRaconteurNode::TryHandleException(skel1->node, &exp);
     }
 }
@@ -285,7 +333,10 @@ void ServiceSkel::EndAsyncCallFunction(RR_WEAK_PTR<ServiceSkel> skel, const RR_I
 {
     RR_SHARED_PTR<ServiceSkel> skel1 = skel.lock();
     if (!skel1)
+    {
+        detail::ServiceSkel_SendObjectReleasedReply(MessageEntryType_FunctionCallRes, m, ep);
         return;
+    }
 
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(skel1->node, Service, ep->GetLocalEndpoint(), skel1->m_ServicePath,
                                             m->MemberName, "Begin EndAsyncCallFunction");
@@ -378,16 +429,7 @@ void ServiceSkel::AsyncSendPipeMessage(const RR_INTRUSIVE_PTR<MessageEntry>& m, 
 {
     m->ServicePath = GetServicePath();
 
-    if (!unreliable)
-    {
-        GetContext()->AsyncSendPipeMessage(m, e, unreliable, handler);
-    }
-    else
-    {
-        boost::function<void(const RR_SHARED_PTR<RobotRaconteurException>&)> h =
-            boost::bind(&rr_context_emptyhandler, RR_BOOST_PLACEHOLDERS(_1));
-        GetContext()->AsyncSendPipeMessage(m, e, unreliable, h);
-    }
+    GetContext()->AsyncSendPipeMessage(m, e, unreliable, handler);
 }
 
 void ServiceSkel::SendWireMessage(const RR_INTRUSIVE_PTR<MessageEntry>& m, uint32_t e)
@@ -498,6 +540,12 @@ std::string ServiceSkel::GetObjectType(const RobotRaconteurVersion& client_versi
     throw ObjectNotFoundException("Service requires newer client version");
 }
 
+namespace detail
+{
+// Defined in Generator.cpp
+boost::posix_time::ptime GeneratorServer_AccessTime();
+} // namespace detail
+
 void ServiceSkel::CallGeneratorNext(const RR_INTRUSIVE_PTR<MessageEntry>& m, const RR_SHARED_PTR<Endpoint>& ep)
 {
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(node, Service, ep->GetLocalEndpoint(), m_ServicePath, m->MemberName,
@@ -512,7 +560,7 @@ void ServiceSkel::CallGeneratorNext(const RR_INTRUSIVE_PTR<MessageEntry>& m, con
             throw InvalidOperationException("Invalid generator");
         }
         gen = e->second;
-        gen->last_access_time = boost::posix_time::second_clock::universal_time();
+        gen->last_access_time = detail::GeneratorServer_AccessTime();
         if (m->Error != MessageErrorType_None)
         {
             ROBOTRACONTEUR_LOG_DEBUG_COMPONENT_PATH(node, Service, ep->GetLocalEndpoint(), m_ServicePath, "",
@@ -577,8 +625,7 @@ int32_t ServiceSkel::get_new_generator_index()
 
 void ServiceSkel::CleanupGenerators()
 {
-    boost::posix_time::ptime destroy_time =
-        boost::posix_time::second_clock::universal_time() - boost::posix_time::minutes(10);
+    boost::posix_time::ptime destroy_time = detail::GeneratorServer_AccessTime() - boost::posix_time::minutes(10);
     std::list<RR_SHARED_PTR<GeneratorServerBase> > destroy_storage;
     boost::mutex::scoped_lock lock(generators_lock);
     for (boost::unordered_map<int32_t, RR_SHARED_PTR<GeneratorServerBase> >::iterator e = generators.begin();
@@ -958,12 +1005,25 @@ void ServerContext::SetBaseObject(boost::string_ref name, const RR_SHARED_PTR<RR
             SetSecurityPolicy(policy);
         }
 
+        // Restore the caller's values afterwards, also when CreateSkel throws
+        std::string* prev_path = m_CurrentServicePath.release();
+        RR_SHARED_PTR<ServerContext>* prev_context = m_CurrentServerContext.release();
         // NOLINTBEGIN(cppcoreguidelines-owning-memory)
         m_CurrentServicePath.reset(new std::string(name.to_string()));
         m_CurrentServerContext.reset(new RR_SHARED_PTR<ServerContext>(shared_from_this()));
         // NOLINTEND(cppcoreguidelines-owning-memory)
 
-        RR_SHARED_PTR<ServiceSkel> s = GetServiceDef()->CreateSkel(o->RRType(), name, o, shared_from_this());
+        RR_SHARED_PTR<ServiceSkel> s;
+        try
+        {
+            s = GetServiceDef()->CreateSkel(o->RRType(), name, o, shared_from_this());
+        }
+        catch (...)
+        {
+            m_CurrentServicePath.reset(prev_path);
+            m_CurrentServerContext.reset(prev_context);
+            throw;
+        }
 
         m_RootObjectType = RR_MOVE(o->RRType());
         base_object_set = true;
@@ -973,9 +1033,8 @@ void ServerContext::SetBaseObject(boost::string_ref name, const RR_SHARED_PTR<RR
             skels.insert(std::make_pair(name, s));
         }
 
-        m_CurrentServicePath.reset(0);
-
-        m_CurrentServerContext.reset(0);
+        m_CurrentServicePath.reset(prev_path);
+        m_CurrentServerContext.reset(prev_context);
 
         ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(node, Service, -1, name, "",
                                                 "SetBaseObject completed successfully for service \""
@@ -985,6 +1044,8 @@ void ServerContext::SetBaseObject(boost::string_ref name, const RR_SHARED_PTR<RR
     catch (std::exception& exp)
     {
         ROBOTRACONTEUR_LOG_DEBUG_COMPONENT_PATH(node, Service, -1, name, "", "SetBaseObject failed: " << exp.what());
+        m_CurrentServicePath.reset(0);
+        m_CurrentServerContext.reset(0);
         throw;
     }
 }
@@ -1053,15 +1114,29 @@ RR_SHARED_PTR<ServiceSkel> ServerContext::GetObjectSkel(MessageStringRef service
                 if (skel1 == 0)
                 {
 
+                    // Set the parent's path for GetSubObj, then restore the values of the request being processed
+                    // (ProcessMessageEntry set them, and the member handler that runs next needs them), also when
+                    // GetSubObj throws
+                    std::string* prev_path = m_CurrentServicePath.release();
+                    RR_SHARED_PTR<ServerContext>* prev_context = m_CurrentServerContext.release();
                     // NOLINTBEGIN(cppcoreguidelines-owning-memory)
                     m_CurrentServicePath.reset(new std::string(RR_MOVE(ppath1)));
                     m_CurrentServerContext.reset(new RR_SHARED_PTR<ServerContext>(shared_from_this()));
                     // NOLINTEND(cppcoreguidelines-owning-memory)
-                    RR_SHARED_PTR<RRObject> obj1 = skel->GetSubObj(p.at(i));
+                    RR_SHARED_PTR<RRObject> obj1;
+                    try
+                    {
+                        obj1 = skel->GetSubObj(p.at(i));
+                    }
+                    catch (...)
+                    {
+                        m_CurrentServicePath.reset(prev_path);
+                        m_CurrentServerContext.reset(prev_context);
+                        throw;
+                    }
 
-                    m_CurrentServicePath.reset(0);
-
-                    m_CurrentServerContext.reset(0);
+                    m_CurrentServicePath.reset(prev_path);
+                    m_CurrentServerContext.reset(prev_context);
 
                     if (!obj1)
                     {
@@ -1339,6 +1414,11 @@ RR_INTRUSIVE_PTR<MessageEntry> ServerContext::ProcessMessageEntry(const RR_INTRU
 
                 t->evt->Set();
                 noreturn = true;
+
+                // Claim the request in the same locked section that finds it, so a timeout or send error that runs
+                // before the handler call below cannot also invoke the handler
+                if (t->handler)
+                    outstanding_requests.erase(e1);
             }
 
             if (t)
@@ -1347,12 +1427,6 @@ RR_INTRUSIVE_PTR<MessageEntry> ServerContext::ProcessMessageEntry(const RR_INTRU
                 {
                     if (t->handler)
                     {
-
-                        {
-                            boost::mutex::scoped_lock lock(outstanding_requests_lock);
-                            outstanding_requests.erase(requestid);
-                        }
-
                         if (m->Error == MessageErrorType_None)
                         {
                             ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(
@@ -1548,6 +1622,9 @@ void ServerContext::AsyncProcessCallbackRequest(
 void ServerContext::AsyncProcessCallbackRequest_err(const RR_SHARED_PTR<RobotRaconteurException>& error,
                                                     uint32_t endpoint, uint32_t requestid)
 {
+    // Send completion handler: no error means the request was sent, the handler waits for the reply
+    if (!error)
+        return;
 
     try
     {
@@ -2107,8 +2184,9 @@ void ServerContext::ClientLockOp(const RR_INTRUSIVE_PTR<MessageEntry>& m, const 
 
             {
                 boost::mutex::scoped_lock lock2(skel->monitorlocks_lock);
+                // Reply with an error: returning here sent a reply without the "return" element
                 if (!skel->monitorlock)
-                    return;
+                    throw InvalidOperationException("Not monitor locked");
                 RR_UNORDERED_MAP<uint32_t, RR_SHARED_PTR<ServerContext_MonitorObjectSkel> >::iterator e1 =
                     skel->monitorlocks.find(ServerEndpoint::GetCurrentEndpoint()->GetLocalEndpoint());
                 if (e1 == skel->monitorlocks.end())
@@ -2241,7 +2319,12 @@ std::string ServerContext::GetObjectLockUsername(boost::string_ref servicepath)
     RR_SHARED_PTR<ServiceSkel> skel = GetObjectSkel(servicepath);
     if (!skel->IsLocked())
         return "";
-    RR_SHARED_PTR<ServerContext_ObjectLock> lock = skel->objectlock.lock();
+    RR_SHARED_PTR<ServerContext_ObjectLock> lock;
+    {
+        // objectlock is written under objectlock_lock
+        boost::mutex::scoped_lock lock2(skel->objectlock_lock);
+        lock = skel->objectlock.lock();
+    }
     if (!lock)
         return "";
 
@@ -2353,18 +2436,20 @@ void ServerContext::ReleaseServicePath1(const std::string& path)
                 {
                     boost::mutex::scoped_lock lock2(s->objectlock_lock);
                     RR_SHARED_PTR<ServerContext_ObjectLock> lock = s->objectlock.lock();
-                    if (!lock)
-                        break;
-                    if (lock->GetRootServicePath() == path1)
+                    // The lock may have been released since IsLocked(); this skel and the rest are still released
+                    if (lock)
                     {
-                        active_object_locks.erase(path1);
-                        lock2.unlock();
-                        lock->ReleaseLock();
-                    }
-                    else
-                    {
-                        lock2.unlock();
-                        lock->ReleaseSkel(s);
+                        if (lock->GetRootServicePath() == path1)
+                        {
+                            active_object_locks.erase(path1);
+                            lock2.unlock();
+                            lock->ReleaseLock();
+                        }
+                        else
+                        {
+                            lock2.unlock();
+                            lock->ReleaseSkel(s);
+                        }
                     }
                 }
             }

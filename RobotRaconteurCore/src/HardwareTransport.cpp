@@ -386,7 +386,7 @@ void HardwareTransport::AsyncCreateTransportConnection(
                                                                                    << "\" for URL: " << url);
 
             int fd = open(dev_path->c_str(), O_RDWR);
-            if (fd > 0)
+            if (fd >= 0)
             {
                 RR_SHARED_PTR<HardwareTransportConnection_driver::socket_type> socket1(
                     new HardwareTransportConnection_driver::socket_type(GetNode()->GetThreadPool()->get_io_context(),
@@ -412,7 +412,7 @@ void HardwareTransport::AsyncCreateTransportConnection(
                                                                                        << "\" for URL: " << url);
 
                 int fd = open(dev_path->c_str(), O_RDWR);
-                if (fd > 0)
+                if (fd >= 0)
                 {
                     RR_SHARED_PTR<HardwareTransportConnection_driver::socket_type> socket1(
                         new HardwareTransportConnection_driver::socket_type(
@@ -450,7 +450,7 @@ void HardwareTransport::AsyncCreateTransportConnection(
                                                    "HardwareTransport opening path \"" << *dev_path
                                                                                        << "\" for URL: " << url);
                 int fd = open(dev_path->c_str(), O_RDWR);
-                if (fd > 0)
+                if (fd >= 0)
                 {
                     RR_SHARED_PTR<HardwareTransportConnection_driver::socket_type> socket1(
                         new HardwareTransportConnection_driver::socket_type(

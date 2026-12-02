@@ -7,6 +7,7 @@ public class pixel_stub extends NamedArrayStub<pixel,UnsignedBytes> {
     return s.getNumericArray();
     }
     public pixel getNamedArrayStructFromNumericArray(UnsignedBytes m) {
+    if (m.value.length != 3) throw new DataTypeException("Invalid namedarray array");
     pixel s = new pixel();
     s.assignFromNumericArray(m,0);
     return s;
@@ -15,6 +16,7 @@ public class pixel_stub extends NamedArrayStub<pixel,UnsignedBytes> {
     return pixel.getNumericArray(s);
     }
     public pixel[] getNamedArrayFromNumericArray(UnsignedBytes m) {
+    if (m.value.length % 3 != 0) throw new DataTypeException("Invalid namedarray array");
     pixel[] s = new pixel[m.value.length / 3];
     for (int i=0; i<s.length; i++) s[i] = new pixel();
     pixel.assignFromNumericArray(s,m,0);

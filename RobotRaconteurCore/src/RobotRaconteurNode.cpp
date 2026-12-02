@@ -410,9 +410,15 @@ void RobotRaconteurNode::Shutdown()
         }
 
         {
-            boost::unique_lock<boost::shared_mutex> lock(services_lock);
+            // Close the services outside services_lock: Close() runs listeners and service object destructors that
+            // may call back into the node
+            RR_UNORDERED_MAP<std::string, RR_SHARED_PTR<ServerContext> > services1;
+            {
+                boost::unique_lock<boost::shared_mutex> lock(services_lock);
+                services1.swap(services);
+            }
 
-            BOOST_FOREACH (RR_SHARED_PTR<ServerContext>& e, services | boost::adaptors::map_values)
+            BOOST_FOREACH (RR_SHARED_PTR<ServerContext>& e, services1 | boost::adaptors::map_values)
             {
                 try
                 {
@@ -421,8 +427,6 @@ void RobotRaconteurNode::Shutdown()
                 catch (std::exception&)
                 {}
             }
-
-            services.clear();
         }
 
         // cSpell: ignore endpointsv
@@ -924,17 +928,28 @@ RR_SHARED_PTR<ServerContext> RobotRaconteurNode::RegisterService(
     RR_SHARED_PTR<ServerContext> c;
 
     {
-        boost::unique_lock<boost::shared_mutex> lock(services_lock);
-
+        boost::shared_lock<boost::shared_mutex> lock(services_lock);
         if (services.count(name.to_string()) != 0)
         {
             ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(weak_this, Node, -1, "Service name \"" << name << "\" in use");
             throw InvalidOperationException("Service name in use");
         }
+    }
 
-        c = RR_MAKE_SHARED<ServerContext>(GetServiceType(servicetype), shared_from_this());
-        c->SetBaseObject(name, obj, securitypolicy);
+    // SetBaseObject runs the service object's RRServiceObjectInit (user code), so it must not run under
+    // services_lock: a call back into the node (GetService, GetRegisteredServiceNames, ...) would deadlock
+    c = RR_MAKE_SHARED<ServerContext>(GetServiceType(servicetype), shared_from_this());
+    c->SetBaseObject(name, obj, securitypolicy);
 
+    {
+        boost::unique_lock<boost::shared_mutex> lock(services_lock);
+        if (services.count(name.to_string()) != 0)
+        {
+            lock.unlock();
+            ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(weak_this, Node, -1, "Service name \"" << name << "\" in use");
+            c->Close();
+            throw InvalidOperationException("Service name in use");
+        }
         services.insert(make_pair(RR_MOVE(name.to_string()), c));
     }
 
@@ -952,22 +967,28 @@ RR_SHARED_PTR<ServerContext> RobotRaconteurNode::RegisterService(const RR_SHARED
     {
         ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(weak_this, Node, -1,
                                            "\"" << c->GetServiceName() << "\" is an invalid service name");
-        throw InvalidArgumentException("\"" + c->GetServiceName() + "\" is an invalid NodeName");
+        throw InvalidArgumentException("\"" + c->GetServiceName() + "\" is an invalid service name");
     }
 
+    RR_SHARED_PTR<ServerContext> old_service;
     {
         boost::unique_lock<boost::shared_mutex> lock(services_lock);
         RR_UNORDERED_MAP<std::string, RR_SHARED_PTR<ServerContext> >::iterator e1 = services.find(c->GetServiceName());
         if (e1 != services.end())
         {
-            // Close the old service here: CloseService() would lock services_lock again
-            RR_SHARED_PTR<ServerContext> old_service = e1->second;
-            old_service->Close();
+            old_service = e1->second;
             services.erase(e1);
-            ROBOTRACONTEUR_LOG_INFO_COMPONENT(weak_this, Node, -1, "Service \"" << c->GetServiceName() << "\" closed");
         }
 
         services.insert(std::make_pair(c->GetServiceName(), c));
+    }
+
+    // Close the replaced service outside services_lock: Close() runs listeners and service object destructors (user
+    // code) that may call back into the node
+    if (old_service)
+    {
+        old_service->Close();
+        ROBOTRACONTEUR_LOG_INFO_COMPONENT(weak_this, Node, -1, "Service \"" << c->GetServiceName() << "\" closed");
     }
 
     UpdateServiceStateNonce();
@@ -991,9 +1012,11 @@ void RobotRaconteurNode::CloseService(boost::string_ref sname)
             throw ServiceException("Service not found");
         }
         s = e1->second;
-        s->Close();
-        services.erase(sname.to_string());
+        services.erase(e1);
     }
+
+    // Outside services_lock: Close() runs listeners and service object destructors
+    s->Close();
 
     UpdateServiceStateNonce();
 
@@ -1219,9 +1242,10 @@ RR_INTRUSIVE_PTR<Message> RobotRaconteurNode::SpecialRequest(const RR_INTRUSIVE_
 
             boost::string_ref name = e->ServicePath.str();
 
+            RR_SHARED_PTR<ServerEndpoint> se;
             try
             {
-                RR_SHARED_PTR<ServerEndpoint> se = RR_MAKE_SHARED<ServerEndpoint>(shared_from_this());
+                se = RR_MAKE_SHARED<ServerEndpoint>(shared_from_this());
 
                 RR_SHARED_PTR<ServerContext> c = GetService(name);
                 se->service = c;
@@ -1239,6 +1263,16 @@ RR_INTRUSIVE_PTR<Message> RobotRaconteurNode::SpecialRequest(const RR_INTRUSIVE_
             }
             catch (std::exception& exp)
             {
+                // Remove the endpoint if it was registered, as the combined connect does
+                if (se && se->GetLocalEndpoint() != 0)
+                {
+                    try
+                    {
+                        DeleteEndpoint(se);
+                    }
+                    catch (std::exception&)
+                    {}
+                }
                 ROBOTRACONTEUR_LOG_DEBUG_COMPONENT_PATH(weak_this, Node, m->header->ReceiverEndpoint, e->ServicePath,
                                                         e->MemberName, "Error connecting client: " << exp.what())
                 eret->AddElement("errorname", stringToRRArray("RobotRaconteur.ServiceNotFound"));
@@ -1833,7 +1867,8 @@ uint32_t RobotRaconteurNode::RegisterEndpoint(const RR_SHARED_PTR<Endpoint>& e)
 {
 
     {
-        boost::random::uniform_int_distribution<uint32_t> distribution(0, std::numeric_limits<uint32_t>::max());
+        // Endpoint ID 0 means "no endpoint" to the transports
+        boost::random::uniform_int_distribution<uint32_t> distribution(1, std::numeric_limits<uint32_t>::max());
 
         boost::mutex::scoped_lock lock(endpoint_lock);
         uint32_t id = 0;
@@ -2310,7 +2345,8 @@ void RobotRaconteurNode::AsyncReleaseObjectLock(
     RR_SHARED_PTR<ServiceStub> s = RR_DYNAMIC_POINTER_CAST<ServiceStub>(obj);
     if (!s)
     {
-        ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(weak_this, Node, -1, "Can only lock object opened through Robot Raconteur");
+        ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(weak_this, Node, -1,
+                                           "Can only unlock object opened through Robot Raconteur");
         throw InvalidArgumentException("Can only unlock object opened through Robot Raconteur");
     }
     s->GetContext()->AsyncReleaseObjectLock(obj, RR_MOVE(handler), timeout);
@@ -2385,7 +2421,7 @@ void RobotRaconteurNode::ScopedMonitorLock::unlock()
         return;
     if (!locked)
     {
-        ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(node, Node, -1, "Node locked");
+        ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(node, Node, -1, "Monitor not locked");
         throw InvalidOperationException("Not locked");
     }
     this->GetNode()->MonitorExit(obj);

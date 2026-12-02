@@ -39,12 +39,18 @@ void ServiceFactory::SetNode(const RR_SHARED_PTR<RobotRaconteurNode>& node)
     this->node = node;
 }
 
+// Protects the lazy initialization of ServiceFactory::sdef in all factories
+static boost::mutex ServiceFactory_sdef_lock;
+
 RR_SHARED_PTR<ServiceDefinition> ServiceFactory::ServiceDef()
 {
+    boost::mutex::scoped_lock lock(ServiceFactory_sdef_lock);
     if (sdef == 0)
     {
-        sdef = RR_MAKE_SHARED<ServiceDefinition>();
-        sdef->FromString(DefString());
+        // Parse before publishing, so that other threads and a failed parse never see a partial definition
+        RR_SHARED_PTR<ServiceDefinition> sdef1 = RR_MAKE_SHARED<ServiceDefinition>();
+        sdef1->FromString(DefString());
+        sdef = sdef1;
     }
     return sdef;
 }

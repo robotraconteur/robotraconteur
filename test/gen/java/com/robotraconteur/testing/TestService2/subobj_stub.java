@@ -12,7 +12,7 @@ public class subobj_stub extends ServiceStub implements subobj, async_subobj {
     try {
     MessageElementUtil.addMessageElementDispose(rr_param, MessageElementUtil.<double[]>packArray("v",new double[] {v}));
     rr_me=rr_innerstub.functionCall("add_val",rr_param);
-    return (MessageElementUtil.<double[]>castDataAndDispose(rr_me))[0];
+    return (DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(rr_me), 1, false))[0];
     }
     finally {
     rr_param.delete();
@@ -46,7 +46,7 @@ public class subobj_stub extends ServiceStub implements subobj, async_subobj {
     }
     Double rr_ret;
     try {
-    rr_ret=(MessageElementUtil.<double[]>castDataAndDispose(ret))[0];
+    rr_ret=(DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(ret), 1, false))[0];
     } catch (RuntimeException err2) {
     rr_handler.action(0.0,err2);
     return;

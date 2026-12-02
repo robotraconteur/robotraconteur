@@ -491,3 +491,81 @@ int main(int argc, char* argv[])
 
     return RUN_ALL_TESTS();
 }
+
+TEST(RobDef, LineContinuationLineNumbers)
+{
+    // The lines joined by a line continuation were counted as one line, so every later line number was low
+    std::string def_text = "service example.continuation\n" // 1
+                           "\n"                             // 2
+                           "stdver 0.10\n"                  // 3
+                           "\n"                             // 4
+                           "constant double[] c {1, \\\n"   // 5
+                           " 2}\n"                          // 6
+                           "object O\n"                     // 7
+                           "function void f(double a, \\\n" // 8
+                           "  double b, \\\n"               // 9
+                           "  double c)\n"                  // 10
+                           "property double p\n"            // 11
+                           "end\n";                         // 12
+    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+    ASSERT_NO_THROW(def->FromString(def_text));
+    ASSERT_EQ(def->Objects.size(), 1u);
+    EXPECT_EQ(def->Objects[0]->ParseInfo.LineNumber, 7);
+    ASSERT_EQ(def->Objects[0]->Members.size(), 2u);
+
+    RR_SHARED_PTR<ServiceDefinition> def2 = RR_MAKE_SHARED<ServiceDefinition>();
+    try
+    {
+        def2->FromString(def_text + "struct S\nfield !bad\nend\n");
+        FAIL() << "Expected ServiceDefinitionParseException";
+    }
+    catch (ServiceDefinitionParseException& e)
+    {
+        EXPECT_EQ(e.ParseInfo.LineNumber, 14);
+    }
+}
+
+TEST(RobDef, RecursionCheckUsesQualifiedNames)
+{
+    // A pod or namedarray that contains a type with the same name from another service definition is not
+    // recursive
+    RR_SHARED_PTR<ServiceDefinition> def1 = RR_MAKE_SHARED<ServiceDefinition>();
+    ASSERT_NO_THROW(def1->FromString("service example.samename1\n\nstdver 0.10\n\n"
+                                     "pod A\nfield double x\nend\n\n"
+                                     "namedarray V\nfield double x\nfield double y\nend\n"));
+    RR_SHARED_PTR<ServiceDefinition> def2 = RR_MAKE_SHARED<ServiceDefinition>();
+    ASSERT_NO_THROW(def2->FromString("service example.samename2\n\nstdver 0.10\n\nimport example.samename1\n\n"
+                                     "pod A\nfield example.samename1.A a\nend\n\n"
+                                     "namedarray V\nfield example.samename1.V v\nfield double z\nend\n"));
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+    defs.push_back(def1);
+    defs.push_back(def2);
+    EXPECT_NO_THROW(VerifyServiceDefinitions(defs));
+    EXPECT_EQ(GetNamedArrayElementTypeAndCount(def2->NamedArrays.at(0), defs).get<1>(), 3u);
+
+    // Recursion is still detected
+    RR_SHARED_PTR<ServiceDefinition> def3 = RR_MAKE_SHARED<ServiceDefinition>();
+    ASSERT_NO_THROW(def3->FromString("service example.samename3\n\nstdver 0.10\n\n"
+                                     "pod A\nfield B b\nend\n\npod B\nfield A a\nend\n"));
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs3;
+    defs3.push_back(def3);
+    EXPECT_THROW(VerifyServiceDefinitions(defs3), ServiceDefinitionVerifyException);
+    RR_SHARED_PTR<ServiceDefinition> def4 = RR_MAKE_SHARED<ServiceDefinition>();
+    ASSERT_NO_THROW(def4->FromString("service example.samename4\n\nstdver 0.10\n\n"
+                                     "namedarray V\nfield W w\nend\n\nnamedarray W\nfield V v\nend\n"));
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs4;
+    defs4.push_back(def4);
+    EXPECT_THROW(VerifyServiceDefinitions(defs4), ServiceDefinitionVerifyException);
+}
+
+TEST(RobDef, EnumImplicitValueOverflow)
+{
+    // The implicit value after 2147483647 overflowed int32_t
+    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+    EXPECT_THROW(def->FromString("service example.enumoverflow\n\nstdver 0.10\n\nenum E\na = 2147483647,\nb\nend\n"),
+                 ServiceDefinitionParseException);
+    RR_SHARED_PTR<ServiceDefinition> def2 = RR_MAKE_SHARED<ServiceDefinition>();
+    ASSERT_NO_THROW(
+        def2->FromString("service example.enumoverflow\n\nstdver 0.10\n\nenum E\na = 2147483646,\nb\nend\n"));
+    EXPECT_EQ(def2->Enums.at(0)->Values.at(1).Value, 2147483647);
+}

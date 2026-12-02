@@ -48,7 +48,18 @@ public class Generator2Client<ReturnType> implements Generator2<ReturnType>
                 return;
             }
 
-            h.action((ReturnType)RobotRaconteurNode.s().unpackVarType(m), null);
+            ReturnType r;
+            try
+            {
+                r = (ReturnType)RobotRaconteurNode.s().unpackVarType(m);
+            }
+            catch (RuntimeException e)
+            {
+                // An unpack error must complete the call, not escape the director
+                h.action(null, e);
+                return;
+            }
+            h.action(r, null);
         }
     }
 

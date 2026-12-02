@@ -47,7 +47,7 @@ public class testroot3_stub extends ServiceStub implements testroot3, async_test
     rr_c_m6=new MultiDimArrayMemoryClient<boolean[]>(innerstub.getMultiDimArrayMemory("c_m6"));
     }
     public int get_readme() {
-    return (MessageElementUtil.<int[]>castDataAndDispose(rr_innerstub.propertyGet("readme")))[0];
+    return (DataTypeUtil.verifyArrayLength(MessageElementUtil.<int[]>castDataAndDispose(rr_innerstub.propertyGet("readme")), 1, false))[0];
     }
     public void set_writeme(int value) {
     MessageElement m=null;
@@ -60,7 +60,7 @@ public class testroot3_stub extends ServiceStub implements testroot3, async_test
     }
     }
     public int get_unknown_modifier() {
-    return (MessageElementUtil.<int[]>castDataAndDispose(rr_innerstub.propertyGet("unknown_modifier")))[0];
+    return (DataTypeUtil.verifyArrayLength(MessageElementUtil.<int[]>castDataAndDispose(rr_innerstub.propertyGet("unknown_modifier")), 1, false))[0];
     }
     public void set_unknown_modifier(int value) {
     MessageElement m=null;
@@ -73,7 +73,7 @@ public class testroot3_stub extends ServiceStub implements testroot3, async_test
     }
     }
     public testenum1 get_testenum1_prop() {
-    return testenum1.intToEnum((MessageElementUtil.<int[]>castDataAndDispose(rr_innerstub.propertyGet("testenum1_prop"))[0]));
+    return testenum1.intToEnum((DataTypeUtil.verifyArrayLength(MessageElementUtil.<int[]>castDataAndDispose(rr_innerstub.propertyGet("testenum1_prop")), 1, false)[0]));
     }
     public void set_testenum1_prop(testenum1 value) {
     MessageElement m=null;
@@ -255,7 +255,7 @@ public class testroot3_stub extends ServiceStub implements testroot3, async_test
     }
     }
     public CDouble get_c1() {
-    return (MessageElementUtil.<CDouble[]>castDataAndDispose(rr_innerstub.propertyGet("c1")))[0];
+    return (DataTypeUtil.verifyArrayLength(MessageElementUtil.<CDouble[]>castDataAndDispose(rr_innerstub.propertyGet("c1")), 1, false))[0];
     }
     public void set_c1(CDouble value) {
     MessageElement m=null;
@@ -333,7 +333,7 @@ public class testroot3_stub extends ServiceStub implements testroot3, async_test
     }
     }
     public CSingle get_c7() {
-    return (MessageElementUtil.<CSingle[]>castDataAndDispose(rr_innerstub.propertyGet("c7")))[0];
+    return (DataTypeUtil.verifyArrayLength(MessageElementUtil.<CSingle[]>castDataAndDispose(rr_innerstub.propertyGet("c7")), 1, false))[0];
     }
     public void set_c7(CSingle value) {
     MessageElement m=null;
@@ -411,7 +411,7 @@ public class testroot3_stub extends ServiceStub implements testroot3, async_test
     }
     }
     public boolean get_b1() {
-    return (MessageElementUtil.<boolean[]>castDataAndDispose(rr_innerstub.propertyGet("b1")))[0];
+    return (DataTypeUtil.verifyArrayLength(MessageElementUtil.<boolean[]>castDataAndDispose(rr_innerstub.propertyGet("b1")), 1, false))[0];
     }
     public void set_b1(boolean value) {
     MessageElement m=null;
@@ -586,23 +586,23 @@ public class testroot3_stub extends ServiceStub implements testroot3, async_test
     if (rr_me!=null) rr_me.delete();
     }
     }
-    public Generator2<testenum1[]> enum_generator1() {
+    public Generator2<int[]> enum_generator1() {
     vectorptr_messageelement rr_param=new vectorptr_messageelement();
     try {
     WrappedGeneratorClient generator_client = rr_innerstub.generatorFunctionCall("enum_generator1",rr_param);
-    return new Generator2Client<testenum1[]>(generator_client);
+    return new Generator2Client<int[]>(generator_client);
     }
     finally {
     rr_param.delete();
     }
     }
-    public Generator1<testenum1[],testenum1[]> enum_generator2(int a, int b) {
+    public Generator1<int[],int[]> enum_generator2(int a, int b) {
     vectorptr_messageelement rr_param=new vectorptr_messageelement();
     try {
     MessageElementUtil.addMessageElementDispose(rr_param,MessageElementUtil.<int[]>packArray("a",new int[] {a}));
     MessageElementUtil.addMessageElementDispose(rr_param,MessageElementUtil.<int[]>packArray("b",new int[] {b}));
     WrappedGeneratorClient generator_client = rr_innerstub.generatorFunctionCall("enum_generator2",rr_param);
-    return new Generator1Client<testenum1[],testenum1[]>(generator_client);
+    return new Generator1Client<int[],int[]>(generator_client);
     }
     finally {
     rr_param.delete();
@@ -692,7 +692,7 @@ public class testroot3_stub extends ServiceStub implements testroot3, async_test
     }
     Integer rr_ret;
     try {
-    rr_ret=(MessageElementUtil.<int[]>castDataAndDispose(value))[0];
+    rr_ret=(DataTypeUtil.verifyArrayLength(MessageElementUtil.<int[]>castDataAndDispose(value), 1, false))[0];
     } catch (RuntimeException err2) {
     rr_handler.action((int)0,err2);
     return;
@@ -738,7 +738,7 @@ public class testroot3_stub extends ServiceStub implements testroot3, async_test
     }
     Integer rr_ret;
     try {
-    rr_ret=(MessageElementUtil.<int[]>castDataAndDispose(value))[0];
+    rr_ret=(DataTypeUtil.verifyArrayLength(MessageElementUtil.<int[]>castDataAndDispose(value), 1, false))[0];
     } catch (RuntimeException err2) {
     rr_handler.action((int)0,err2);
     return;
@@ -784,7 +784,7 @@ public class testroot3_stub extends ServiceStub implements testroot3, async_test
     }
     testenum1 rr_ret;
     try {
-    rr_ret=testenum1.intToEnum((MessageElementUtil.<int[]>castDataAndDispose(value)[0]));
+    rr_ret=testenum1.intToEnum((DataTypeUtil.verifyArrayLength(MessageElementUtil.<int[]>castDataAndDispose(value), 1, false)[0]));
     } catch (RuntimeException err2) {
     rr_handler.action(null,err2);
     return;
@@ -1428,7 +1428,7 @@ public class testroot3_stub extends ServiceStub implements testroot3, async_test
     }
     CDouble rr_ret;
     try {
-    rr_ret=(MessageElementUtil.<CDouble[]>castDataAndDispose(value))[0];
+    rr_ret=(DataTypeUtil.verifyArrayLength(MessageElementUtil.<CDouble[]>castDataAndDispose(value), 1, false))[0];
     } catch (RuntimeException err2) {
     rr_handler.action(new CDouble(0.0,0.0),err2);
     return;
@@ -1704,7 +1704,7 @@ public class testroot3_stub extends ServiceStub implements testroot3, async_test
     }
     CSingle rr_ret;
     try {
-    rr_ret=(MessageElementUtil.<CSingle[]>castDataAndDispose(value))[0];
+    rr_ret=(DataTypeUtil.verifyArrayLength(MessageElementUtil.<CSingle[]>castDataAndDispose(value), 1, false))[0];
     } catch (RuntimeException err2) {
     rr_handler.action(new CSingle((float)0.0,(float)0.0),err2);
     return;
@@ -1980,7 +1980,7 @@ public class testroot3_stub extends ServiceStub implements testroot3, async_test
     }
     Boolean rr_ret;
     try {
-    rr_ret=(MessageElementUtil.<boolean[]>castDataAndDispose(value))[0];
+    rr_ret=(DataTypeUtil.verifyArrayLength(MessageElementUtil.<boolean[]>castDataAndDispose(value), 1, false))[0];
     } catch (RuntimeException err2) {
     rr_handler.action(false,err2);
     return;
@@ -2454,7 +2454,7 @@ public class testroot3_stub extends ServiceStub implements testroot3, async_test
     rr_handler.action(null);
     }
     }
-    public void async_enum_generator1(Action2<Generator2<testenum1[]>, RuntimeException> rr_handler,int rr_timeout)
+    public void async_enum_generator1(Action2<Generator2<int[]>, RuntimeException> rr_handler,int rr_timeout)
     {
     vectorptr_messageelement rr_param=new vectorptr_messageelement();
     try {
@@ -2467,17 +2467,17 @@ public class testroot3_stub extends ServiceStub implements testroot3, async_test
     protected class rrend_async_enum_generator1 implements Action3<WrappedGeneratorClient, RuntimeException, Object> {
     public void action(WrappedGeneratorClient ret, RuntimeException err, Object param)
     {
-    Action2<Generator2<testenum1[]>,RuntimeException> rr_handler=(Action2<Generator2<testenum1[]>,RuntimeException>)param;
+    Action2<Generator2<int[]>,RuntimeException> rr_handler=(Action2<Generator2<int[]>,RuntimeException>)param;
     if (err!=null)
     {
     rr_handler.action(null,err);
     return;
     }
-    Generator2Client< testenum1[]> rr_ret=new Generator2Client< testenum1[]>(ret);
+    Generator2Client< int[]> rr_ret=new Generator2Client< int[]>(ret);
     rr_handler.action(rr_ret,null);
     }
     }
-    public void async_enum_generator2(int a, int b,Action2<Generator1<testenum1[],testenum1[]>, RuntimeException> rr_handler,int rr_timeout)
+    public void async_enum_generator2(int a, int b,Action2<Generator1<int[],int[]>, RuntimeException> rr_handler,int rr_timeout)
     {
     vectorptr_messageelement rr_param=new vectorptr_messageelement();
     try {
@@ -2492,13 +2492,13 @@ public class testroot3_stub extends ServiceStub implements testroot3, async_test
     protected class rrend_async_enum_generator2 implements Action3<WrappedGeneratorClient, RuntimeException, Object> {
     public void action(WrappedGeneratorClient ret, RuntimeException err, Object param)
     {
-    Action2<Generator1<testenum1[],testenum1[]>,RuntimeException> rr_handler=(Action2<Generator1<testenum1[],testenum1[]>,RuntimeException>)param;
+    Action2<Generator1<int[],int[]>,RuntimeException> rr_handler=(Action2<Generator1<int[],int[]>,RuntimeException>)param;
     if (err!=null)
     {
     rr_handler.action(null,err);
     return;
     }
-    Generator1Client< testenum1[],testenum1[]> rr_ret=new Generator1Client< testenum1[],testenum1[]>(ret);
+    Generator1Client< int[],int[]> rr_ret=new Generator1Client< int[],int[]>(ret);
     rr_handler.action(rr_ret,null);
     }
     }

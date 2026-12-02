@@ -299,7 +299,9 @@ void OpenSSLAuthContext::InitCA(const boost::shared_ptr<boost::asio::ssl::contex
 
         if (root_cert != NULL)
         {
+            // The store takes its own reference
             X509_STORE_add_cert(store, root_cert);
+            X509_free(root_cert);
         }
     }
 
@@ -314,7 +316,9 @@ void OpenSSLAuthContext::InitCA(const boost::shared_ptr<boost::asio::ssl::contex
 
         if (root_cert != NULL)
         {
+            // The store takes its own reference
             X509_STORE_add_cert(store, root_cert);
+            X509_free(root_cert);
         }
     }
 }
@@ -353,6 +357,7 @@ void OpenSSLAuthContext::LoadPKCS12FromFile(boost::string_ref fname)
 
     if (!PKCS12_parse(p12, "", &pkey, &cert, &ca))
     {
+        PKCS12_free(p12);
         throw ResourceNotFoundException("Could not load certificate file");
     }
     PKCS12_free(p12);
@@ -368,61 +373,75 @@ void OpenSSLAuthContext::LoadPKCS12FromFile(boost::string_ref fname)
         throw ResourceNotFoundException("Could not load certificate file");
     }
 
-    server_context = RR_MAKE_SHARED<boost::asio::ssl::context>(ROBOTRACONTEUR_BOOST_ASIO_TLS_METHOD);
-    server_context->set_options(boost::asio::ssl::context::no_sslv2 | boost::asio::ssl::context::no_sslv3 |
-                                boost::asio::ssl::context::no_compression);
-
-    InitCA(server_context);
-
-    server_context->set_verify_callback(
-        boost::bind(&detail::OpenSSLSupport::verify_callback, RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2)));
-
+    // Build both contexts before storing either. If the key or a certificate is rejected, nothing is committed: the
+    // node still reports no certificate loaded and the load can be retried
     bool error = false;
 
-    if (SSL_CTX_use_PrivateKey(server_context->native_handle(), pkey) != 1)
+    boost::shared_ptr<boost::asio::ssl::context> server_context1 =
+        RR_MAKE_SHARED<boost::asio::ssl::context>(ROBOTRACONTEUR_BOOST_ASIO_TLS_METHOD);
+    server_context1->set_options(boost::asio::ssl::context::no_sslv2 | boost::asio::ssl::context::no_sslv3 |
+                                 boost::asio::ssl::context::no_compression);
+
+    InitCA(server_context1);
+
+    server_context1->set_verify_callback(
+        boost::bind(&detail::OpenSSLSupport::verify_callback, RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2)));
+
+    if (SSL_CTX_use_PrivateKey(server_context1->native_handle(), pkey) != 1)
         error = true;
-    if (SSL_CTX_use_certificate(server_context->native_handle(), cert) != 1)
+    if (SSL_CTX_use_certificate(server_context1->native_handle(), cert) != 1)
         error = true;
 
     for (i = 0; i < sk_X509_num(ca); i++)
     {
-        X509* stack_item = sk_X509_value(ca, i);
-        if (SSL_CTX_add_extra_chain_cert(server_context->native_handle(), stack_item) != 1)
+        X509* stack_item = X509_dup(sk_X509_value(ca, i));
+        if (SSL_CTX_add_extra_chain_cert(server_context1->native_handle(), stack_item) != 1)
         {
+            X509_free(stack_item);
             error = true;
             break;
         }
     }
 
-    if (!client_context)
+    // Always build a new client context: one created earlier by GetClientCredentials has no node certificate, so
+    // outgoing TLS connections would never present it
+    boost::shared_ptr<boost::asio::ssl::context> client_context1 =
+        RR_MAKE_SHARED<boost::asio::ssl::context>(ROBOTRACONTEUR_BOOST_ASIO_TLS_METHOD);
+    client_context1->set_options(boost::asio::ssl::context::no_sslv2 | boost::asio::ssl::context::no_sslv3 |
+                                 boost::asio::ssl::context::no_compression);
+    client_context1->set_verify_mode(boost::asio::ssl::context::verify_peer);
+    client_context1->set_verify_callback(
+        boost::bind(&detail::OpenSSLSupport::verify_callback, RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2)));
+
+    InitCA(client_context1);
+
+    if (SSL_CTX_use_PrivateKey(client_context1->native_handle(), pkey) != 1)
+        error = true;
+    if (SSL_CTX_use_certificate(client_context1->native_handle(), cert) != 1)
+        error = true;
+
+    for (i = 0; i < sk_X509_num(ca); i++)
     {
-        client_context = RR_MAKE_SHARED<boost::asio::ssl::context>(ROBOTRACONTEUR_BOOST_ASIO_TLS_METHOD);
-        client_context->set_options(boost::asio::ssl::context::no_sslv2 | boost::asio::ssl::context::no_sslv3 |
-                                    boost::asio::ssl::context::no_compression);
-        client_context->set_verify_mode(boost::asio::ssl::context::verify_peer);
-        client_context->set_verify_callback(boost::bind(&detail::OpenSSLSupport::verify_callback,
-                                                        RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2)));
-
-        InitCA(client_context);
-
-        if (SSL_CTX_use_PrivateKey(client_context->native_handle(), (pkey)) != 1)
-            error = true;
-        if (SSL_CTX_use_certificate(client_context->native_handle(), X509_dup(cert)) != 1)
-            error = true;
-
-        for (i = 0; i < sk_X509_num(ca); i++)
+        X509* stack_item = X509_dup(sk_X509_value(ca, i));
+        if (SSL_CTX_add_extra_chain_cert(client_context1->native_handle(), stack_item) != 1)
         {
-            X509* stack_item = X509_dup(sk_X509_value(ca, i));
-            if (SSL_CTX_add_extra_chain_cert(client_context->native_handle(), stack_item) != 1)
-            {
-                error = true;
-                break;
-            }
+            X509_free(stack_item);
+            error = true;
+            break;
         }
     }
 
+    // The contexts hold their own references to the key and certificates
+    EVP_PKEY_free(pkey);
+    X509_free(cert);
+    if (ca)
+        sk_X509_pop_free(ca, X509_free);
+
     if (error)
         throw ResourceNotFoundException("Could not load certificate file");
+
+    server_context = server_context1;
+    client_context = client_context1;
 #else
     throw ResourceNotFoundException("Could not load certificate file");
 #endif

@@ -43,7 +43,7 @@ public class sub3_skel extends ServiceSkel {
     }
     if(membername.equals( "data3"))
     {
-    obj.set_data3((MessageElementUtil.<double[]>castDataAndDispose(m))[0]);
+    obj.set_data3((DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(m), 1, false))[0]);
     return;
     }
     throw new MemberNotFoundException("Member not found");
@@ -51,7 +51,7 @@ public class sub3_skel extends ServiceSkel {
     public MessageElement callFunction(String rr_membername, vectorptr_messageelement rr_m) {
     if(rr_membername.equals( "add"))
     {
-    double d=(MessageElementUtil.<double[]>castDataAndDispose(vectorptr_messageelement_util.findElement(rr_m,"d")))[0];
+    double d=(DataTypeUtil.verifyArrayLength(MessageElementUtil.<double[]>castDataAndDispose(vectorptr_messageelement_util.findElement(rr_m,"d")), 1, false))[0];
     double rr_ret=obj.add(d);
     return MessageElementUtil.<double[]>packArray("return",new double[] {rr_ret});
     }

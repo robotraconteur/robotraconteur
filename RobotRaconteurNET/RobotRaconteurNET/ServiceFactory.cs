@@ -26,15 +26,21 @@ namespace RobotRaconteur
 public abstract class ServiceFactory
 {
     private ServiceDefinition sdef = null;
+    private readonly object sdef_lock = new object();
 
     public ServiceDefinition ServiceDef()
     {
-        if (sdef == null)
+        lock (sdef_lock)
         {
-            sdef = new ServiceDefinition();
-            sdef.FromString(DefString());
+            if (sdef == null)
+            {
+                // Parse before publishing, so that other threads and a failed parse never see a partial definition
+                var sdef1 = new ServiceDefinition();
+                sdef1.FromString(DefString());
+                sdef = sdef1;
+            }
+            return sdef;
         }
-        return sdef;
     }
 
     public string RemovePath(string path)

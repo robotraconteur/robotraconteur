@@ -2753,7 +2753,7 @@ boost::intrusive_ptr<RRBaseArray> PackToRRArray(PyObject* array_, const boost::s
             else if (type1->ArrayLength.at(0) != 0)
             {
                 if (type1->ArrayLength.at(0) < boost::numeric_cast<int32_t>(bytearray_size))
-                    throw DataTypeException("Array to long for PackToRRArray");
+                    throw DataTypeException("Array too long for PackToRRArray");
             }
         }
 
@@ -2878,11 +2878,42 @@ PyObject* UnpackFromRRArray(const boost::intrusive_ptr<RRBaseArray>& rrarray,
     return UnpackFromRRArray_numpy(rrarray, type1);
 }
 
+// numpy arrays may be in non-native byte order (for example dtype '>f8' from np.frombuffer on a little-endian host).
+// The packers copy raw bytes, so convert such an array to native order first. Returns a new reference, or NULL with
+// no conversion needed
+static PyObject* PythonTypeSupport_NativeByteOrder(PyArrayObject* array)
+{
+    if (PyArray_ISNOTSWAPPED(array))
+    {
+        return NULL;
+    }
+    PyArray_Descr* native_descr = PyArray_DescrNewByteorder(PyArray_DESCR(array), NPY_NATIVE);
+    if (!native_descr)
+    {
+        PyErr_Clear();
+        throw DataTypeException("Could not convert numpy array to native byte order");
+    }
+    // PyArray_CastToType steals the reference to native_descr
+    PyObject* ret = PyArray_CastToType(array, native_descr, PyArray_ISFORTRAN(array));
+    if (!ret)
+    {
+        PyErr_Clear();
+        throw DataTypeException("Could not convert numpy array to native byte order");
+    }
+    return ret;
+}
+
 boost::intrusive_ptr<RRBaseArray> PackToRRArray_numpy(PyObject* array_, const boost::shared_ptr<TypeDefinition>& type1,
                                                       boost::intrusive_ptr<RRBaseArray> destrrarray)
 {
     if (!PyArray_Check(array_))
         throw DataTypeException("numpy array expected");
+
+    PyAutoPtr<PyObject> native_array(PythonTypeSupport_NativeByteOrder((PyArrayObject*)array_));
+    if (native_array.get())
+    {
+        array_ = native_array.get();
+    }
 
     PyArrayObject* array1 = (PyArrayObject*)array_;
 
@@ -3065,6 +3096,11 @@ boost::intrusive_ptr<MessageElementNestedElementList> PackToRRMultiDimArray_nump
 {
     if (PyArray_Check(array_))
     {
+        PyAutoPtr<PyObject> native_array(PythonTypeSupport_NativeByteOrder((PyArrayObject*)array_));
+        if (native_array.get())
+        {
+            array_ = native_array.get();
+        }
         PyArrayObject* array1 = (PyArrayObject*)array_;
         int ndim = PyArray_NDIM(array1);
         npy_intp* dims1 = PyArray_SHAPE(array1);

@@ -1,5 +1,23 @@
 namespace RobotRaconteur
 {
+
+%typemap("javacode") TimeSpec
+%{
+
+// operator== is renamed to equals(TimeSpec), an overload; override equals(Object) and hashCode so that equal
+// TimeSpec values compare equal through Object references and work as keys in hash maps and sets
+@Override public boolean equals(Object o)
+{
+	if (!(o instanceof TimeSpec)) return false;
+	return equals((TimeSpec)o);
+}
+
+@Override public int hashCode()
+{
+	return 31 * Long.hashCode(getSeconds()) + getNanoseconds();
+}
+%}
+
 class TimeSpec
 {
 public:

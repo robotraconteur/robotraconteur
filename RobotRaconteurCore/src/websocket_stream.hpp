@@ -1119,7 +1119,7 @@ class websocket_stream : private boost::noncopyable
     {
         size_t count = boost::asio::buffer_size(buffer);
 
-        // Clip data at 16 KB
+        // Clip data at 64 KB (the largest 16-bit frame length)
         if (count > std::numeric_limits<uint16_t>::max())
         {
             count = std::numeric_limits<uint16_t>::max();
@@ -1387,16 +1387,16 @@ class websocket_stream : private boost::noncopyable
         if (recv_en_mask1)
             header2_len += 4;
 
-        if (count1 == 0 && !recv_en_mask1)
-        {
-            boost::system::error_code ec1;
-            handler(ec1, 0);
-            return;
-        }
-
         recv_frame_opcode = opcode_recv1;
         recv_frame_en_mask = recv_en_mask1;
         recv_frame_pos = 0;
+
+        if (count1 == 0 && !recv_en_mask1)
+        {
+            recv_frame_length = 0;
+            async_read_empty_frame(buf, handler);
+            return;
+        }
 
         if (header2_len > 0)
         {
@@ -1496,7 +1496,9 @@ class websocket_stream : private boost::noncopyable
 #if !BOOST_ENDIAN_BIG_BYTE
             std::reverse(recv_header2.data(), recv_header2.data() + 2);
 #endif
-            uint16_t r_len = *reinterpret_cast<uint16_t*>(recv_header2.data());
+            // memcpy: recv_header2 has no alignment guarantee for a direct uint16_t/uint64_t load
+            uint16_t r_len = 0;
+            memcpy(&r_len, recv_header2.data(), sizeof(r_len));
             recv_frame_length = r_len;
             if (en_mask)
             {
@@ -1508,12 +1510,19 @@ class websocket_stream : private boost::noncopyable
 #if !BOOST_ENDIAN_BIG_BYTE
             std::reverse(recv_header2.data(), recv_header2.data() + 8);
 #endif
-            uint64_t r_len = *reinterpret_cast<uint64_t*>(recv_header2.data());
+            uint64_t r_len = 0;
+            memcpy(&r_len, recv_header2.data(), sizeof(r_len));
             recv_frame_length = r_len;
             if (en_mask)
             {
                 memcpy(recv_frame_mask.data(), recv_header2.data() + 8, 4);
             }
+        }
+
+        if (recv_frame_length == 0)
+        {
+            async_read_empty_frame(buf, handler);
+            return;
         }
 
         if (recv_frame_opcode != WebSocketOpcode_continuation && recv_frame_opcode != DataFrameType)
@@ -1552,6 +1561,24 @@ class websocket_stream : private boost::noncopyable
                                                    boost::asio::placeholders::bytes_transferred,
                                                    boost::asio::placeholders::error, buf, boost::protect(handler)));
         }
+    }
+
+    // A frame with no payload. Completing the read with 0 bytes would look like the connection closing, so handle
+    // a control frame (ping, pong, close) directly and skip an empty data frame, then read the next frame
+    void async_read_empty_frame(boost::asio::mutable_buffer buf,
+                                boost::function<void(const boost::system::error_code&, std::size_t)> handler)
+    {
+        if (recv_frame_opcode != WebSocketOpcode_continuation && recv_frame_opcode != DataFrameType)
+        {
+            async_read_some6(0, boost::system::error_code(), boost::shared_array<uint8_t>(), 0, 0, buf, handler);
+            return;
+        }
+
+        recv_frame_pos = 0;
+        recv_frame_length = 0;
+        recv_frame_opcode = 0;
+        recv_frame_en_mask = false;
+        async_read_some2(buf, handler);
     }
 
     void async_read_some5(size_t n, const boost::system::error_code& ec, boost::asio::mutable_buffer buf,
@@ -1612,6 +1639,16 @@ class websocket_stream : private boost::noncopyable
         }
 
         uint8_t opcode = recv_frame_opcode;
+        if (recv_frame_en_mask)
+        {
+            // A masked control frame's payload is masked like a data frame's (RFC 6455 5.3). Unmask it so a pong
+            // echoes the ping's application data
+            uint8_t* op_data = op_buf.get();
+            for (size_t i = 0; i < op_len; i++)
+            {
+                op_data[i] = op_data[i] ^ recv_frame_mask[i % 4];
+            }
+        }
         recv_frame_pos = 0;
         recv_frame_length = 0;
         recv_frame_opcode = 0;

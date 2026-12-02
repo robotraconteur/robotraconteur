@@ -787,7 +787,8 @@ import java.util.*;
 
 		if (data instanceof Number || data instanceof byte[] || data instanceof short[] || data instanceof int[] || data instanceof long[]
 			|| data instanceof double[] || data instanceof float[]
-		    || data instanceof UnsignedByte || data instanceof UnsignedBytes || data instanceof UnsignedInt || data instanceof UnsignedInts
+		    || data instanceof UnsignedByte || data instanceof UnsignedBytes || data instanceof UnsignedShort || data instanceof UnsignedShorts
+			|| data instanceof UnsignedInt || data instanceof UnsignedInts
 			|| data instanceof UnsignedLong || data instanceof UnsignedLongs || data instanceof CDouble || data instanceof CDouble[]
 			|| data instanceof CSingle || data instanceof CSingle[] || data instanceof Boolean || data instanceof boolean[]
 			 )
@@ -1177,6 +1178,25 @@ import java.util.*;
 	}
 
 
+	// Give the client listener the stub once the connection completes, as connectService does
+	private static Action2<Object,RuntimeException> asyncConnectServiceSetListenerStub(final ClientServiceListenerDirectorJava listener2, final Action2<Object,RuntimeException> handler)
+	{
+		if (listener2 == null)
+		{
+			return handler;
+		}
+		return new Action2<Object,RuntimeException>() {
+			public void action(Object stub, RuntimeException err)
+			{
+				if (stub instanceof ServiceStub)
+				{
+					listener2.stub = (ServiceStub)stub;
+				}
+				handler.action(stub, err);
+			}
+		};
+	}
+
 	public final void asyncConnectService(String url, String username, Map<String, Object> credentials, Action3<ServiceStub, ClientServiceListenerEventType, Object> listener, String objecttype, Action2<Object,RuntimeException> handler)
   {
 	  asyncConnectService(url,username,credentials,listener,objecttype,handler,-1);
@@ -1207,7 +1227,7 @@ import java.util.*;
 
 			if (objecttype==null) objecttype="";
 
-			AsyncStubReturnDirectorImpl<Object> h=new AsyncStubReturnDirectorImpl<Object>(handler);
+			AsyncStubReturnDirectorImpl<Object> h=new AsyncStubReturnDirectorImpl<Object>(asyncConnectServiceSetListenerStub(listener2, handler));
 			int id1=RRObjectHeap.addObject(h);
 
 			_AsyncConnectService(url, username, credentials2, listener2, objecttype,timeout,h,id1);
@@ -1249,7 +1269,7 @@ import java.util.*;
 
 			if (objecttype==null) objecttype="";
 
-			AsyncStubReturnDirectorImpl<Object> h=new AsyncStubReturnDirectorImpl<Object>(handler);
+			AsyncStubReturnDirectorImpl<Object> h=new AsyncStubReturnDirectorImpl<Object>(asyncConnectServiceSetListenerStub(listener2, handler));
 			int id1=RRObjectHeap.addObject(h);
 
 			vectorstring url1=new vectorstring();

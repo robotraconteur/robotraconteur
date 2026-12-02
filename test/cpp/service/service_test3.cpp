@@ -247,8 +247,9 @@ class ServerContextSendStub : public ServerContext
 {
   public:
     bool fail_send;
+    bool complete_send;
     ServerContextSendStub(const RR_SHARED_PTR<ServiceFactory>& f, const RR_SHARED_PTR<RobotRaconteurNode>& node)
-        : ServerContext(f, node), fail_send(false)
+        : ServerContext(f, node), fail_send(false), complete_send(false)
     {}
     using ServerContext::AsyncSendMessage;
     RR_OVIRTUAL void AsyncSendMessage(
@@ -260,6 +261,9 @@ class ServerContextSendStub : public ServerContext
         RR_UNUSED(callback);
         if (fail_send)
             throw ConnectionException("Not connected");
+        // The transport reports a successful send with a null error
+        if (complete_send)
+            callback(RR_SHARED_PTR<RobotRaconteurException>());
     }
 };
 
@@ -304,6 +308,28 @@ TEST(ServiceTest3Node, CallbackRequestSendThrowDoesNotInvokeHandler)
     boost::this_thread::sleep(boost::posix_time::milliseconds(500));
     EXPECT_EQ(count->load(), 0);
 
+    node->Shutdown();
+}
+
+TEST(ServiceTest3Node, CallbackRequestSendSuccessDoesNotInvokeHandler)
+{
+    // A successful send must not complete the request: the handler waits for the CallbackCallRet
+    RR_SHARED_PTR<RobotRaconteurNode> node = ServerContextSendStub_node();
+    RR_SHARED_PTR<boost::atomic<int> > count = RR_MAKE_SHARED<boost::atomic<int> >(0);
+    {
+        RR_SHARED_PTR<ServerContextSendStub> c = RR_MAKE_SHARED<ServerContextSendStub>(
+            node->GetServiceType("com.robotraconteur.testing.TestService5"), node);
+        c->complete_send = true;
+        RR_INTRUSIVE_PTR<MessageEntry> m = CreateMessageEntry(MessageEntryType_CallbackCallReq, "cb");
+        c->AsyncProcessCallbackRequest(
+            m, 1,
+            boost::bind(&ServerContextSendStub_handler, count, RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2)),
+            10000);
+        boost::this_thread::sleep(boost::posix_time::milliseconds(200));
+        EXPECT_EQ(count->load(), 0);
+        c->Close();
+        EXPECT_EQ(count->load(), 1);
+    }
     node->Shutdown();
 }
 

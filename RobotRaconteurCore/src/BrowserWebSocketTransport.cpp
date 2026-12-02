@@ -217,7 +217,10 @@ void BrowserWebSocketTransport::PeriodicCleanupTask()
             }
         }
         catch (std::exception&)
-        {}
+        {
+            // Skip the entry, or the loop would retry it forever
+            ++e;
+        }
     }
 }
 
@@ -287,6 +290,8 @@ BrowserWebSocketTransportConnection::BrowserWebSocketTransportConnection(
     this->HeartbeatPeriod = parent->GetDefaultHeartbeatPeriod();
     this->max_message_size = parent->GetMaxMessageSize();
     this->closing = false;
+    // No WebSocket yet: Close() and the read/write functions test the handle
+    this->socket = -1;
 }
 
 EM_BOOL websocket_open_callback_func(int eventType, const EmscriptenWebSocketOpenEvent* websocketEvent, void* userData)
@@ -459,6 +464,8 @@ void BrowserWebSocketTransportConnection::AsyncConnect(
 
     )
     {
+        // Delete the socket created above; nothing else references it yet
+        invalidate_websocket();
         throw ConnectionException("Could not configure WebSocket callbacks");
     }
 

@@ -141,6 +141,10 @@ void Endpoint::PeriodicCleanupTask() {}
 
 void Endpoint::CheckEndpointCapabilityMessage(const RR_INTRUSIVE_PTR<Message>& m)
 {
+    // Nothing to answer. entries.at(0) below would throw before the reply entry exists
+    if (m->entries.empty())
+        return;
+
     uint32_t capability = 0;
     RR_INTRUSIVE_PTR<MessageEntry> e;
 

@@ -54,7 +54,13 @@ void RobotRaconteurNodeSetup::DoSetup(const RR_SHARED_PTR<RobotRaconteurNode>& n
 
     std::string node_name = config->GetOptionOrDefaultAsString("nodename");
     std::string node_id = config->GetOptionOrDefaultAsString("nodeid", "");
-    uint16_t tcp_port = boost::numeric_cast<uint16_t>(config->GetOptionOrDefaultAsInt("tcp-port"));
+    int32_t tcp_port_option = config->GetOptionOrDefaultAsInt("tcp-port");
+    if (tcp_port_option < 0 || tcp_port_option > std::numeric_limits<uint16_t>::max())
+    {
+        ROBOTRACONTEUR_LOG_ERROR_COMPONENT(node, NodeSetup, -1, "Invalid tcp-port specified: " << tcp_port_option);
+        throw InvalidArgumentException("tcp-port must be between 0 and 65535");
+    }
+    uint16_t tcp_port = static_cast<uint16_t>(tcp_port_option);
 
     ROBOTRACONTEUR_LOG_INFO_COMPONENT(node, NodeSetup, -1,
                                       "Setting up RobotRaconteurNode version " << node->GetRobotRaconteurVersion()

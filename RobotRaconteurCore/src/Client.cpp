@@ -31,6 +31,10 @@
 #include <boost/range/adaptors.hpp>
 #include <boost/range/algorithm.hpp>
 #include <boost/foreach.hpp>
+#ifndef ROBOTRACONTEUR_EMSCRIPTEN
+// (the single-threaded emscripten build gets thread_specific_ptr from RobotRaconteurEmscripten.h)
+#include <boost/thread/tss.hpp>
+#endif
 
 #undef SendMessage
 
@@ -333,6 +337,27 @@ void ClientContext::AsyncFindObjRef(
 
     if (stub)
     {
+        if (!objecttype2.empty() && stub->RRType() != objecttype2)
+        {
+            // A typed lookup must check the requested type against the cached stub, as a fresh lookup does
+            lock.unlock();
+            lock2.unlock();
+            try
+            {
+                VerifyObjectImplements(stub->RRType(), objecttype2);
+            }
+            catch (std::exception& err)
+            {
+                ROBOTRACONTEUR_LOG_DEBUG_COMPONENT_PATH(node, Client, GetLocalEndpoint(), path, "",
+                                                        "Cached stub of type "
+                                                            << stub->RRType() << " does not implement " << objecttype2);
+                RR_SHARED_PTR<RobotRaconteurException> err1 =
+                    RobotRaconteurExceptionUtil::ExceptionToSharedPtr(err, MessageErrorType_ServiceError);
+                RobotRaconteurNode::TryPostToThreadPool(node, boost::bind(handler, RR_SHARED_PTR<RRObject>(), err1),
+                                                        true);
+                return;
+            }
+        }
         ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(node, Client, GetLocalEndpoint(), path, "", "Returning cached stub");
         RobotRaconteurNode::TryPostToThreadPool(
             node, boost::bind(handler, rr_cast<RRObject>(stub), RR_SHARED_PTR<RobotRaconteurException>()), true);
@@ -1265,6 +1290,11 @@ void ClientContext::MessageEntryReceived(const RR_INTRUSIVE_PTR<MessageEntry>& m
                     t->timer->TryStop();
 
                 t->evt->Set();
+
+                // Claim the request in the same locked section that finds it. A timeout or send error that runs
+                // between here and the handler call would otherwise also find it and invoke the handler
+                if (t->handler)
+                    outstanding_requests.erase(e1);
             }
             catch (std::exception&)
             {
@@ -1280,7 +1310,6 @@ void ClientContext::MessageEntryReceived(const RR_INTRUSIVE_PTR<MessageEntry>& m
 
                         {
                             boost::mutex::scoped_lock lock(outstanding_requests_lock);
-                            outstanding_requests.erase(requestid);
 
                             try
                             {
@@ -1437,27 +1466,37 @@ void ClientContext::MessageEntryReceived(const RR_INTRUSIVE_PTR<MessageEntry>& m
             ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(node, Client, GetLocalEndpoint(), m->ServicePath, m->MemberName,
                                                     "Service path released by service, destroying stubs");
 
-            boost::mutex::scoped_lock lock(stubs_lock);
             MessageStringPtr& path = m->ServicePath;
-            std::vector<std::string> objkeys;
-            BOOST_FOREACH (const MessageStringPtr& ee, stubs | boost::adaptors::map_keys)
+            // Close the stubs and call the listener after stubs_lock is released: both run user code that may
+            // use this client
+            std::vector<RR_SHARED_PTR<ServiceStub> > released_stubs;
             {
-                std::string path_str2 = path.str().to_string() + ".";
-                if (path == ee || boost::starts_with(ee.str(), path_str2))
+                boost::mutex::scoped_lock lock(stubs_lock);
+                std::vector<std::string> objkeys;
+                BOOST_FOREACH (const MessageStringPtr& ee, stubs | boost::adaptors::map_keys)
                 {
-                    objkeys.push_back(RR_MOVE(ee.str().to_string()));
+                    std::string path_str2 = path.str().to_string() + ".";
+                    if (path == ee || boost::starts_with(ee.str(), path_str2))
+                    {
+                        objkeys.push_back(RR_MOVE(ee.str().to_string()));
+                    }
                 }
-            }
 
-            BOOST_FOREACH (std::string& path1, objkeys)
-            {
-                try
+                BOOST_FOREACH (std::string& path1, objkeys)
                 {
                     RR_UNORDERED_MAP<MessageStringPtr, RR_SHARED_PTR<ServiceStub> >::iterator e1 = stubs.find(path1);
                     if (e1 == stubs.end())
                         continue;
-                    e1->second->RRClose();
+                    released_stubs.push_back(e1->second);
                     stubs.erase(e1);
+                }
+            }
+
+            BOOST_FOREACH (RR_SHARED_PTR<ServiceStub>& stub1, released_stubs)
+            {
+                try
+                {
+                    stub1->RRClose();
                 }
                 catch (std::exception&)
                 {}
@@ -2061,8 +2100,9 @@ void ClientContext::AsyncConnectService5(
         }
         catch (std::exception& err)
         {
+            // e is null on this path
             ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(node, Client, GetLocalEndpoint(),
-                                               "AsyncConnectService failed: " << e->what());
+                                               "AsyncConnectService failed: " << err.what());
             detail::InvokeHandlerWithException(node, handler, err, MessageErrorType_ServiceError);
 
             AsyncClose(&ClientContext_empty_handler);
@@ -2483,23 +2523,21 @@ void ClientContext::AsyncClose1(const RR_INTRUSIVE_PTR<MessageEntry>& m,
 
         // TODO fix this...
 
-        {
-            boost::mutex::scoped_lock lock(stubs_lock);
-            BOOST_FOREACH (RR_SHARED_PTR<ServiceStub>& s, stubs | boost::adaptors::map_values)
-            {
-                try
-                {
-                    s->RRClose();
-                }
-                catch (std::exception&)
-                {}
-            }
-        }
-
+        // Take the stubs and close them outside stubs_lock: a wrapped stub's RRClose takes the Python GIL, and a
+        // Python thread holding the GIL takes stubs_lock in AsyncFindObjRef
         RR_UNORDERED_MAP<MessageStringPtr, RR_SHARED_PTR<ServiceStub> > stubs_temp_storage;
         {
             boost::mutex::scoped_lock lock(stubs_lock);
             stubs.swap(stubs_temp_storage);
+        }
+        BOOST_FOREACH (RR_SHARED_PTR<ServiceStub>& s, stubs_temp_storage | boost::adaptors::map_values)
+        {
+            try
+            {
+                s->RRClose();
+            }
+            catch (std::exception&)
+            {}
         }
         {
             boost::mutex::scoped_lock lock(outstanding_requests_lock);
@@ -2550,9 +2588,7 @@ void ClientContext::AsyncSendPipeMessage(
 
         mm->entries.push_back(m);
 
-        boost::function<void(const RR_SHARED_PTR<RobotRaconteurException>&)> h =
-            boost::bind(&rr_context_emptyhandler, RR_BOOST_PLACEHOLDERS(_1));
-        Endpoint::AsyncSendMessage(mm, h);
+        Endpoint::AsyncSendMessage(mm, handler);
     }
 }
 
@@ -2924,8 +2960,12 @@ void ClientContext::AsyncAuthenticateUser2(
         return;
     }
 
-    m_AuthenticatedUsername = username;
-    m_UserAuthenticated = true;
+    {
+        // GetAuthenticatedUsername, GetUserAuthenticated and LogoutUser read these under the lock
+        boost::mutex::scoped_lock lock(m_Authentication_lock);
+        m_AuthenticatedUsername = username;
+        m_UserAuthenticated = true;
+    }
     RR_SHARED_PTR<std::string> res2 = RR_MAKE_SHARED<std::string>(res);
 
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT(node, Client, GetLocalEndpoint(),
@@ -2940,16 +2980,22 @@ std::string ClientContext::LogoutUser()
 
     try
     {
-        boost::mutex::scoped_lock lock(m_Authentication_lock);
-        if (!m_UserAuthenticated)
-            throw InvalidOperationException("User is not authenticated");
+        std::string username;
+        {
+            // GetAuthenticatedUsername() takes this lock too, so read the name directly, and do not hold the lock
+            // during the request
+            boost::mutex::scoped_lock lock(m_Authentication_lock);
+            if (!m_UserAuthenticated)
+                throw InvalidOperationException("User is not authenticated");
 
-        m_UserAuthenticated = false;
-        m_AuthenticatedUsername.clear();
+            username = m_AuthenticatedUsername;
+            m_UserAuthenticated = false;
+            m_AuthenticatedUsername.clear();
+        }
 
         RR_INTRUSIVE_PTR<MessageEntry> m = CreateMessageEntry(MessageEntryType_ClientSessionOpReq, "LogoutUser");
         m->ServicePath = GetServiceName();
-        m->AddElement("username", stringToRRArray(GetAuthenticatedUsername()));
+        m->AddElement("username", stringToRRArray(username));
         RR_INTRUSIVE_PTR<MessageEntry> ret = ProcessRequest(m);
         return ret->FindElement("return")->CastDataToString();
     }
@@ -3090,6 +3136,107 @@ void ClientContext::AsyncReleaseObjectLock(
     }
 }
 
+namespace
+{
+// Stubs whose monitor this thread has entered with ClientContext::MonitorEnter, which leaves the stub's RRMutex
+// locked by the thread. MonitorExit unlocks the mutex only for an entry here: unlocking a mutex the thread does not
+// own (MonitorExit without MonitorEnter, a second exit) is undefined behavior.
+// Each entry also holds the mutex, so a stub destroyed while this thread still holds its monitor (the client closed
+// or the node shut down before MonitorExit) does not destroy a locked mutex. The owner thread unlocks it when it
+// notices the stub is gone, and when the thread exits.
+struct ClientContext_entered_monitor
+{
+    RR_WEAK_PTR<ServiceStub> stub;
+    RR_SHARED_PTR<boost::recursive_mutex> mutex;
+    uint32_t count;
+
+    ClientContext_entered_monitor() : count(0) {}
+};
+
+typedef std::list<ClientContext_entered_monitor> ClientContext_entered_monitor_list;
+
+// Runs on the owner thread: unlock what the thread still holds, then release the mutexes
+void ClientContext_release_entered_monitor(ClientContext_entered_monitor& e)
+{
+    for (; e.count > 0; e.count--)
+    {
+        e.mutex->unlock();
+    }
+    e.mutex.reset();
+}
+
+void ClientContext_entered_monitors_cleanup(ClientContext_entered_monitor_list* l)
+{
+    if (!l)
+        return;
+    BOOST_FOREACH (ClientContext_entered_monitor& e, *l)
+    {
+        ClientContext_release_entered_monitor(e);
+    }
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
+    delete l;
+}
+
+#ifdef ROBOTRACONTEUR_EMSCRIPTEN
+// Single threaded: no thread exit cleanup
+boost::thread_specific_ptr<ClientContext_entered_monitor_list> ClientContext_entered_monitors;
+#else
+boost::thread_specific_ptr<ClientContext_entered_monitor_list> ClientContext_entered_monitors(
+    &ClientContext_entered_monitors_cleanup);
+#endif
+
+void ClientContext_add_entered_monitor(const RR_SHARED_PTR<ServiceStub>& stub)
+{
+    ClientContext_entered_monitor_list* l = ClientContext_entered_monitors.get();
+    if (!l)
+    {
+        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
+        l = new ClientContext_entered_monitor_list();
+        ClientContext_entered_monitors.reset(l);
+    }
+    for (ClientContext_entered_monitor_list::iterator e = l->begin(); e != l->end();)
+    {
+        RR_SHARED_PTR<ServiceStub> s = e->stub.lock();
+        if (!s)
+        {
+            // The stub is gone, so nothing can exit this monitor any more
+            ClientContext_release_entered_monitor(*e);
+            e = l->erase(e);
+            continue;
+        }
+        if (s == stub)
+        {
+            e->count++;
+            return;
+        }
+        ++e;
+    }
+    ClientContext_entered_monitor m;
+    m.stub = stub;
+    m.mutex = stub->RRMutex;
+    m.count = 1;
+    l->push_back(m);
+}
+
+// Returns true and removes one entry if this thread entered the stub's monitor. The caller unlocks the mutex
+bool ClientContext_remove_entered_monitor(const RR_SHARED_PTR<ServiceStub>& stub)
+{
+    ClientContext_entered_monitor_list* l = ClientContext_entered_monitors.get();
+    if (!l)
+        return false;
+    for (ClientContext_entered_monitor_list::iterator e = l->begin(); e != l->end(); ++e)
+    {
+        if (e->stub.lock() == stub)
+        {
+            if (--e->count == 0)
+                l->erase(e);
+            return true;
+        }
+    }
+    return false;
+}
+} // namespace
+
 std::string ClientContext::MonitorEnter(const RR_SHARED_PTR<RRObject>& obj, int32_t timeout)
 {
     try
@@ -3122,6 +3269,7 @@ std::string ClientContext::MonitorEnter(const RR_SHARED_PTR<RRObject>& obj, int3
                                                    "MonitorEnter for successful for servicepath \"" << s->ServicePath
                                                                                                     << "\"");
                 rrmutex_lock.release();
+                ClientContext_add_entered_monitor(s);
                 return "OK";
             }
             if (retcode == "Continue")
@@ -3143,6 +3291,7 @@ std::string ClientContext::MonitorEnter(const RR_SHARED_PTR<RRObject>& obj, int3
                                                            "MonitorEnter for successful for servicepath \""
                                                                << s->ServicePath << "\"");
                         rrmutex_lock.release();
+                        ClientContext_add_entered_monitor(s);
                         return "OK";
                     }
                     if (retcode1 != "Continue")
@@ -3200,7 +3349,8 @@ void ClientContext::MonitorExit(const RR_SHARED_PTR<RRObject>& obj)
         {}
         try
         {
-            if (stub2)
+            // Unlock only a monitor this thread entered: the mutex is locked by the thread that called MonitorEnter
+            if (stub2 && ClientContext_remove_entered_monitor(stub2))
             {
                 stub2->RRMutex->unlock();
             }

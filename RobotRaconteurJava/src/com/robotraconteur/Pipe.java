@@ -451,7 +451,7 @@ public class Pipe<T>
         }
         public void removePacketAckReceivedListener(Action2<Pipe<T>.PipeEndpoint, Long> listener)
         {
-            synchronized (packetlisteners)
+            synchronized (packetacklisteners)
             {
                 packetacklisteners.remove(listener);
             }

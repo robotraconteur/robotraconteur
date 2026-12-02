@@ -128,7 +128,8 @@ std::wstring GetSIDStringForProcessId(DWORD processid)
     else
     {
         hProc = OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, processid);
-        if (hProc == INVALID_HANDLE_VALUE)
+        // OpenProcess returns NULL on failure, not INVALID_HANDLE_VALUE
+        if (hProc == NULL)
             throw SystemResourceException("Internal error");
 
         if (!OpenProcessToken(hProc, TOKEN_QUERY, &hToken))
@@ -186,7 +187,8 @@ std::string GetUserNameForProcessId(DWORD processid)
     else
     {
         hProc = OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, processid);
-        if (hProc == INVALID_HANDLE_VALUE)
+        // OpenProcess returns NULL on failure, not INVALID_HANDLE_VALUE
+        if (hProc == NULL)
             throw SystemResourceException("Internal error");
 
         if (!OpenProcessToken(hProc, TOKEN_QUERY, &hToken))
@@ -433,7 +435,8 @@ void WinLocalTransportDiscovery::Init()
     public_path = LocalTransportUtil::GetTransportPublicSearchPath(node_dirs);
 
     shutdown_evt.reset(CreateEvent(NULL, TRUE, FALSE, NULL), &CloseHandle);
-    if (shutdown_evt.get() == INVALID_HANDLE_VALUE)
+    // CreateEvent returns NULL on failure, not INVALID_HANDLE_VALUE
+    if (shutdown_evt.get() == NULL)
         throw SystemResourceException("Internal error");
 
     boost::thread(boost::bind(&WinLocalTransportDiscovery::run, shared_from_this()));
@@ -472,9 +475,8 @@ void WinLocalTransportDiscovery::run()
                     {
                         public_evt = public_evt1;
                     }
-                    ROBOTRACONTEUR_LOG_TRACE_COMPONENT(node, Transport, -1,
-                                                       "LocalTransport discovery watching public path \""
-                                                           << *private_path << "\"")
+                    ROBOTRACONTEUR_LOG_TRACE_COMPONENT(
+                        node, Transport, -1, "LocalTransport discovery watching public path \"" << *public_path << "\"")
                 }
             }
             catch (std::exception&)

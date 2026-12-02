@@ -349,7 +349,7 @@ bool AsyncMessageReaderImpl::read_int_x(int32_t& num)
         read_number(num);
         return true;
     }
-    throw ProtocolException("Invalid uint_x in read");
+    throw ProtocolException("Invalid int_x in read");
 }
 
 bool AsyncMessageReaderImpl::read_int_x2(int64_t& num)

@@ -593,6 +593,11 @@ class ROBOTRACONTEUR_CORE_API ServerContext : public RR_ENABLE_SHARED_FROM_THIS<
      * path contains a session key, use ReleaseServicePath(boost::string_ref, const std::vector<uint32_t>&)
      * to only notify the client that owns the session.
      *
+     * The service looks up objrefs (calls the objref getter, then RRServiceObjectInit() of the returned object)
+     * while it holds an internal lock that ReleaseServicePath() also takes. Do not call ReleaseServicePath()
+     * while holding a lock that an objref getter of this service takes, or the two calls can deadlock. Release
+     * such a lock first, as in: update the object under the lock, unlock, then call ReleaseServicePath().
+     *
      * @param path The service path to release
      */
     void ReleaseServicePath(boost::string_ref path);
@@ -609,6 +614,11 @@ class ROBOTRACONTEUR_CORE_API ServerContext : public RR_ENABLE_SHARED_FROM_THIS<
      *
      * This overload will notify the specified that the objref has been released. If the service
      * path contains a session key, this overload should be used so the session key is not leaked.
+     *
+     * The service looks up objrefs (calls the objref getter, then RRServiceObjectInit() of the returned object)
+     * while it holds an internal lock that ReleaseServicePath() also takes. Do not call ReleaseServicePath()
+     * while holding a lock that an objref getter of this service takes, or the two calls can deadlock. Release
+     * such a lock first, as in: update the object under the lock, unlock, then call ReleaseServicePath().
      *
      * @param path The service path to release
      * @param endpoints The client endpoint IDs to notify of the released service path
