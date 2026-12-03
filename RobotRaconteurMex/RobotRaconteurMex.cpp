@@ -1150,7 +1150,7 @@ void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[])
             {
                 ::mxSetCell(mo, i, mxCreateString(o[i].c_str()));
             }
-            prhs[0] = mo;
+            plhs[0] = mo;
             return;
         }
         else if (command == "RegisterServiceType")
