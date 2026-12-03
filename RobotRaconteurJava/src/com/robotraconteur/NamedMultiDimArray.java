@@ -4,7 +4,7 @@ package com.robotraconteur;
  * {@code namedarray} multidimensional array value type.
  *
  * <p>Stores a multidimensional array of {@code namedarray} values, declared in service definitions
- * as, for example, {@code mytype[*]} or {@code mytype[2,3]} where {@code mytype} is a
+ * as, for example, {@code MyNamedArray[*]} or {@code MyNamedArray[2,3]} where {@code MyNamedArray} is a
  * {@code namedarray}.</p>
  *
  * <p>A multidimensional array is stored as an {@code int[]} array of dimensions and a one

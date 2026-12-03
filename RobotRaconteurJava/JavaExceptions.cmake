@@ -6,17 +6,16 @@ set(RR_JAVA_ERR_OVERRIDE
     "MessageErrorType_NullValue,NullPointerException;MessageErrorType_InvalidOperation,IllegalStateException;MessageErrorType_InvalidArgument,IllegalArgumentException"
 )
 
-# Javadoc class descriptions for the generated exception classes, keyed by exception type. The value is inserted
-# into the class Javadoc through the @RR_ERROR_DOC@ placeholder in RR_JAVA_ERR_DECL_M and RR_JAVA_ERR_DECL_M2.
-# Continuation lines must start with "     * ". Do not use backslashes, double quotes, semicolons, square brackets,
-# dollar-brace sequences or at signs in these values.
+# Javadoc class descriptions for the generated exception classes, keyed by exception type. The value is inserted into
+# the class Javadoc through the @RR_ERROR_DOC@ placeholder in RR_JAVA_ERR_DECL_M and RR_JAVA_ERR_DECL_M2. Continuation
+# lines must start with "     * ". Do not use backslashes, double quotes, semicolons, square brackets, dollar-brace
+# sequences or at signs in these values.
 set(RR_JAVA_ERR_DOC_ConnectionException
     "Exception thrown when connection to remote node fails.
      *
      * <p>This exception is thrown if a connection cannot be created, the connection fails, or the connection has
      * been closed.</p>")
-set(RR_JAVA_ERR_DOC_ProtocolException
-    "Exception thrown when a protocol failure occurs on a transport connection.")
+set(RR_JAVA_ERR_DOC_ProtocolException "Exception thrown when a protocol failure occurs on a transport connection.")
 set(RR_JAVA_ERR_DOC_ServiceNotFoundException "Exception thrown when a service cannot be found on a remote node.")
 set(RR_JAVA_ERR_DOC_ObjectNotFoundException
     "Exception thrown when a service object cannot be found.
@@ -106,7 +105,8 @@ set(RR_JAVA_ERR_DOC_RequestTimeoutException
     "Exception thrown when a request times out.
      *
      * <p>See RobotRaconteurNode.setRequestTimeout(), or the timeout passed to an asynchronous request.</p>")
-set(RR_JAVA_ERR_DOC_ReadOnlyMemberException "Exception thrown when an attempt is made to write or set a read only member.")
+set(RR_JAVA_ERR_DOC_ReadOnlyMemberException
+    "Exception thrown when an attempt is made to write or set a read only member.")
 set(RR_JAVA_ERR_DOC_WriteOnlyMemberException
     "Exception thrown when an attempt is made to read or get a write only member.")
 set(RR_JAVA_ERR_DOC_NotImplementedException "Exception thrown if a member is not implemented.")
@@ -140,8 +140,7 @@ set(RR_JAVA_ERR_DOC_StopIterationException
      * This error is passed to generators to trigger a close.</p>")
 set(RR_JAVA_ERR_DOC_OperationTimeoutException
     "Exception thrown when an operation does not complete in the expected time.")
-set(RR_JAVA_ERR_DOC_OperationCancelledException
-    "Exception thrown when an operation is cancelled before it is started.")
+set(RR_JAVA_ERR_DOC_OperationCancelledException "Exception thrown when an operation is cancelled before it is started.")
 
 set(RR_JAVA_ERR_DECL_M
     "
@@ -215,8 +214,8 @@ set(RR_JAVA_ERR_DECL_M2
     }")
 
 foreach(RR_ERROR ${RR_ERRORS})
-    # Each entry is "M,<Type>,<Code>,<TypeStr>" or "M2,<Type>,<Code>". Look up the class Javadoc text for the type.
-    # The type is also used for the output file name, since the doc comment precedes "public class" in the decl.
+    # Each entry is "M,<Type>,<Code>,<TypeStr>" or "M2,<Type>,<Code>". Look up the class Javadoc text for the type. The
+    # type is also used for the output file name, since the doc comment precedes "public class" in the decl.
     string(REPLACE "," ";" RR_ERROR_FIELDS "${RR_ERROR}")
     list(GET RR_ERROR_FIELDS 1 RR_ERROR_DECL_TYPE)
     list(GET RR_ERROR_FIELDS 2 RR_ERROR_DOC_CODE)

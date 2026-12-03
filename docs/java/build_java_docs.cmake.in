@@ -1,4 +1,5 @@
 # Builds the Robot Raconteur Java documentation (guides + Javadoc API reference)
+# cSpell: ignore Xdoclint
 #
 # Configured by RobotRaconteurJava/CMakeLists.txt and run with "cmake -P" by the
 # RobotRaconteurJava_doc target. The Markdown guides in docs/java are converted to
