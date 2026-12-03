@@ -43,7 +43,7 @@ classdef RobotRaconteur
     %   <a href="matlab:help RobotRaconteur.RequestObjectLock">RobotRaconteur.RequestObjectLock</a> - Lock a client object
     %   <a href="matlab:help RobotRaconteur.ReleaseObjectLock">RobotRaconteur.ReleaseObjectLock</a> - Release a client object lock
     %   <a href="matlab:help RobotRaconteur.MonitorEnter">RobotRaconteur.MonitorEnter</a> - Create a monitor lock
-    %   <a href="matlab:help RobotRaconteur.MonitorLock">RobotRaconteur.MonitorExit</a> - Release a monitor lock
+    %   <a href="matlab:help RobotRaconteur.MonitorExit">RobotRaconteur.MonitorExit</a> - Release a monitor lock
     %   <a href="matlab:help RobotRaconteur.SubscribeServiceInfo2">RobotRaconteur.SubscribeServiceInfo2</a> - Create a ServiceInfo2Subscription
     %   <a href="matlab:help RobotRaconteur.SubscribeService">RobotRaconteur.SubscribeService</a> - Create a ServiceSubscription using a URL
     %   <a href="matlab:help RobotRaconteur.SubscribeServiceByType">RobotRaconteur.SubscribeServiceByType</a> - Create a ServiceSubscription to all services of a specified type
@@ -52,7 +52,7 @@ classdef RobotRaconteur
     %
     %   An example of driving the Create robot from the tutorial:
     %
-    %     o=RobotRaconteur.Connect('rr+tcp://localhost:52222/?service=Create');
+    %     o=RobotRaconteur.ConnectService('rr+tcp://localhost:52222/?service=Create');
     %     o.Drive(int16(100),int16(5000));
     %     pause(1);
     %     o.Drive(int16(0),int16(0));
@@ -63,7 +63,7 @@ classdef RobotRaconteur
     %     RobotRaconteurWireConnection, RobotRaconteurMemoryClient,
     %     RobotRaconteurServiceInfo2Subscription,
     %     RobotRaconteurServiceSubscription, RobotRaconteurPipeSubscription,
-    %     RobotRaconteurWireSubscription,
+    %     RobotRaconteurWireSubscription
 
     methods
         function a=RobotRaconteur(c)
@@ -94,7 +94,7 @@ classdef RobotRaconteur
     methods(Static=true)
 
         function ret=Connect(url,username,credentials)
-        % Connect Deprecated, use ConnectService
+        % RobotRaconteur.Connect Deprecated, use RobotRaconteur.ConnectService
 			if(nargin ==1)
 				ret=RobotRaconteurMex('Connect',url);
 			else
@@ -104,10 +104,11 @@ classdef RobotRaconteur
 
 		function obj=ConnectService(url,username,credentials)
         % RobotRaconteur.ConnectService Connect to a Robot Raconteur service.
-        %    obj = ConnectService(url) Connect to a service at URL.
+        %    obj = RobotRaconteur.ConnectService(url) Connect to a service
+        %    at url.
         %
-        %    obj = ConnectService(url,username,credentials) Connect to a
-        %    service at url with authentication.
+        %    obj = RobotRaconteur.ConnectService(url,username,credentials)
+        %    Connect to a service at url with authentication.
         %
         %    Robot Raconteur connects to services using urls. These URLs
         %    specify the transport type to use, the connection information
@@ -117,6 +118,12 @@ classdef RobotRaconteur
         %
         %        rr+tcp://localhost:2354/?service=Create
         %        rr+tcp://localhost:2355/?service=Webcam
+        %
+        %    url may also be a cell array of URLs, or a string with URLs
+        %    separated by commas. All the URLs are tried, and the first
+        %    successful connection is used. The ConnectionURL field
+        %    returned by RobotRaconteur.FindServiceByType can be passed
+        %    directly.
         %
         %    See <a href="matlab:help RobotRaconteurFramework">RobotRaconteurFramework</a> for more information on URLs
         %
@@ -128,7 +135,8 @@ classdef RobotRaconteur
         %    Clients may also pass a username and credentials when
         %    connecting to authenticate with the service. The username is a
         %    string, while credentials is a containers.Map with string
-        %    keys. See examples for an authenticated connect example.
+        %    keys and RobotRaconteurVarValue values. See the examples
+        %    below for an authenticated connect example.
         %
         %    Client connections will be closed when MATLAB exits, or can be
         %    disconnected using RobotRaconteur.DisconnectService
@@ -146,8 +154,9 @@ classdef RobotRaconteur
         %       % Connect and authenticate with password
         %       url = 'rr+tcp://localhost:2355?service=Webcam'
         %       username = 'my_username'
-        %       credentials = containers.Map({'password'},{'my_password'})
-        %       c = RobotRaconteur.ConnectService(url, username, password)
+        %       credentials = containers.Map({'password'}, ...
+        %           {RobotRaconteurVarValue('my_password','string')})
+        %       c = RobotRaconteur.ConnectService(url, username, credentials)
         %
         %    See also RobotRaconteur.DisconnectService
 
@@ -159,7 +168,7 @@ classdef RobotRaconteur
         end
 
         function Disconnect(objref)
-        % Disconnect Deprecated, use DisconnectService
+        % RobotRaconteur.Disconnect Deprecated, use RobotRaconteur.DisconnectService
            disconnect(objref);
         end
 
@@ -199,7 +208,7 @@ classdef RobotRaconteur
         %       c = RobotRaconteur.ConnectService(url)
         %
         %       % Enable receiving events
-        %       RobotRaconteur.EnableEvents(obj)
+        %       RobotRaconteur.EnableEvents(c)
         %
         %       function Bump()
         %           disp('Bump!')
@@ -229,7 +238,7 @@ classdef RobotRaconteur
         %     RobotRaconteur.DisableEvents(obj) Disable events for obj
         %
         %     Disable events for an object previously enabled using
-        %     RobotRaconteur.DisableEvents
+        %     RobotRaconteur.EnableEvents
         %
         %     See RobotRaconteur.EnableEvents for examples
         %
@@ -240,14 +249,14 @@ classdef RobotRaconteur
         end
 
         function s=FindService(name)
-        % FindService Deprecated, use RobotRaconteur.FindServiceByType
+        % RobotRaconteur.FindService Deprecated, use RobotRaconteur.FindServiceByType
            s=RobotRaconteurMex('FindService',name);
         end
 
 		function s=FindServiceByType(typename)
         % RobotRaconteur.FindServiceByType Use discovery to find
         % services by the type of the root object
-        %     discovered_services = FindServiceByType(typename) Find a
+        %     services = RobotRaconteur.FindServiceByType(typename) Find a
         %     service with a root object that is typename or implements
         %     typename.
         %
@@ -256,7 +265,7 @@ classdef RobotRaconteur
         %     uses discovery to find services that have a root object that
         %     is typename or implements typename. typename is a type
         %     defined in a service definition file. For example, the
-        %     webcame service root object has the Robot Raconteur type
+        %     webcam service root object has the Robot Raconteur type
         %     'experimental.createwebcam2.WebcamHost'.
         %
         %     services is a cell array containing the detected services.
@@ -270,11 +279,11 @@ classdef RobotRaconteur
         %
         %       % If the MATLAB toolbox was just loaded, update the detected
         %       % nodes
-        %       RobotRaconter.UpdateDetectedNodes();
+        %       RobotRaconteur.UpdateDetectedNodes();
         %
         %       % Find the available webcams
-        %       services =
-        %       RobotRaconteur.FindServiceByType('experimental.createwebcam2.WebcamHost');
+        %       services = RobotRaconteur.FindServiceByType( ...
+        %           'experimental.createwebcam2.WebcamHost');
         %
         %       % Make sure a service was detected
         %       assert(length(services) > 0, 'No services detected')
@@ -296,7 +305,7 @@ classdef RobotRaconteur
 		function s=FindNodeByID(nodeid)
         % RobotRaconteur.FindNodeByID Use discovery to find a
         % node with a specified NodeID
-        %     nodes = FindNodeByID(nodeid) Find nodes with nodeid
+        %     nodes = RobotRaconteur.FindNodeByID(nodeid) Find nodes with nodeid
         %
         %     Note: This function is rarely used. If you are not sure why
         %     you need this function, you do not need it.
@@ -308,17 +317,17 @@ classdef RobotRaconteur
         %     network that have a specific NodeID.
         %
         %     nodes is a cell array containing the detected nodes. Each
-        %     node contains the fields NodeID, NodeName, ConnectionURL
+        %     node contains the fields NodeID, NodeName, and ConnectionURL
         %
         %     Example:
         %
         %       % If the MATLAB toolbox was just loaded, update the detected
         %       % nodes
-        %       RobotRaconter.UpdateDetectedNodes();
+        %       RobotRaconteur.UpdateDetectedNodes();
         %
         %       % Find the available nodes
-        %       nodes =
-        %       RobotRaconteur.FindNodeByID('e1d5d1a9-906d-4d3c-95cb-e035fce95464');
+        %       nodes = RobotRaconteur.FindNodeByID( ...
+        %           'e1d5d1a9-906d-4d3c-95cb-e035fce95464');
         %
         %    See also RobotRaconteur.FindNodeByName
         %    RobotRaconteur.FindServiceByType
@@ -329,7 +338,7 @@ classdef RobotRaconteur
 		function s=FindNodeByName(name)
         % RobotRaconteur.FindNodeByName Use discovery to find a
         % node with a specified NodeName
-        %     nodes = FindNodeByName(nodename) Find nodes with name
+        %     nodes = RobotRaconteur.FindNodeByName(name) Find nodes with name
         %
         %     Note: This function is rarely used. If you are not sure why
         %     you need this function, you do not need it.
@@ -341,17 +350,17 @@ classdef RobotRaconteur
         %     network that have a specific NodeName.
         %
         %     nodes is a cell array containing the detected nodes. Each
-        %     node contains the fields NodeID, NodeName, ConnectionURL
+        %     node contains the fields NodeID, NodeName, and ConnectionURL
         %
         %     Example:
         %
         %       % If the MATLAB toolbox was just loaded, update the detected
         %       % nodes
-        %       RobotRaconter.UpdateDetectedNodes();
+        %       RobotRaconteur.UpdateDetectedNodes();
         %
         %       % Find the available nodes
-        %       nodes =
-        %       RobotRaconteur.FindNodeByName('experimental.createwebcam2');
+        %       nodes = RobotRaconteur.FindNodeByName( ...
+        %           'experimental.createwebcam2');
         %
         %     See also RobotRaconteur.FindNodeByID
         %     RobotRaconteur.FindServiceByType
@@ -359,7 +368,7 @@ classdef RobotRaconteur
         end
 
 		function UpdateDetectedNodes()
-        % RobotRaconteur.UpdateDetectedNodes() Update the detected node
+        % RobotRaconteur.UpdateDetectedNodes Update the detected node
         % cache
         %
         %   When Robot Raconteur Matlab first starts up, it has not had
@@ -372,8 +381,8 @@ classdef RobotRaconteur
         %
         %   Example:
         %
-        %       RobotRaconteur.UpdateDiscoveredNodes()
-        %       nodes = GetDetectedNodes()
+        %       RobotRaconteur.UpdateDetectedNodes()
+        %       nodes = RobotRaconteur.GetDetectedNodes()
         %
         %   See also RobotRaconteur.FindServiceByType
         %   RobotRaconteur.FindNodeByID RobotRaconteur.FindNodeByName
@@ -392,7 +401,7 @@ classdef RobotRaconteur
         %    occurs, the nodes are interrogated to find what services are
         %    available. RobotRaconteur.GetDetectedNodes() returns the
         %    NodeID of the nodes currently in the detected nodes cache. Use
-        %    RobotRaconteur.FindNodeById to return more information about a
+        %    RobotRaconteur.FindNodeByID to return more information about a
         %    specific node.
         %
         %    Example:
@@ -436,17 +445,17 @@ classdef RobotRaconteur
         end
 
         function RequestObjectLock(obj,type)
-        % RobotRaconteur.RequestObjectLock(obj,type) Request an
-        % exclusive access lock to a service object.
+        % RobotRaconteur.RequestObjectLock Request an exclusive access
+        % lock to a service object.
         %   RobotRaconteur.RequestObjectLock(obj,type) Called by clients to
         %   request an exclusive lock on a service object and all
         %   subobjects (objrefs) in the service. The exclusive
         %   access lock will prevent other users ("User" lock) or client
-        %   connections ("Session" lock) lock from interacting with objects.
+        %   connections ("Client" lock) from interacting with objects.
         %
-        %   obj must be a object returned by RobotRaconteur.ConnectClient or
-        %   an objref. type must be either 'User' or 'Client'. If type is
-        %   omitted, a 'User' lock in created.
+        %   obj must be an object returned by RobotRaconteur.ConnectService
+        %   or an objref. type must be either 'User' or 'Client'. If type is
+        %   omitted, a 'User' lock is created.
         %
         %   Example:
         %
@@ -479,8 +488,9 @@ classdef RobotRaconteur
         end
 
         function ReleaseObjectLock(obj)
-        % RobotRaconteur.ReleaseObjectLock(obj) Release a lock previously
+        % RobotRaconteur.ReleaseObjectLock Release a lock previously
         % created with RobotRaconteur.RequestObjectLock
+        %   RobotRaconteur.ReleaseObjectLock(obj)
         %
         %   Releases a previously created exclusive access lock. Locks are
         %   also released when client connections are closed, or when
@@ -501,12 +511,12 @@ classdef RobotRaconteur
         % RobotRaconteur.MonitorEnter Creates a monitor lock on a
         % specified object.
         %   RobotRaconteur.MonitorEnter(obj) Monitor locks are
-        %   intendended for short operations that require
+        %   intended for short operations that require
         %   guarding to prevent races, corruption, or other concurrency
         %   problems. Monitors emulate a single thread locking the service
         %   object.
         %
-        %   obj must be a object returned by RobotRaconteur.ConnectClient
+        %   obj must be an object returned by RobotRaconteur.ConnectService
         %   or an objref.
         %
         %   Example:
@@ -549,7 +559,8 @@ classdef RobotRaconteur
         function types=GetPulledServiceTypes(obj)
         % RobotRaconteur.GetPulledServiceTypes Get the names of
         % the service definitions pulled by the client
-        %    types=RobotRaconteur.GetPulledServiceTypes(obj)
+        %    types = RobotRaconteur.GetPulledServiceTypes(obj)
+        %
         %    Robot Raconteur uses service definitions, also referred to as
         %    "service types", to define the data and object types used by a
         %    service. MATLAB clients "pull" these service definitions while
@@ -581,17 +592,18 @@ classdef RobotRaconteur
         end
 
         function robdef_text=GetPulledServiceType(obj,name)
-        % types=RobotRaconteur.GetPulledServiceType(obj) Get a service
-        %    definition pulled by the client
+        % RobotRaconteur.GetPulledServiceType Get a service definition pulled by
+        % the client
+        %    robdef_text = RobotRaconteur.GetPulledServiceType(obj, name) returns
+        %    the full text of the service definition name that was pulled by the
+        %    client obj.
         %
-        %    Robot Raconteur uses service definitions, also referred to as
-        %    "service types", to define the data and object types used by a
-        %    service. MATLAB clients "pull" these service definitions while
-        %    forming a connection to the service. These service types are
-        %    then used to enable "plug-and-play" operation. The
-        %    RobotRaconteur.GetPulledServiceTypes function returns a cell
-        %    array of strings containing the names of these pulled robdef
-        %    types.
+        %    Robot Raconteur uses service definitions, also referred to as "service
+        %    types", to define the data and object types used by a service. MATLAB
+        %    clients "pull" these service definitions while forming a connection to
+        %    the service. These service types are then used to enable
+        %    "plug-and-play" operation. Use RobotRaconteur.GetPulledServiceTypes to
+        %    get the names of the pulled service definitions.
         %
         %    Example:
         %
@@ -599,8 +611,8 @@ classdef RobotRaconteur
         %       c = RobotRaconteur.ConnectService(url);
         %
         %       % Get and print the full text of the first pulled type
-        %       robdef_text =
-        %       RobotRaconteur.GetPulledServiceType(c,'experimental.create2');
+        %       robdef_text = ...
+        %           RobotRaconteur.GetPulledServiceType(c,'experimental.create2');
         %       disp(robdef_text);
         %
         %   See also RobotRaconteur.GetPulledServiceTypes
@@ -610,32 +622,52 @@ classdef RobotRaconteur
         end
 
         function empty_structure=CreateStructure(obj,structure_type)
-        % types=RobotRaconteur.CreateStructure(obj, structure_type) Create
-        %    a structure with fields set to default values
+        % RobotRaconteur.CreateStructure Create a structure with fields set to
+        % default values
+        %    s = RobotRaconteur.CreateStructure(obj, structure_type) creates a new
+        %    structure of type structure_type, with all fields set to default
+        %    values. obj is a client object returned by
+        %    RobotRaconteur.ConnectService. structure_type is the fully qualified
+        %    name of the structure, and must be defined in a service definition
+        %    pulled by the client.
         %
-        %    Create a new structure with fields set to default values.
-        %    This is not required to be used, but is helpful to avoid
-        %    errors when using structures with Robot Raconteur.
+        %    Using CreateStructure is not required, but it helps avoid errors from
+        %    missing fields or fields with the wrong type.
         %
         %    Example:
         %
-        %    my_struct = RobotRaconteur.CreateStructure(obj, 'experimental.my_definition.MyStructure');
+        %       s = RobotRaconteur.CreateStructure(c, 'experimental.value_types.MyStructure');
+        %       s.a = 5;
+        %       c.k_struct = s;
+        %
+        %    See also RobotRaconteur.ConnectService RobotRaconteurValueTypes
 
 
             empty_structure=createstructure(obj,structure_type);
         end
 
         function consts=GetConstants(obj,service_type)
-        % constants=RobotRaconteur.GetConstants(obj,service_type) Get
-        %    the constants defined in a service definition
+        % RobotRaconteur.GetConstants Get the constants and enums defined in a
+        % service definition
+        %    consts = RobotRaconteur.GetConstants(obj, service_type) returns a
+        %    structure containing the constants and enums defined in the service
+        %    definition service_type. obj is a client object returned by
+        %    RobotRaconteur.ConnectService. service_type is the name of a service
+        %    definition pulled by the client, for example
+        %    'com.robotraconteur.robotics.robot'.
         %
-        %    Returns a structure containing the constants
-        %    and enums defined in the specified fully qualified service
-        %    definition.
+        %    Constants and enums defined at the service definition level are fields
+        %    of the returned structure. Constants defined inside an object or
+        %    structure type are in a nested structure named after the type. Each
+        %    enum is a structure with a field for each enum value, as an int32.
         %
         %    Example:
         %
-        %    const = RobotRaconteur.GetConstants(obj, 'com.robotraconteur.robotics.robot');
+        %       c = RobotRaconteur.ConnectService(url);
+        %       robot_const = RobotRaconteur.GetConstants(c, 'com.robotraconteur.robotics.robot');
+        %       halt_mode = robot_const.RobotCommandMode.halt;
+        %
+        %    See also RobotRaconteur.GetPulledServiceTypes
 
             consts=constants(obj,service_type);
         end
@@ -643,9 +675,9 @@ classdef RobotRaconteur
 		function t=nowUTC()
         % RobotRaconteur.nowUTC The current time in UTC time zone.
         %   t = RobotRaconteur.nowUTC Uses the internal node clock to get
-        %   the current time in UTC.  While this will normally use the
-        %   system clock, this may use simulation time in certain
-        %   circumstances
+        %   the current time in UTC, returned as a MATLAB serial date
+        %   number. While this will normally use the system clock, this
+        %   may use simulation time in certain circumstances.
         %
         %   Example:
         %
@@ -658,19 +690,47 @@ classdef RobotRaconteur
 		end
 
 		function t=clockUTC()
-        % clockUTC Deprecated, use nowUTC
+        % RobotRaconteur.clockUTC Deprecated, use RobotRaconteur.nowUTC
 			ts=RobotRaconteurMex('NowUTC');
             % cSpell: disable-next-line
 			t=datevec(ts,'yyyymmddTHHMMSS.FFF');
 		end
 
 		function t=NowNodeTime()
+        % RobotRaconteur.NowNodeTime The current node time
+        %   t = RobotRaconteur.NowNodeTime() returns the current node time as a
+        %   MATLAB serial date number.
+        %
+        %   UTC time is not monotonic, due to leap seconds and the possibility of
+        %   the system clock being changed by the user. The "node time" used by
+        %   Robot Raconteur is synchronized to UTC when the node starts, and then
+        %   increases steadily from that time. It ignores later changes to the
+        %   system clock and leap second corrections.
+        %
+        %   Example:
+        %
+        %       t = RobotRaconteur.NowNodeTime();
+        %       disp(datestr(t, 'yyyy-mm-dd HH:MM:SS.FFF'));
+        %
+        %   See also RobotRaconteur.NodeSyncTimeUTC RobotRaconteur.nowUTC
+
 			ts=RobotRaconteurMex('NowNodeTime');
             % cSpell: disable-next-line
 			t=datenum(datevec(ts,'yyyymmddTHHMMSS.FFF'));
 		end
 
 		function t=NodeSyncTimeUTC()
+        % RobotRaconteur.NodeSyncTimeUTC The time the node clock was synchronized
+        %   t = RobotRaconteur.NodeSyncTimeUTC() returns the UTC time when the node
+        %   synchronized its clock with the system clock, as a MATLAB serial date
+        %   number.
+        %
+        %   The node synchronizes its clock with the system time in UTC when the
+        %   node is initialized. After this time a steady clock is used, so the node
+        %   clock does not jump forward or back when the system time changes.
+        %
+        %   See also RobotRaconteur.NowNodeTime RobotRaconteur.nowUTC
+
 			ts=RobotRaconteurMex('NodeSyncTimeUTC');
             % cSpell: disable-next-line
 			t=datenum(datevec(ts,'yyyymmddTHHMMSS.FFF'));
@@ -684,23 +744,23 @@ classdef RobotRaconteur
         %   in seconds.
         %
         %   Only use this function if the node may be using simulation
-        %   time. Usee sleep() otherwise.
+        %   time. Use pause() otherwise.
         %
         %   Example:
         %
         %       % Sleep for 500 ms
         %       RobotRaconteur.Sleep(0.5)
         %
-        %   See also sleep RobotRaconteur.Rate
+        %   See also pause RobotRaconteur.CreateRate
 
 			RobotRaconteurMex('Sleep',double(duration));
 		end
 
 		function r=CreateRate(frequency)
-        % r = RobotRaconteur.CreateRate Create a Rate with the specified
+        % RobotRaconteur.CreateRate Create a Rate with the specified
         % frequency
         %   r = RobotRaconteur.CreateRate(frequency) is used to create a
-        %   Rate object that can be used to stability period loops with a
+        %   Rate object that can be used to stabilize periodic loops with a
         %   specified frequency. The frequency will normally use the system
         %   clock, unless the node is using simulation time.
         %
@@ -717,6 +777,7 @@ classdef RobotRaconteur
         %
         %           % Do actions in the loop
         %           disp('loop!')
+        %       end
         %
         %  See also RobotRaconteurRate RobotRaconteur.Sleep
 
@@ -726,22 +787,29 @@ classdef RobotRaconteur
 		function subscription=SubscribeServiceByType(service_types,filter)
         % RobotRaconteur.SubscribeServiceByType Subscribe to listen for
         % available services and automatically connect.
-        %   subscription = SubscribeServiceByType(service_types,filter) A
+        %   subscription = RobotRaconteur.SubscribeServiceByType(service_types,filter) A
         %   ServiceSubscription will track the availability of service
         %   types and create connections when available.
         %
         %   service_types is a string or a cell array of strings of the
         %   service types, for example 'experimental.create2.Create'.
         %
-        %   filter is a struct containing the following fields:
+        %   filter is an optional struct. Fields that are not present
+        %   match any value. The following fields are supported:
         %
         %       'ServiceNames':     A cell array of strings containing the
         %                           allowed service names
         %       'TransportSchemes': A cell array of strings containing
         %                           allowed transport schemes
+        %       'Nodes':            A cell array of structs with the
+        %                           optional fields NodeID, NodeName,
+        %                           Username, and Credentials
+        %       'Attributes':       A containers.Map of service attribute
+        %                           names and the values to match
+        %       'AttributesMatchOperator': 'and', 'or', 'nand', or 'nor'
         %       'MaxConnections':   The number of maximum connections allowed
-        %       'Predicate':        A callback function to check if a
-        %                           service should be connected
+        %
+        %   The 'Predicate' filter field is not supported in MATLAB.
         %
         %   The returned ServiceSubscription object has a number of
         %   functions available, including accessing object, pipe
@@ -780,22 +848,29 @@ classdef RobotRaconteur
         function ret=SubscribeServiceInfo2(service_types,filter)
         % RobotRaconteur.SubscribeServiceInfo2 Subscribe to listen for
         % available services and return connection info and metadata.
-        %   subscription = SubscribeServiceInfoByType(service_types,filter)
+        %   subscription = RobotRaconteur.SubscribeServiceInfo2(service_types,filter)
         %   A ServiceInfo2Subscription will track the availability of
         %   service types and provide connection information and metadata.
         %
         %   service_types is a string or a cell array of strings of the
         %   service types, for example 'experimental.create2.Create'.
         %
-        %   filter is a struct containing the following fields:
+        %   filter is an optional struct. Fields that are not present
+        %   match any value. The following fields are supported:
         %
         %       'ServiceNames':     A cell array of strings containing the
         %                           allowed service names
         %       'TransportSchemes': A cell array of strings containing
         %                           allowed transport schemes
+        %       'Nodes':            A cell array of structs with the
+        %                           optional fields NodeID, NodeName,
+        %                           Username, and Credentials
+        %       'Attributes':       A containers.Map of service attribute
+        %                           names and the values to match
+        %       'AttributesMatchOperator': 'and', 'or', 'nand', or 'nor'
         %       'MaxConnections':   The number of maximum connections allowed
-        %       'Predicate':        A callback function to check if a
-        %                           service should be connected
+        %
+        %   The 'Predicate' filter field is not supported in MATLAB.
         %
         %   The returned ServiceInfo2Subscription object allows the user
         %   to retrieve the information about detected services.
@@ -807,12 +882,13 @@ classdef RobotRaconteur
         %       sub = RobotRaconteur.SubscribeServiceInfo2(service_type);
         %
         %       % Wait a few seconds for discovery to take place
-        %       sleep(5)
+        %       pause(5)
         %
         %       % Print out information about the first detected service
-        %       % The return from GetDetectedServiceInfo2 has the same
-        %       % format as RobotRaconteur.FindServiceByType
-        %       service_infos = sub.GetDetectedServiceInfo2();
+        %       % GetDetectedServiceInfo2 returns a containers.Map. The
+        %       % values have the same fields as the services returned by
+        %       % RobotRaconteur.FindServiceByType
+        %       service_infos = values(sub.GetDetectedServiceInfo2());
         %       disp(service_infos{1});
         %
         %       sub.Close();
@@ -830,7 +906,7 @@ classdef RobotRaconteur
 		function subscription=SubscribeService(url,username,credentials)
         % RobotRaconteur.SubscribeService Subscribe to a service using one
         % or more URL. Used to create robust connections to services
-        %    subscription = SubscribeService(url,username,credentials) is
+        %    subscription = RobotRaconteur.SubscribeService(url,username,credentials) is
         %    used to create a subscription to a single service at a given
         %    URL. The subscription can be used to create a robust
         %    connection to a service, that will reconnect if the connection
@@ -881,62 +957,227 @@ classdef RobotRaconteur
 		%Server Functions
 
 		function n=GetServiceType(servicename)
-        % Expert use only
+        % RobotRaconteur.GetServiceType Get the text of a registered service
+        % definition
+        %   robdef_text = RobotRaconteur.GetServiceType(servicename) returns the
+        %   service definition text of a service type previously registered with
+        %   RobotRaconteur.RegisterServiceType. servicename is the name of the
+        %   service definition, for example 'experimental.my_service'.
+        %
+        %   This function is only used when MATLAB acts as a service. Clients use
+        %   RobotRaconteur.GetPulledServiceType instead.
+        %
+        %   See also RobotRaconteur.RegisterServiceType
+        %   RobotRaconteur.GetRegisteredServiceTypes
+        %   RobotRaconteur.GetPulledServiceType
 			n=RobotRaconteurMex('GetServiceType',servicename);
 		end
 
 		function n=GetRegisteredServiceTypes()
-        % Expert use only
+        % RobotRaconteur.GetRegisteredServiceTypes Get the names of the registered
+        % service types
+        %   types = RobotRaconteur.GetRegisteredServiceTypes() returns the names of
+        %   the service definitions registered with the node.
+        %
+        %   This function is only used when MATLAB acts as a service. Clients use
+        %   RobotRaconteur.GetPulledServiceTypes instead.
+        %
+        %   See also RobotRaconteur.RegisterServiceType
+        %   RobotRaconteur.GetServiceType RobotRaconteur.GetPulledServiceTypes
 			n=RobotRaconteurMex('GetRegisteredServiceTypes');
 		end
 
 		function RegisterServiceType(typestring)
-        % Expert use only
+        % RobotRaconteur.RegisterServiceType Register a service definition
+        %   RobotRaconteur.RegisterServiceType(robdef_text) registers a service
+        %   definition with the node. robdef_text is the full text of the service
+        %   definition, in the same format as a .robdef file.
+        %
+        %   This function is only used when MATLAB acts as a service. The service
+        %   definition must be registered before RobotRaconteur.RegisterService is
+        %   called with an object type from the definition. Clients do not need to
+        %   register service definitions, because they are pulled from the service
+        %   when the client connects.
+        %
+        %   The definition is checked together with the service definitions that are
+        %   already registered. An error is thrown if the definition is not valid.
+        %
+        %   Example:
+        %
+        %       robdef_text = fileread('experimental.my_service.robdef');
+        %       RobotRaconteur.RegisterServiceType(robdef_text);
+        %
+        %   See also RobotRaconteur.RegisterService
+        %   RobotRaconteur.GetRegisteredServiceTypes RobotRaconteur.GetServiceType
 			RobotRaconteurMex('RegisterServiceType',typestring);
 		end
 
 		function StartLocalClient(nodeid)
-        % Expert use only
+        % RobotRaconteur.StartLocalClient Set the identity of the node for local
+        % client connections
+        %   RobotRaconteur.StartLocalClient(nodename) Start the local transport as a
+        %   client, using nodename as the NodeName. The NodeID of the node is
+        %   loaded from local storage, or created and saved if it does not exist.
+        %
+        %   RobotRaconteur.StartLocalClient(nodeid) If the argument contains '{',
+        %   it is treated as a NodeID string and the NodeID of the node is set to
+        %   that value.
+        %
+        %   The local transport is used to communicate with other nodes on the same
+        %   computer. MATLAB clients do not normally need to call this function.
+        %   Call it before any connections are made.
+        %
+        %   See also RobotRaconteur.StartLocalServer
 			RobotRaconteurMex('StartLocalClient',nodeid);
         end
 
 		function StartLocalServer(nodeid)
-        % Expert use only
+        % RobotRaconteur.StartLocalServer Start the local transport server
+        %   RobotRaconteur.StartLocalServer(nodename) Start the local transport
+        %   server, using nodename as the NodeName. The NodeID of the node is
+        %   loaded from local storage, or created and saved if it does not exist.
+        %
+        %   RobotRaconteur.StartLocalServer(nodeid) If the argument contains '{',
+        %   it is treated as a NodeID string and the server is started using that
+        %   NodeID.
+        %
+        %   The local transport accepts connections from other nodes on the same
+        %   computer. This function is only used when MATLAB acts as a service.
+        %   Call it before any other Robot Raconteur functions are used in the
+        %   MATLAB session, and before RobotRaconteur.StartTcpServer.
+        %
+        %   Example:
+        %
+        %       RobotRaconteur.StartLocalServer('experimental.my_matlab_service');
+        %       RobotRaconteur.StartTcpServer(62222);
+        %
+        %   See also RobotRaconteur.StartTcpServer RobotRaconteur.RegisterService
 			RobotRaconteurMex('StartLocalServer',nodeid);
         end
 
         function StartTcpServer(port)
-        % Expert use only
+        % RobotRaconteur.StartTcpServer Start the TCP transport server
+        %   RobotRaconteur.StartTcpServer(port) Start listening for TCP connections
+        %   on port. port may be a number or a string. If port is 0, a free port is
+        %   selected and printed. Use RobotRaconteur.GetTcpListenPort to read the
+        %   port that was selected.
+        %
+        %   This function is only used when MATLAB acts as a service. Port 48653 is
+        %   reserved for the Robot Raconteur port sharer. Call
+        %   RobotRaconteur.StartLocalServer before this function so the node has a
+        %   NodeName and a NodeID.
+        %
+        %   Example:
+        %
+        %       RobotRaconteur.StartLocalServer('experimental.my_matlab_service');
+        %       RobotRaconteur.StartTcpServer(62222);
+        %
+        %   See also RobotRaconteur.StartLocalServer RobotRaconteur.GetTcpListenPort
+        %   RobotRaconteur.StartTcpServerUsingPortSharer
            RobotRaconteurMex('StartTcpServer',int32(port));
         end
 
 		function StartTcpServerUsingPortSharer()
-        % Expert use only
+        % RobotRaconteur.StartTcpServerUsingPortSharer Start the TCP transport
+        % server using the port sharer
+        %   RobotRaconteur.StartTcpServerUsingPortSharer() Start the TCP transport
+        %   server using the TCP port sharer. The port sharer is a separate program
+        %   that accepts incoming connections on the official Robot Raconteur port
+        %   48653 and forwards them to nodes based on the NodeID and/or NodeName
+        %   requested by the client.
+        %
+        %   This function is only used when MATLAB acts as a service.
+        %
+        %   See also RobotRaconteur.IsTcpPortSharerRunning
+        %   RobotRaconteur.StartTcpServer
 			RobotRaconteurMex('StartTcpServerUsingPortSharer');
 		end
 
 		function port=GetTcpListenPort()
-        % Expert use only
+        % RobotRaconteur.GetTcpListenPort Get the port the TCP server is listening on
+        %   port = RobotRaconteur.GetTcpListenPort() returns the TCP port the server
+        %   is listening on, as an int32. This is useful when
+        %   RobotRaconteur.StartTcpServer was called with port 0.
+        %
+        %   See also RobotRaconteur.StartTcpServer
 			port=RobotRaconteurMex('GetTcpListenPort');
 		end
 
 		function ret=IsTcpPortSharerRunning()
-        % Expert use only
+        % RobotRaconteur.IsTcpPortSharerRunning Check if the port sharer is running
+        %   ret = RobotRaconteur.IsTcpPortSharerRunning() returns true if the TCP
+        %   port sharer is running and connected, otherwise false.
+        %
+        %   See also RobotRaconteur.StartTcpServerUsingPortSharer
 			ret=RobotRaconteurMex('IsTcpPortSharerRunning');
 		end
 
 		function LoadTlsNodeCertificate()
-        % Expert use only
+        % RobotRaconteur.LoadTlsNodeCertificate Load the TLS certificate for the node
+        %   RobotRaconteur.LoadTlsNodeCertificate() loads the TLS certificate for
+        %   the node from the system. The certificate must have been issued for the
+        %   NodeID of the node. See the Robot Raconteur security documentation for
+        %   where certificates are stored.
+        %
+        %   This function is only used when MATLAB acts as a service. Clients do
+        %   not need a certificate to connect to services that use TLS.
+        %
+        %   See also RobotRaconteur.IsTlsNodeCertificateLoaded
 			RobotRaconteurMex('LoadTlsNodeCertificate');
 		end
 
 		function ret=IsTlsNodeCertificateLoaded()
-        % Expert use only
+        % RobotRaconteur.IsTlsNodeCertificateLoaded Check if a TLS certificate is
+        % loaded
+        %   ret = RobotRaconteur.IsTlsNodeCertificateLoaded() returns true if a
+        %   TLS certificate has been loaded for the node, otherwise false.
+        %
+        %   See also RobotRaconteur.LoadTlsNodeCertificate
 			ret=RobotRaconteurMex('IsTlsNodeCertificateLoaded');
 		end
 
 		function RegisterService(name, type, obj, security)
-        % Expert use only
+        % RobotRaconteur.RegisterService Register a MATLAB object as a service
+        %   RobotRaconteur.RegisterService(name, type, obj) registers obj as a
+        %   service named name. type is the fully qualified object type of obj,
+        %   for example 'experimental.my_service.MyObject'. The service definition
+        %   containing type must first be registered with
+        %   RobotRaconteur.RegisterServiceType.
+        %
+        %   RobotRaconteur.RegisterService(name, type, obj, authdata) registers the
+        %   service and requires clients to authenticate. authdata is a string in
+        %   the same format as a PasswordFileUserAuthenticator password file. Each
+        %   line contains a username, the MD5 hash of the password, and a comma
+        %   separated list of privileges, for example:
+        %
+        %       myusername 34819d7beeabb9260a5c854bc85b3e44 objectlock
+        %
+        %   obj must be an instance of a classdef class that inherits from handle.
+        %   MATLAB service objects may only have property, function, and event
+        %   members. Properties map to class properties, functions map to class
+        %   methods, and events map to class events. Fire an event using notify. To
+        %   pass event parameters, use RobotRaconteurEventData with the parameters
+        %   stored in a cell column vector.
+        %
+        %   MATLAB is single threaded, so requests from clients are only executed
+        %   when RobotRaconteur.ProcessServerRequests is called.
+        %
+        %   Example:
+        %
+        %       RobotRaconteur.StartLocalServer('experimental.my_matlab_service');
+        %       RobotRaconteur.StartTcpServer(62222);
+        %       RobotRaconteur.RegisterServiceType(fileread('experimental.my_service.robdef'));
+        %       o = MyServiceObject();
+        %       RobotRaconteur.RegisterService('my_service', ...
+        %           'experimental.my_service.MyObject', o);
+        %       while true
+        %           RobotRaconteur.ProcessServerRequests(1);
+        %           notify(o, 'my_event', RobotRaconteurEventData({int32(10)}));
+        %       end
+        %
+        %   See also RobotRaconteur.RegisterServiceType
+        %   RobotRaconteur.ProcessServerRequests RobotRaconteur.CloseService
+        %   RobotRaconteurEventData
 			if (nargin==3)
 				RobotRaconteurMex('RegisterService', name, type, obj);
 			else
@@ -945,13 +1186,31 @@ classdef RobotRaconteur
 		end
 
 		function CloseService(name)
-        % Expert use only
+        % RobotRaconteur.CloseService Close a service
+        %   RobotRaconteur.CloseService(name) closes a service previously
+        %   registered with RobotRaconteur.RegisterService. Services are closed
+        %   automatically when the node is shut down, so this function is rarely
+        %   used.
+        %
+        %   See also RobotRaconteur.RegisterService
 			RobotRaconteurMex('CloseService', name);
 
 		end
 
 		function ProcessServerRequests(timeout)
-        % Expert use only
+        % RobotRaconteur.ProcessServerRequests Execute pending requests for MATLAB
+        % services
+        %   RobotRaconteur.ProcessServerRequests(timeout) waits up to timeout
+        %   seconds for client requests to arrive, and then executes the pending
+        %   requests for all services registered with RobotRaconteur.RegisterService.
+        %   timeout is limited to 10 seconds. If timeout is omitted, 10 seconds is
+        %   used.
+        %
+        %   MATLAB is single threaded, so it cannot execute service requests in the
+        %   background. Call this function repeatedly in a loop while the service
+        %   is running.
+        %
+        %   See also RobotRaconteur.RegisterService RobotRaconteur.ProcessRequests
 			if (nargin==0)
 				RobotRaconteurMex('ProcessServerRequests',10);
 			else
@@ -964,64 +1223,86 @@ classdef RobotRaconteur
 		end
 
         function Shutdown()
-        % RobotRaconteur.Shutdown Shuts down the Robot Raconteur node.
-        %     The Robot Raconteur node is shut down on MATLAB exit or when
-        %     the mex file is unloaded, so it is not normally necessary to
-        %     call shutdown. Do not call unless specifically instructed.
+        % RobotRaconteur.Shutdown Shut down the Robot Raconteur node
+        %     RobotRaconteur.Shutdown() closes all connections and services, shuts
+        %     down the node, and unloads the mex file. The node is shut down when
+        %     MATLAB exits or the mex file is unloaded, so it is not normally
+        %     necessary to call this function. Do not call it unless specifically
+        %     instructed.
 
            RobotRaconteurMex('Shutdown');
            clear RobotRaconteurMex
         end
 
 		function timeout=getRequestTimeout()
-        % RobotRaconteur.getRequestTimeout Get the request timeout
-        % in seconds
-        %   timeout = RobotRaconteur.GetRequestTimeout() Will return
-        %   the request timeout in seconds. Requests are used by Robot
-        %   Raconteur when a response is expected, for example during a
-        %   property get/set, or a function call. Timeouts are used to
-        %   prevent the request from hanging forever. Default timeout is 15
-        %   seconds
+        % RobotRaconteur.getRequestTimeout Get the request timeout in seconds
+        %   timeout = RobotRaconteur.getRequestTimeout() returns the request timeout
+        %   in seconds. Requests are used by Robot Raconteur when a response is
+        %   expected, for example during a property get or set, or a function call.
+        %   Timeouts prevent a request from waiting forever. The default timeout is
+        %   15 seconds.
         %
-        %   Users do not normally need to adjust the request timeout
+        %   Users do not normally need to adjust the request timeout.
+        %
+        %   See also RobotRaconteur.setRequestTimeout
 
 			timeout=RobotRaconteurMex('GetRequestTimeout');
 		end
 
 		function setRequestTimeout(timeout)
-        % RobotRaconteur.setRequestTimeout Set the request timeout
-        % in seconds
-        %   RobotRaconteur.SetRequestTimeout(timeout) Will set
-        %   the request timeout in seconds. Requests are used by Robot
-        %   Raconteur when a response is expected, for example during a
-        %   property get/set, or a function call. Timeouts are used to
-        %   prevent the request from hanging forever. Default timeout is 15
-        %   seconds.
+        % RobotRaconteur.setRequestTimeout Set the request timeout in seconds
+        %   RobotRaconteur.setRequestTimeout(timeout) sets the request timeout in
+        %   seconds. Requests are used by Robot Raconteur when a response is
+        %   expected, for example during a property get or set, or a function call.
+        %   Timeouts prevent a request from waiting forever. The default timeout is
+        %   15 seconds.
         %
-        %   Users do not normally need to adjust the request timeout
+        %   Users do not normally need to adjust the request timeout.
+        %
+        %   See also RobotRaconteur.getRequestTimeout
 
 			RobotRaconteurMex('SetRequestTimeout',timeout);
 		end
 
 		function timeout=getTransportTimeout()
-        % Expert use only
+        % RobotRaconteur.getTransportTimeout Get the TCP transport receive timeout
+        % in seconds
+        %   timeout = RobotRaconteur.getTransportTimeout() returns the default
+        %   receive timeout of the TCP transport in seconds. If no messages are
+        %   received on a connection within this time, the connection is assumed to
+        %   be lost. The default is 15 seconds.
+        %
+        %   Users do not normally need to adjust the transport timeout.
+        %
+        %   See also RobotRaconteur.setTransportTimeout
+        %   RobotRaconteur.getRequestTimeout
 			timeout=RobotRaconteurMex('GetTransportTimeout');
 		end
 
 		function setTransportTimeout(timeout)
-        % Expert use only
+        % RobotRaconteur.setTransportTimeout Set the TCP transport receive timeout
+        % in seconds
+        %   RobotRaconteur.setTransportTimeout(timeout) sets the default receive
+        %   timeout of the TCP transport in seconds. If no messages are received on
+        %   a connection within this time, the connection is assumed to be lost.
+        %   The default is 15 seconds.
+        %
+        %   Users do not normally need to adjust the transport timeout.
+        %
+        %   See also RobotRaconteur.getTransportTimeout
+        %   RobotRaconteur.setRequestTimeout
 			RobotRaconteurMex('SetTransportTimeout',timeout);
 		end
 
 		function level=GetLogLevel()
-        % RobotRaconteur.GetLogLevel Get the current lock level.
-        %     level = RobotRaconteur.GetLogLevel() Robot Raconteur provides
-        %     a detailed logging functionality with multiple log levels.
-        %     Available log levels are 'DISABLE', 'FATAL', 'ERROR',
+        % RobotRaconteur.GetLogLevel Get the current log level
+        %     level = RobotRaconteur.GetLogLevel() returns the current log level as
+        %     a string. Robot Raconteur provides detailed logging with multiple log
+        %     levels. The available log levels are 'DISABLE', 'FATAL', 'ERROR',
         %     'WARNING', 'INFO', 'DEBUG', and 'TRACE'.
         %
-        %     Logs by default are sent to stderr on the system terminal.
-        %     If using Windows or a terminal is not available, use
+        %     Logs are sent to stderr on the system terminal by default. If using
+        %     Windows, or a terminal is not available, use
         %     RobotRaconteur.OpenLogFile to save the log to a file.
         %
         %     See also RobotRaconteur.SetLogLevel
@@ -1030,15 +1311,15 @@ classdef RobotRaconteur
 		end
 
 		function SetLogLevel(level)
-        % RobotRaconteur.SetLogLevel Get the current lock level.
-        %     RobotRaconteur.SetLogLevel(level) Robot Raconteur provides
-        %     a detailed logging functionality with multiple log levels.
-        %     Available log levels are 'DISABLE', 'FATAL', 'ERROR',
-        %     'WARNING', 'INFO', 'DEBUG', and 'TRACE'. Use this function to
-        %     change the log level.
+        % RobotRaconteur.SetLogLevel Set the log level
+        %     RobotRaconteur.SetLogLevel(level) sets the log level. Robot Raconteur
+        %     provides detailed logging with multiple log levels. The available log
+        %     levels are 'DISABLE', 'FATAL', 'ERROR', 'WARNING', 'INFO', 'DEBUG',
+        %     and 'TRACE'. The level is not case sensitive. The default log level
+        %     is 'WARNING'.
         %
-        %     Logs by default are sent to stderr on the system terminal.
-        %     If using Windows or a terminal is not available, use
+        %     Logs are sent to stderr on the system terminal by default. If using
+        %     Windows, or a terminal is not available, use
         %     RobotRaconteur.OpenLogFile to save the log to a file.
         %
         %     Example:

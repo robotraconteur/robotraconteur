@@ -131,6 +131,7 @@ if(BUILD_PYTHON
 endif()
 
 add_subdirectory(docs/getting_started)
+add_subdirectory(docs/matlab)
 
 include(CMakePackageConfigHelpers)
 if(BUILD_CORE)
