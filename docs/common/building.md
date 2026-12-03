@@ -24,7 +24,6 @@ CMake options can be set to control the build. The following options are availab
 - `BUILD_PYTHON3`: Build the Python 3 bindings.
 - `BUILD_JAVA`: Build the Java bindings.
 - `BUILD_NET`: Build the C# bindings.
-- `BUILD_JAVA`: Build the C# bindings.
 - `BUILD_MATLAB_MEX`: Build the MATLAB MEX bindings.
 - `BUILD_DOCUMENTATION`: Build the documentation. Requires Doxygen, Sphinx, and docfx to be installed depending
   on the enabled languages.

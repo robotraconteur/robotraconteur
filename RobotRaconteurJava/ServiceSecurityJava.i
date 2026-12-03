@@ -3,6 +3,21 @@
 %typemap(javacode) RobotRaconteur::UserAuthenticator
 %{
 	@Override
+	/**
+	 * Authenticates a user using a username and credentials.
+	 *
+	 * <p>The service calls this method when clients attempt to authenticate. The username and
+	 * credentials are the values passed by the client to {@code RobotRaconteurNode.connectService()}
+	 * or {@code RobotRaconteurNode.asyncConnectService()}.</p>
+	 *
+	 * <p>On successful authentication, returns a populated {@link AuthenticatedUser}. On failure,
+	 * throws an exception.</p>
+	 *
+	 * @param username the username provided by the client
+	 * @param credentials the credentials provided by the client
+	 * @param context the context of the service requesting authentication
+	 * @return the authenticated user
+	 */
 	public  AuthenticatedUser authenticateUser(String username, java.util.Map<String,Object> credentials, ServerContext context)
 	{
 		MessageElement c = MessageElementUtil.<String,Object>packMapType("credentials", credentials, String.class, Object.class);
@@ -42,6 +57,19 @@
 
 	}
 
+  /**
+   * Constructs a new security policy.
+   *
+   * <p>The authenticator may be a built-in authenticator such as
+   * {@link PasswordFileUserAuthenticator}, or a user implementation of
+   * {@link IUserAuthenticator}.</p>
+   *
+   * <p>Common policies are {@code "requirevaliduser"}, set to {@code "true"} or {@code "false"}, and
+   * {@code "allowobjectlock"}, set to {@code "true"} or {@code "false"}.</p>
+   *
+   * @param authenticator the user authenticator
+   * @param Policies the security policies
+   */
   public ServiceSecurityPolicy(IUserAuthenticator authenticator, java.util.Map<String,String> Policies) {
 	 map_strstr Policies2=new map_strstr();
 	 for (java.util.Map.Entry<String,String> m : Policies.entrySet())

@@ -4,6 +4,13 @@
 
 %typemap("javacode") RobotRaconteur::RobotRaconteurVersion %{
 
+/**
+ * Compares this version to another object for equality.
+ *
+ * @param o the object to compare
+ * @return {@code true} if {@code o} is a {@code RobotRaconteurVersion} with the same version
+ *     number, otherwise {@code false}
+ */
 public boolean equals(Object o)
 {
 	if (o instanceof RobotRaconteurVersion)
@@ -13,6 +20,13 @@ public boolean equals(Object o)
 	return false;
 }
 
+/**
+ * Compares this version to another version.
+ *
+ * @param o the version to compare to
+ * @return a negative number, zero or a positive number if this version is less than, equal to or
+ *     greater than {@code o}
+ */
 public int compareTo(RobotRaconteurVersion o)
 {
 	if (RobotRaconteurJava.RobotRaconteurVersion_eq(this,o)) return 0;
@@ -25,6 +39,16 @@ public int compareTo(RobotRaconteurVersion o)
 
 %typemap("javacode") std::vector<boost::shared_ptr<RobotRaconteur::MemberDefinition> >
 %{
+/**
+ * Returns the member definition at the specified index, cast to its specific type.
+ *
+ * <p>The returned object is a {@link PropertyDefinition}, {@link FunctionDefinition},
+ * {@link EventDefinition}, {@link ObjRefDefinition}, {@link PipeDefinition},
+ * {@link CallbackDefinition}, {@link WireDefinition} or {@link MemoryDefinition}.</p>
+ *
+ * @param i the index of the member definition
+ * @return the member definition
+ */
 public MemberDefinition doGet(int i)
 {
 	return MemberDefinitionUtil.swigCast(_doGet(i));
@@ -33,6 +57,17 @@ public MemberDefinition doGet(int i)
 
 %typemap("javacode") MemberDefinitionUtil %{
 
+/**
+ * Casts a member definition to its specific type.
+ *
+ * <p>Returns the definition as a {@link PropertyDefinition}, {@link FunctionDefinition},
+ * {@link EventDefinition}, {@link ObjRefDefinition}, {@link PipeDefinition},
+ * {@link CallbackDefinition}, {@link WireDefinition} or {@link MemoryDefinition}.</p>
+ *
+ * @param i the member definition to cast
+ * @return the member definition, as an instance of its specific type
+ * @throws RuntimeException if the member definition type is not valid
+ */
 public static MemberDefinition swigCast(MemberDefinition i)
 {
 	MemberDefinition o=null;

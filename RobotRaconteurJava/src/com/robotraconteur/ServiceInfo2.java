@@ -1,18 +1,58 @@
 package com.robotraconteur;
 
+/**
+ * Contains information about a service found using discovery.
+ *
+ * <p>{@code ServiceInfo2} contains information about a service required to connect to the service, metadata, and the
+ * service attributes.</p>
+ *
+ * <p>{@code ServiceInfo2} structures are returned by {@code RobotRaconteurNode.findServiceByType()} and
+ * {@link ServiceInfo2Subscription}.</p>
+ */
 public class ServiceInfo2
 {
+    /**
+     * The name of the service.
+     */
     public String Name;
+    /**
+     * The fully qualified type of the root object in the service.
+     */
     public String RootObjectType;
+    /**
+     * The fully qualified types the root object implements.
+     */
     public String[] RootObjectImplements;
+    /**
+     * Candidate URLs to connect to the service.
+     */
     public String[] ConnectionURL;
+    /**
+     * Service attributes.
+     */
     public java.util.HashMap<String, Object> Attributes;
+    /**
+     * The NodeID of the node that owns the service.
+     */
     public NodeID NodeID;
+    /**
+     * The NodeName of the node that owns the service.
+     */
     public String NodeName;
 
+    /**
+     * Construct an empty {@code ServiceInfo2}.
+     */
     public ServiceInfo2()
     {}
 
+    /**
+     * Construct a {@code ServiceInfo2} from the native service information.
+     *
+     * <p>This constructor is used internally.</p>
+     *
+     * @param i2 The native service information
+     */
     public ServiceInfo2(ServiceInfo2Wrapped i2)
     {
         Name = i2.getName();

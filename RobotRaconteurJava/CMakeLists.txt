@@ -189,3 +189,27 @@ endif()
 configure_file("${CMAKE_CURRENT_SOURCE_DIR}/Manifest.txt.in" "${CMAKE_CURRENT_BINARY_DIR}/bin/Manifest.txt" @ONLY)
 
 include("${CMAKE_CURRENT_SOURCE_DIR}/JavaExceptions.cmake")
+
+if(BUILD_DOCUMENTATION AND NOT ANDROID)
+
+    find_program(PANDOC_EXECUTABLE NAMES pandoc)
+
+    if(NOT PANDOC_EXECUTABLE)
+        message(FATAL_ERROR "pandoc is required to build Java documentation")
+    endif()
+
+    if(NOT Java_JAVADOC_EXECUTABLE)
+        message(FATAL_ERROR "javadoc is required to build Java documentation")
+    endif()
+
+    configure_file("${CMAKE_SOURCE_DIR}/docs/java/build_java_docs.cmake.in"
+                   "${CMAKE_CURRENT_BINARY_DIR}/build_java_docs.cmake" @ONLY)
+
+    add_custom_target(
+        RobotRaconteurJava_doc
+        COMMAND ${CMAKE_COMMAND} -P "${CMAKE_CURRENT_BINARY_DIR}/build_java_docs.cmake"
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+        COMMENT "Generating Java documentation with javadoc"
+        VERBATIM
+        DEPENDS RobotRaconteurJava)
+endif()
