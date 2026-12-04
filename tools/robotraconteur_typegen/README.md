@@ -69,7 +69,9 @@ Structures, containers, and `varvalue` may be `None` and are typed as `Optional`
 ## Testing
 
 The tests use the service definitions in the Robot Raconteur repository `test/robdef` directory (override with
-`ROBOTRACONTEUR_TYPEGEN_TEST_ROBDEF_DIR`), and run mypy and Pyright on the generated stubs if they are installed:
+`ROBOTRACONTEUR_TYPEGEN_TEST_ROBDEF_DIR`), and run mypy and Pyright on the generated stubs if they are installed.
+`test_rrtyping_runtime.py` checks `_rrtyping.pyi` against the Robot Raconteur runtime classes it describes, so a
+change to the Python bindings that makes the stubs out of date fails the tests:
 
 ```bash
 python -m pip install -e .[test]
