@@ -1,0 +1,81 @@
+# robotraconteur-typegen
+
+Generate Python type stubs (`.pyi`) from Robot Raconteur service definitions (`.robdef`), for use with static type
+checkers such as mypy and Pyright/Pylance.
+
+Robot Raconteur creates its Python types at runtime from the service definitions held by a node or client, so they
+cannot be imported. This tool generates stubs that describe them. The stubs are only used by the type checker.
+
+## Installation
+
+```bash
+python -m pip install robotraconteur-typegen
+```
+
+Requires Python 3.8+ and the `robotraconteur` package, which is used to parse and verify the service definitions.
+
+## Usage
+
+```bash
+robotraconteur-typegen -o typings -I path/to/robdefs experimental.reynard_the_robot.robdef
+```
+
+or `python -m robotraconteur_typegen ...`.
+
+| Option | Description |
+|---|---|
+| `-o`, `--output` | Output directory |
+| `-I`, `--include` | Directory to search for imported service definitions (repeatable) |
+| `--package` | Name of the generated stub package (default `rrtypes`) |
+
+Imported service definitions are found using `-I` and the `ROBOTRACONTEUR_ROBDEF_PATH` environment variable, and
+stubs are generated for them too.
+
+Add the output directory to the type checker search path:
+
+* Pyright/Pylance: `stubPath` or `extraPaths` (`python.analysis.extraPaths` in VS Code)
+* mypy: `mypy_path` or the `MYPYPATH` environment variable
+
+Import the stubs under `TYPE_CHECKING`, since they do not exist at runtime. Values returned by Robot Raconteur
+functions such as `ConnectService()` and `NewStructure()` are untyped and must be annotated:
+
+```python
+from __future__ import annotations
+from typing import TYPE_CHECKING
+from RobotRaconteur.Client import *
+
+if TYPE_CHECKING:
+    from rrtypes.experimental.reynard_the_robot import Reynard, ReynardState
+
+c: Reynard = RRN.ConnectService("rr+tcp://localhost:29200?service=reynard")
+state: ReynardState | None = c.state.PeekInValue()[0]
+```
+
+## Generated types
+
+| Service definition | Stub |
+|---|---|
+| `object` | `typing.Protocol` with properties, functions, `async_*` overloads, `get_<objref>()` |
+| `struct` | class with typed fields |
+| `pod`, `namedarray` | `numpy.typing.NDArray[numpy.void]` |
+| `enum` | `int` (the named values are in the constants) |
+| numeric arrays | `numpy.typing.NDArray[...]` (`ArrayLike` for parameters) |
+| `{list}`, `{int32}`, `{string}` | `List[T]`, `Dict[int, T]`, `Dict[str, T]` |
+| `wire`, `pipe`, `callback`, `event`, generators, `memory` | generic types in `rrtypes._rrtyping` |
+| constants | `TypedDict` named `Constants`, the type of `RRN.GetConstants()` |
+
+Structures, containers, and `varvalue` may be `None` and are typed as `Optional`.
+
+## Testing
+
+The tests use the service definitions in the Robot Raconteur repository `test/robdef` directory (override with
+`ROBOTRACONTEUR_TYPEGEN_TEST_ROBDEF_DIR`), and run mypy and Pyright on the generated stubs if they are installed:
+
+```bash
+python -m pip install -e .[test]
+python -m pytest
+```
+
+## License
+
+Apache 2.0

@@ -163,7 +163,9 @@ definition is checked when the value is sent again.
 
 The `RobotRaconteur` package includes type stubs (`.pyi`) for the documented API, for use with type checkers such
 as mypy and Pyright/Pylance. Client object references, structures, and other service types are created at runtime
-from service definitions, so functions such as `RRN.ConnectService()` return `Any`.
+from service definitions, so functions such as `RRN.ConnectService()` return `Any`. Use the
+[robotraconteur-typegen](https://github.com/robotraconteur/robotraconteur/tree/master/tools/robotraconteur_typegen)
+tool to generate type stubs for them from service definition files.
 
 ## License
 
