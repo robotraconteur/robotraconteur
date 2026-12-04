@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "robotraconteur-typegen"
+dynamic = ["version"]
+description = "Generate Python type stubs (.pyi) from Robot Raconteur service definitions"
+readme = "README.md"
+license = {text = "Apache-2.0"}
+authors = [{name = "John Wason"}]
+requires-python = ">=3.8"
+dependencies = ["robotraconteur"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: Apache Software License",
+    "Typing :: Typed",
+]
+
+[project.optional-dependencies]
+test = ["pytest", "mypy", "pyright", "numpy"]
+
+[project.urls]
+Homepage = "https://github.com/robotraconteur/robotraconteur"
+
+[project.scripts]
+robotraconteur-typegen = "robotraconteur_typegen:main"
+
+[tool.setuptools]
+packages = ["robotraconteur_typegen"]
+
+[tool.setuptools.package-data]
+robotraconteur_typegen = ["_rrtyping.pyi"]
+
+[tool.setuptools.dynamic]
+version = {attr = "robotraconteur_typegen.__version__"}
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

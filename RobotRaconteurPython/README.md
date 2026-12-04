@@ -152,6 +152,12 @@ To run the client, execute the following command:
 python reynard_quickstart_client.py
 ```
 
+## Type Annotations
+
+Robot Raconteur creates its Python types at runtime from service definitions, so they cannot be imported. Use the
+[robotraconteur-typegen](https://github.com/robotraconteur/robotraconteur/tree/master/tools/robotraconteur_typegen)
+tool to generate type stubs (`.pyi`) from service definition files for type checkers such as mypy and Pyright/Pylance.
+
 ## License
 
 Apache 2.0
