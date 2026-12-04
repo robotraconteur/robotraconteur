@@ -27,7 +27,7 @@ function c=RobotRaconteurWireSubscription(objecttype,stubid)
 %
 %    The following functions are available:
 %
-%    wire_sub.Close()          - Close the wire connection
+%    wire_sub.Close()          - Close the wire subscription
 %    wire_sub.WaitInValueValid(timeout) - Wait for InValue to become valid with timeout in seconds
 %    wire_sub.SetOutValueAll(new_value) - Send new OutValue to all connected services
 %

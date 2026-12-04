@@ -10,9 +10,9 @@ function c=RobotRaconteurMemoryClient(objecttype,stubid,membername)
 %
 %    Memory clients are retrieved using clients connected with
 %    RobotRaconteur.ConnectService(). For example, to retrieve the my_memory
-%    wire client, use:
+%    memory client, use:
 %
-%        my_memory = robot_client.get_my_memory()
+%        my_memory = robot_client.my_memory
 %
 %    RobotRaconteurMemoryClient provides transparent access to the memory member.
 %    Standard array slicing operations can be used, as well as length, ndims,
