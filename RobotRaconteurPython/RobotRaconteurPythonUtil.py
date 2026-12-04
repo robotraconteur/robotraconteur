@@ -16,6 +16,7 @@ from __future__ import absolute_import, print_function
 
 from . import RobotRaconteurPython
 from .RobotRaconteurPythonDataTypes import *
+from .RobotRaconteurPythonDataTypes import _get_structure_class
 from . import RobotRaconteurPythonError
 import operator
 import traceback
@@ -127,15 +128,8 @@ def UnpackFromRRArray(rrarray, type1=None):
 
 
 def CreateStructureType(name, dict_):
-    def struct_init(s):
-        for k, v in dict_.items():
-            init_type, init_args = v
-            if init_type is None:
-                setattr(s, k, None)
-            else:
-                setattr(s, k, init_type(*init_args))
-    slots = list(dict_.keys())
-    return type(name, (RobotRaconteurStructure,), {'__init__': struct_init, "__slots__": slots})
+    # Returns a cached class while one for the same definition is alive (see RobotRaconteurPythonDataTypes)
+    return _get_structure_class(name, dict_)
 
 
 def CreateZeroArray(dtype, dims):
