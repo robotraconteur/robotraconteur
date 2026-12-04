@@ -722,15 +722,16 @@ void WireClientBase::AsyncConnect_internal(
 
     {
         boost::mutex::scoped_lock lock(connection_lock);
+        // Check outside the try: its catch resets the connection, which would drop the live one
+        if (connection != 0)
+        {
+            ROBOTRACONTEUR_LOG_DEBUG_COMPONENT_PATH(node, Member, endpoint, service_path, m_MemberName,
+                                                    "Wire already connected");
+            throw InvalidOperationException("Already connected");
+        }
+
         try
         {
-            if (connection != 0)
-            {
-                ROBOTRACONTEUR_LOG_DEBUG_COMPONENT_PATH(node, Member, endpoint, service_path, m_MemberName,
-                                                        "Wire already connected");
-                throw InvalidOperationException("Already connected");
-            }
-
             RR_INTRUSIVE_PTR<MessageEntry> m = CreateMessageEntry(MessageEntryType_WireConnectReq, GetMemberName());
             GetStub()->AsyncProcessRequest(m,
                                            boost::bind(&WireClientBase::AsyncConnect_internal1,
