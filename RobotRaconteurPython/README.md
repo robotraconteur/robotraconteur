@@ -152,6 +152,13 @@ To run the client, execute the following command:
 python reynard_quickstart_client.py
 ```
 
+## Pickling
+
+Structures, `VarValue`, `ArrayMemory`, and `MultiDimArrayMemory` can be pickled. Pods and namedarrays are numpy
+arrays and pickle as usual. A pickled structure contains the structure type name, field names, and values, so it can
+be loaded in a process that has no node or service definition, for example in `multiprocessing` workers. The service
+definition is checked when the value is sent again.
+
 ## License
 
 Apache 2.0
