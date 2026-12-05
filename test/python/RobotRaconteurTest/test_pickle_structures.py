@@ -14,6 +14,8 @@ import RobotRaconteur as RR
 from RobotRaconteur import RobotRaconteurPythonDataTypes as _dt
 from RobotRaconteur.RobotRaconteurPythonUtil import PackMessageElement, UnpackMessageElement
 
+# cSpell: ignore tobytes
+
 _TS1 = "com.robotraconteur.testing.TestService1"
 
 
