@@ -1,5 +1,7 @@
 # robotraconteur-typegen
 
+<!-- cSpell: ignore rrtypes, rrtyping -->
+
 Generate Python type stubs (`.pyi`) from Robot Raconteur service definitions (`.robdef`), for use with static type
 checkers such as mypy and Pyright/Pylance.
 
