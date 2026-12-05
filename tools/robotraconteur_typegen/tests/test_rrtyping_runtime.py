@@ -14,6 +14,8 @@ import pytest
 from RobotRaconteur import RobotRaconteurPythonDataTypes as _dt
 from RobotRaconteur import RobotRaconteurPythonUtil as _util
 
+# cSpell: ignore rrtyping, kwonlyargs
+
 _RRTYPING = Path(__file__).parent.parent / "robotraconteur_typegen" / "_rrtyping.pyi"
 
 # Stub class name -> runtime class

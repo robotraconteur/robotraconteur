@@ -6,6 +6,8 @@ import sys
 
 import pytest
 
+# cSpell: ignore rrtypes, rrtyping
+
 # The Robot Raconteur test service definitions, in the repository test directory
 _ROBDEF_DIR = os.environ.get("ROBOTRACONTEUR_TYPEGEN_TEST_ROBDEF_DIR") or os.path.abspath(
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "test", "robdef"))

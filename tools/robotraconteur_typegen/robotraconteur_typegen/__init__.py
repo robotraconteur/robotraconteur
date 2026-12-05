@@ -50,7 +50,8 @@ from RobotRaconteur import RobotRaconteurPython as _RR
 
 __version__ = "0.1.0"
 
-# cSpell: ignore rrtyping, objref, namedarray, varvalue, varobject, ndarray, csingle, cdouble, typegen
+# cSpell: ignore rrtypes, rrtyping, objref, namedarray, varvalue, varobject, ndarray, csingle, cdouble, typegen
+
 
 class TypeGenError(Exception):
     pass
@@ -102,8 +103,6 @@ _PRELUDE = (
     ("_npt", "import numpy.typing as _npt"),
     ("_rr", "from %(package)s import _rrtyping as _rr"),
 )
-
-
 
 
 _MEMBER_CASTS = ("ToProperty", "ToFunction", "ToObjRef", "ToEvent", "ToPipe", "ToCallback", "ToWire", "ToMemory")
