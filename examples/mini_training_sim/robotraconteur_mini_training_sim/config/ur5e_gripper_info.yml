@@ -1,0 +1,43 @@
+# Tool info for the simulated vacuum gripper (ur5e_sim.py), adapted from robotraconteur_training_sim
+# gz_example/multi_robot/gripper/gazebo_link_attacher1_tool_info.yml. close() turns the suction on, open() turns it
+# off. The TCP (suction cup face, relative to the robot flange tool0) is set from cell.json at startup.
+device_info:
+  device:
+    name: ur5e_gripper
+    uuid: 2c4d6e8f-1a3b-4c5d-8e9f-0a1b2c3d4e5f
+  manufacturer:
+    name: Robot Raconteur mini training sim
+    uuid: 6b0e7d1a-4f2c-4e3b-9a8d-7c6b5a4f3e2d
+  model:
+    name: sim_vacuum_gripper
+    uuid: 431c02e6-fd5a-4936-a6cc-85c48b124e81
+  user_description: Simulated vacuum gripper
+  serial_number: '123456789'
+  device_classes:
+  - class_identifier:
+      name: gripper
+      uuid: ee974ee5-a5de-49c4-8fe6-831df8f2821c
+    subclasses:
+    - vacuum
+  implemented_types:
+  - com.robotraconteur.robotics.tool.Tool
+tool_type: vacuum_gripper
+tool_capabilities:
+- open_close_command
+tcp:
+  translation:
+    x: 0
+    y: 0
+    z: 0.12
+  rotation:
+    x: 0
+    y: 0
+    z: 0
+    w: 1
+actuation_time: 0.1
+close_position: 0
+open_position: 1
+command_min: 0
+command_max: 1
+command_close: 0
+command_open: 1
