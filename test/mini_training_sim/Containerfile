@@ -1,4 +1,4 @@
-# Test image for examples/mini_training_sim (test/mini_training_sim/run_test.sh): Python, Xvfb, Qt WebEngine's
+# Test image for examples/mini_training_sim (test/mini_training_sim/run_test.sh): Python, Xvfb, Qt's
 # system libraries, and the simulator's dependencies from PyPI
 FROM docker.io/library/python:3.12-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \

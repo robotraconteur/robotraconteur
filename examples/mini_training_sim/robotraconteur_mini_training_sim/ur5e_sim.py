@@ -9,15 +9,16 @@ same ports, node names and service names:
 Each device has its own Robot Raconteur node (and TCP port), all in one process so they share the simulated world:
 the robot joints, the blocks on the table and the block held by the gripper.
 
-A three.js panel draws the cell and renders the camera images. The simulation talks to it through a "relay" object
-that carries JSON messages (dicts) in both directions. The relay must provide:
+A panel draws the cell and renders the camera images: the Qt Quick 3D window of app.py, or the three.js page of the
+Robot Raconteur live demo. The simulation talks to it through a "relay" object that carries JSON messages (dicts) in
+both directions. The relay must provide:
 
     relay.connected                  True while a panel is open
     relay.broadcast(msg)             send to every panel
     relay.send_to_renderer(msg)      send to the panel that renders camera frames; False if there is none
 
-and passes each message from the panel to Ur5eCell.handle_panel_message(msg). mini_training_sim.py provides a relay
-for a Qt WebEngine window.
+and passes each message from the panel to Ur5eCell.handle_panel_message(msg). app.Panel is the relay of the desktop
+window.
 
 Simulation -> panel:
     {"event": "sandbox_ready", "data": bool}

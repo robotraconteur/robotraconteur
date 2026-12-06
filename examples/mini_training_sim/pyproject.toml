@@ -17,7 +17,7 @@ dependencies = [
     "general-robotics-toolbox",
     "numpy",
     "pillow",
-    "PySide6>=6.6",
+    "PySide6-Addons>=6.6",
     "robotraconteur-mini-training-sim-assets~=0.1",
 ]
 classifiers = [

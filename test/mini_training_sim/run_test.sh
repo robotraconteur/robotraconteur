@@ -27,7 +27,6 @@ podman run --rm --shm-size=1g -v "$ROOT/examples":/examples:ro -v "$HERE":/tests
     cp -r /examples/mini_training_sim /tmp/sim
     pip install -q --root-user-action=ignore $FIND_LINKS /tmp/sim
     pip install -q --root-user-action=ignore opencv-python-headless
-    export QTWEBENGINE_DISABLE_SANDBOX=1
     cd /tmp
     Xvfb :99 -screen 0 1280x800x24 >/dev/null 2>&1 &
     export DISPLAY=:99

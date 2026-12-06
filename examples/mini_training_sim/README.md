@@ -54,24 +54,29 @@ so the camera only works while the window is open.
 ## Files
 
 - [pyproject.toml](pyproject.toml) - The package definition and its dependencies
-- [robotraconteur_mini_training_sim/app.py](robotraconteur_mini_training_sim/app.py) - The desktop application: a
-  Qt WebEngine window that shows the work cell and runs the simulation in the same process
+- [robotraconteur_mini_training_sim/app.py](robotraconteur_mini_training_sim/app.py) - The desktop application: runs
+  the simulation and the window in the same process
+- [robotraconteur_mini_training_sim/main.qml](robotraconteur_mini_training_sim/main.qml) - The window: the work cell in
+  Qt Quick 3D, the camera view, and the jog and gripper controls
+- [robotraconteur_mini_training_sim/scene.py](robotraconteur_mini_training_sim/scene.py) - Loads the work cell model
+  and moves the robot links to the joint angles
 - [robotraconteur_mini_training_sim/ur5e_sim.py](robotraconteur_mini_training_sim/ur5e_sim.py) - The simulated
   robot (using [robotraconteur_abstract_robot](https://github.com/robotraconteur/robotraconteur_abstract_robot_python)),
   vacuum gripper, and camera services
 - [robotraconteur_mini_training_sim/config](robotraconteur_mini_training_sim/config) - The device info files for
   the robot, gripper, and camera
 
-The 3D view (a three.js page), the UR5e work cell model, and the work cell layout (`cell.json`) come from the
+The UR5e work cell model (`ur5e_scene.glb`) and the work cell layout (`cell.json`) come from the
 [robotraconteur-mini-training-sim-assets](https://pypi.org/project/robotraconteur-mini-training-sim-assets/)
 package, which is installed as a dependency.
 
 ## Troubleshooting
 
-- The 3D view needs WebGL. The simulator turns off Chromium's GPU blocklist so WebGL also works with software
-  rendering, for example in virtual machines. Errors from the 3D view are printed in the terminal with a `js:`
-  prefix.
+- Run `robotraconteur-mini-training-sim --debug` to print the messages between the window and the simulation.
+- The camera images are rendered by the camera view in the window, so the camera only works while the window is
+  shown on the screen (not minimized).
 - On Linux, when started from a terminal inside a Snap application such as the VS Code Snap, the window may crash
   with `GLib-GIO-ERROR ... does not contain a key named 'antialiasing'`. The Snap's environment variables point Qt to
   the wrong GNOME settings. Start the simulator from a regular terminal instead.
-- In a container running as root, set `QTWEBENGINE_DISABLE_SANDBOX=1`.
+- If the 3D view stays empty or OpenGL errors are printed on Linux, for example in a virtual machine, try software
+  rendering: `LIBGL_ALWAYS_SOFTWARE=1 robotraconteur-mini-training-sim`.

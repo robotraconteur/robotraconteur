@@ -330,13 +330,13 @@ asfortranarray
 rrnamedarray
 ISFORTRAN
 streamop
-rrsim
 gltf
-qwebchannel
-qtwebchannel
-QTWEBENGINE
 URDF
 cobot
 tobytes
 calib
 imwrite
+MSAA
+LIBGL
+ascontiguousarray
+wxyz
