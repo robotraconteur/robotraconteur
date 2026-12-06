@@ -1,0 +1,38 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "robotraconteur-mini-training-sim"
+dynamic = ["version"]
+description = "Desktop simulator with a UR5e robot, vacuum gripper and camera using the Robot Raconteur standard types"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "Apache-2.0"
+authors = [{ name = "Wason Technology, LLC" }]
+dependencies = [
+    "robotraconteur",
+    "robotraconteurcompanion",
+    "robotraconteur-abstract-robot",
+    "general-robotics-toolbox",
+    "numpy",
+    "pillow",
+    "PySide6-Addons>=6.6",
+    "robotraconteur-mini-training-sim-assets~=0.1",
+]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering",
+]
+
+[project.urls]
+Homepage = "https://github.com/robotraconteur/robotraconteur/tree/master/examples/mini_training_sim"
+
+[project.scripts]
+robotraconteur-mini-training-sim = "robotraconteur_mini_training_sim.app:main"
+
+[tool.hatch.version]
+path = "robotraconteur_mini_training_sim/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["robotraconteur_mini_training_sim"]

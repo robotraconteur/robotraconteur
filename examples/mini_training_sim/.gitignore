@@ -1,0 +1,7 @@
+# Virtual environment from the README, and Python build outputs
+venv/
+.venv/
+build/
+dist/
+*.egg-info/
+__pycache__/
