@@ -28,7 +28,6 @@ ignorePaths:
 - tools/build_files/pyodide-recipes
 - docs/getting_started/make.bat
 - tools/build_files/guru
-- test/mini_training_sim/Containerfile
 dictionaryDefinitions:
 - name: custom-dictionary
   path: ./.cspell/custom-dictionary.txt
