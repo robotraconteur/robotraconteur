@@ -23,9 +23,10 @@ These examples use the
 to demonstrate using standard devices. Real devices can also be used by simply modifying the service URL to point
 to the driver for the real device.
 
-The [Mini Training Simulator](../mini_training_sim) is a lighter option for the UR5e robot and the camera. It
-runs in a single desktop window without Gazebo or ROS, and uses the same URLs as the training simulator. Use the
-`ur` option for `robot_client_trajectory.py`.
+The [Mini Training Simulator](https://github.com/robotraconteur/robotraconteur-mini-training-sim) is a
+lighter option for the UR5e robot and the camera. It runs in a single desktop window without Gazebo or ROS, and uses
+the same URLs as the training simulator. It has a Windows installer and is on PyPI
+(`pip install robotraconteur-mini-training-sim`). Use the `ur` option for `robot_client_trajectory.py`.
 
 ## Standard Device Examples
 
