@@ -7,6 +7,7 @@ set(RobotRaconteur_SWIG_sources
     ${CMAKE_CURRENT_LIST_DIR}/Discovery.i
     ${CMAKE_CURRENT_LIST_DIR}/HardwareTransport.i
     ${CMAKE_CURRENT_LIST_DIR}/LocalTransport.i
+    ${CMAKE_CURRENT_LIST_DIR}/ManagedTransport.i
     ${CMAKE_CURRENT_LIST_DIR}/MemoryMember.i
     ${CMAKE_CURRENT_LIST_DIR}/Message.i
     ${CMAKE_CURRENT_LIST_DIR}/NodeID.i

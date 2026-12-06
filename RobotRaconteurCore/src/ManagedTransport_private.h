@@ -1,0 +1,447 @@
+// Copyright 2011-2026 Wason Technology, LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//    http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+#pragma once
+
+#define BOOST_ASIO_HAS_LOCAL_SOCKETS 1
+
+#include "RobotRaconteur/ManagedTransport.h"
+#include "RobotRaconteur/ASIOStreamBaseTransport.h"
+#include <boost/asio.hpp>
+#include <list>
+#include <set>
+
+namespace RobotRaconteur
+{
+namespace detail
+{
+
+typedef boost::asio::local::stream_protocol::socket ManagedTransport_socket;
+typedef boost::asio::local::stream_protocol::acceptor ManagedTransport_acceptor;
+
+namespace ManagedTransportUtil
+{
+// Control protocol version
+static const uint32_t CONTROL_VERSION = 1;
+// Data stream preface version
+static const uint16_t PREFACE_VERSION = 1;
+// Preface magic, sent by both sides
+static const char PREFACE_MAGIC[4] = {'R', 'R', 'M', 'T'};
+// Pseudo service path for control transactions
+static const char CONTROL_SERVICE_PATH[] = "ManagedNodeControl";
+// Maximum ticket length in bytes
+static const size_t MAX_TICKET_LEN = 64;
+// Minimum ticket length in bytes (128 bits)
+static const size_t MIN_TICKET_LEN = 16;
+
+enum PrefaceStatus
+{
+    PrefaceStatus_OK = 0,
+    PrefaceStatus_BadTicket = 1,
+    PrefaceStatus_UnsupportedVersion = 2,
+    PrefaceStatus_Expired = 3,
+    PrefaceStatus_Malformed = 4
+};
+
+// Ticket encoding: lowercase hex in control messages, raw bytes in the preface
+bool DecodeTicket(boost::string_ref hex, std::vector<uint8_t>& out);
+std::string EncodeTicket(const std::vector<uint8_t>& ticket);
+std::string NewTicket(size_t len = MIN_TICKET_LEN);
+bool ConstantTimeEqual(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b);
+
+// Preface: "RRMT" | u16 version | u16 ticket_len | ticket bytes (little endian)
+std::vector<uint8_t> EncodePreface(const std::vector<uint8_t>& ticket);
+// Preface reply: "RRMT" | u16 version | u16 status
+std::vector<uint8_t> EncodePrefaceReply(uint16_t status);
+
+// Dial side: write preface, read reply. Handler receives preface status or an exception.
+void AsyncClientPreface(
+    const RR_SHARED_PTR<RobotRaconteurNode>& node, const RR_SHARED_PTR<ManagedTransport_socket>& socket,
+    const std::vector<uint8_t>& ticket, int32_t timeout_ms,
+    const boost::function<void(const RR_SHARED_PTR<RobotRaconteurException>&)>& handler);
+
+// Accept side: read preface, return the received ticket. Does not write the reply.
+void AsyncServerReadPreface(
+    const RR_SHARED_PTR<RobotRaconteurNode>& node, const RR_SHARED_PTR<ManagedTransport_socket>& socket,
+    int32_t timeout_ms,
+    const boost::function<void(const std::vector<uint8_t>&, uint16_t status,
+                               const RR_SHARED_PTR<RobotRaconteurException>&)>& handler);
+
+// Accept side: write reply status
+void AsyncServerWritePrefaceReply(const RR_SHARED_PTR<RobotRaconteurNode>& node,
+                                  const RR_SHARED_PTR<ManagedTransport_socket>& socket, uint16_t status,
+                                  const boost::function<void(const RR_SHARED_PTR<RobotRaconteurException>&)>& handler);
+
+// Errors that mean the direct listener is not there yet
+bool IsRetryableConnectError(const boost::system::error_code& ec);
+
+// Message element helpers
+void AddString(const RR_INTRUSIVE_PTR<MessageEntry>& e, boost::string_ref name, boost::string_ref value);
+std::string GetString(const RR_INTRUSIVE_PTR<MessageEntry>& e, boost::string_ref name,
+                      boost::string_ref default_value = "");
+bool HasElement(const RR_INTRUSIVE_PTR<MessageEntry>& e, boost::string_ref name);
+void AddUInt32(const RR_INTRUSIVE_PTR<MessageEntry>& e, boost::string_ref name, uint32_t value);
+uint32_t GetUInt32(const RR_INTRUSIVE_PTR<MessageEntry>& e, boost::string_ref name, uint32_t default_value = 0);
+void AddUInt32Array(const RR_INTRUSIVE_PTR<MessageEntry>& e, boost::string_ref name,
+                    const std::vector<uint32_t>& value);
+std::vector<uint32_t> GetUInt32Array(const RR_INTRUSIVE_PTR<MessageEntry>& e, boost::string_ref name);
+void AddStringList(RobotRaconteurNode* node, const RR_INTRUSIVE_PTR<MessageEntry>& e, boost::string_ref name,
+                   const std::vector<std::string>& value);
+std::vector<std::string> GetStringList(RobotRaconteurNode* node, const RR_INTRUSIVE_PTR<MessageEntry>& e,
+                                       boost::string_ref name);
+void AddStringMap(RobotRaconteurNode* node, const RR_INTRUSIVE_PTR<MessageEntry>& e, boost::string_ref name,
+                  const std::map<std::string, std::string>& value);
+std::map<std::string, std::string> GetStringMap(RobotRaconteurNode* node, const RR_INTRUSIVE_PTR<MessageEntry>& e,
+                                                boost::string_ref name);
+void SetEntryError(const RR_INTRUSIVE_PTR<MessageEntry>& e, MessageErrorType err, boost::string_ref errorname,
+                   boost::string_ref errorstring);
+
+// Scheme validation
+bool IsValidScheme(boost::string_ref scheme);
+bool IsReservedScheme(boost::string_ref scheme);
+
+std::string JoinSchemes(const std::vector<std::string>& schemes);
+
+} // namespace ManagedTransportUtil
+
+class ManagedTransportImpl;
+
+// Base for stream transports that run over an AF_UNIX socket
+class ManagedTransportStreamBase : public ASIOStreamBaseTransport
+{
+  public:
+    ManagedTransportStreamBase(const RR_SHARED_PTR<RobotRaconteurNode>& node);
+
+  protected:
+    RR_OVIRTUAL void async_write_some(
+        const_buffers& b,
+        const boost::function<void(const boost::system::error_code& error, size_t bytes_transferred)>& handler)
+        RR_OVERRIDE;
+
+    RR_OVIRTUAL void async_read_some(
+        mutable_buffers& b,
+        const boost::function<void(const boost::system::error_code& error, size_t bytes_transferred)>& handler)
+        RR_OVERRIDE;
+
+    RR_OVIRTUAL size_t available() RR_OVERRIDE;
+
+    void CloseSocket();
+
+    RR_SHARED_PTR<ManagedTransport_socket> socket;
+    boost::mutex socket_lock;
+};
+
+// Result of the ManagedConnect handshake
+class ManagedConnectResult : public RRObject
+{
+  public:
+    uint32_t version;
+    std::vector<std::string> schemes;
+    std::string nodeid;
+    std::string nodename;
+    NodeID brokerid;
+    std::string data_address;
+    std::string listen_dir;
+    std::set<std::string> flags;
+
+    ManagedConnectResult() : version(0) {}
+
+    RR_OVIRTUAL std::string RRType() RR_OVERRIDE { return "RobotRaconteur::detail::ManagedConnectResult"; }
+};
+
+class ManagedConnectArgs : public RRObject
+{
+  public:
+    std::vector<std::string> schemes;
+    std::string role;
+    std::string token;
+    std::string nodeid;
+    std::string nodename;
+    std::vector<std::string> capabilities;
+
+    RR_OVIRTUAL std::string RRType() RR_OVERRIDE { return "RobotRaconteur::detail::ManagedConnectArgs"; }
+};
+
+// Control link (member side)
+class ManagedTransportControl : public ManagedTransportStreamBase
+{
+  public:
+    ManagedTransportControl(const RR_SHARED_PTR<ManagedTransportImpl>& impl,
+                            const RR_SHARED_PTR<RobotRaconteurNode>& node);
+
+    void AsyncStartControl(
+        const RR_SHARED_PTR<ManagedTransport_socket>& socket, const RR_SHARED_PTR<ManagedConnectArgs>& args,
+        const boost::function<void(const RR_SHARED_PTR<ManagedConnectResult>&,
+                                   const RR_SHARED_PTR<RobotRaconteurException>&)>& handler);
+
+    // Send a control request. The handler receives the response entry, or an error
+    void AsyncTransaction(const RR_INTRUSIVE_PTR<MessageEntry>& request, int32_t timeout_ms,
+                          const boost::function<void(const RR_INTRUSIVE_PTR<MessageEntry>&,
+                                                     const RR_SHARED_PTR<RobotRaconteurException>&)>& handler);
+
+    void SendControlResponse(const RR_INTRUSIVE_PTR<MessageEntry>& response);
+
+    RR_OVIRTUAL void MessageReceived(const RR_INTRUSIVE_PTR<Message>& m) RR_OVERRIDE;
+
+    RR_OVIRTUAL void Close() RR_OVERRIDE;
+    RR_OVIRTUAL uint32_t GetLocalEndpoint() RR_OVERRIDE;
+    RR_OVIRTUAL uint32_t GetRemoteEndpoint() RR_OVERRIDE;
+    RR_OVIRTUAL void CheckConnection(uint32_t endpoint) RR_OVERRIDE;
+    RR_OVIRTUAL RR_SHARED_PTR<Transport> GetTransport() RR_OVERRIDE;
+
+    bool IsHandshakeComplete();
+
+  protected:
+    RR_OVIRTUAL void BeginStreamOp(
+        boost::string_ref command, const RR_SHARED_PTR<RRObject>& args,
+        boost::function<void(const RR_SHARED_PTR<RRObject>&, const RR_SHARED_PTR<RobotRaconteurException>&)>&)
+        RR_OVERRIDE;
+
+    RR_OVIRTUAL RR_SHARED_PTR<RRObject> UnpackStreamOpResponse(const RR_INTRUSIVE_PTR<MessageEntry>& response,
+                                                               const RR_INTRUSIVE_PTR<MessageHeader>& header)
+        RR_OVERRIDE;
+
+    RR_OVIRTUAL RR_INTRUSIVE_PTR<MessageEntry> ProcessStreamOpRequest(const RR_INTRUSIVE_PTR<MessageEntry>& request,
+                                                                      const RR_INTRUSIVE_PTR<MessageHeader>& header)
+        RR_OVERRIDE;
+
+    void StartControl2(const RR_SHARED_PTR<RRObject>& ret, const RR_SHARED_PTR<RobotRaconteurException>& err,
+                       const boost::function<void(const RR_SHARED_PTR<ManagedConnectResult>&,
+                                                  const RR_SHARED_PTR<RobotRaconteurException>&)>& handler);
+
+    void SendControlMessage(const RR_INTRUSIVE_PTR<MessageEntry>& entry);
+
+    static void TransactionTimeout(const RR_WEAK_PTR<ManagedTransportControl>& c, uint32_t transid,
+                                   const boost::system::error_code& ec);
+
+    void SendControlMessageDone(const RR_SHARED_PTR<RobotRaconteurException>& err);
+
+    struct OutstandingTransaction
+    {
+        boost::function<void(const RR_INTRUSIVE_PTR<MessageEntry>&, const RR_SHARED_PTR<RobotRaconteurException>&)>
+            handler;
+        RR_SHARED_PTR<boost::asio::deadline_timer> timer;
+    };
+
+    RR_WEAK_PTR<ManagedTransportImpl> impl;
+    boost::mutex transactions_lock;
+    std::map<uint32_t, OutstandingTransaction> transactions;
+    uint32_t next_transid;
+    bool transactions_closed;
+    bool handshake_complete;
+};
+
+// Information the broker attested about a data connection
+struct ManagedConnectionInfo
+{
+    std::string mode;
+    std::string scheme;
+    uint32_t broker_connection_id;
+    bool attested_verified;
+    NodeID attested_nodeid;
+    std::string attested_nodename;
+    std::string attested_username;
+    std::map<std::string, std::string> attrs;
+
+    ManagedConnectionInfo() : broker_connection_id(0), attested_verified(false) {}
+};
+
+// Data connection
+class ManagedTransportConnection : public ManagedTransportStreamBase
+{
+  public:
+    ManagedTransportConnection(const RR_SHARED_PTR<ManagedTransportImpl>& impl,
+                               const RR_SHARED_PTR<RobotRaconteurNode>& node, bool server, uint32_t local_endpoint,
+                               const ManagedConnectionInfo& info);
+
+    void AsyncAttachSocket(const RR_SHARED_PTR<ManagedTransport_socket>& socket, const NodeID& target_nodeid,
+                           const std::string& target_nodename,
+                           const boost::function<void(const RR_SHARED_PTR<RobotRaconteurException>&)>& callback);
+
+    RR_OVIRTUAL void MessageReceived(const RR_INTRUSIVE_PTR<Message>& m) RR_OVERRIDE;
+    RR_OVIRTUAL void Close() RR_OVERRIDE;
+    RR_OVIRTUAL uint32_t GetLocalEndpoint() RR_OVERRIDE;
+    RR_OVIRTUAL uint32_t GetRemoteEndpoint() RR_OVERRIDE;
+    RR_OVIRTUAL void CheckConnection(uint32_t endpoint) RR_OVERRIDE;
+    RR_OVIRTUAL RR_SHARED_PTR<Transport> GetTransport() RR_OVERRIDE;
+
+    const ManagedConnectionInfo& GetInfo() const { return info; }
+    bool IsPeerVerified();
+    std::map<std::string, std::string> GetAttributes();
+
+  protected:
+    RR_WEAK_PTR<ManagedTransportImpl> impl;
+    uint32_t m_RemoteEndpoint;
+    uint32_t m_LocalEndpoint;
+    boost::recursive_mutex close_lock;
+    ManagedConnectionInfo info;
+};
+
+// Implementation of ManagedTransport
+class ManagedTransportImpl : public RR_ENABLE_SHARED_FROM_THIS<ManagedTransportImpl>
+{
+  public:
+    ManagedTransportImpl(const RR_SHARED_PTR<RobotRaconteurNode>& node, const std::vector<std::string>& schemes,
+                         const std::map<std::string, std::string>& options);
+
+    void Init(const RR_SHARED_PTR<ManagedTransport>& parent);
+
+    RR_SHARED_PTR<RobotRaconteurNode> GetNode();
+    RR_SHARED_PTR<ManagedTransport> GetParent();
+
+    // Configuration
+    std::string broker_address;
+    bool use_fd;
+    int64_t fd;
+    bool fd_consumed;
+    std::vector<std::string> requested_schemes;
+    std::string token;
+    bool role_client;
+    bool role_server;
+    std::string requested_nodename;
+    std::string requested_nodeid;
+    bool can_listen;
+    int32_t reconnect_period;
+    int32_t start_timeout;
+
+    // Control
+    void AsyncStart(const boost::function<void(const RR_SHARED_PTR<RobotRaconteurException>&)>& handler);
+    void Close();
+    bool IsBrokerConnected();
+    bool IsExclusiveRequested();
+    std::vector<std::string> GetSchemes();
+    NodeID GetBrokerNodeID();
+    bool IsClosed();
+
+    void ControlClosed(const RR_SHARED_PTR<ManagedTransportControl>& control);
+    RR_INTRUSIVE_PTR<MessageEntry> HandleControlRequest(const RR_SHARED_PTR<ManagedTransportControl>& control,
+                                                        const RR_INTRUSIVE_PTR<MessageEntry>& request);
+
+    // Connections
+    void AsyncCreateTransportConnection(
+        const std::string& url, const RR_SHARED_PTR<Endpoint>& e,
+        const boost::function<void(const RR_SHARED_PTR<ITransportConnection>&,
+                                   const RR_SHARED_PTR<RobotRaconteurException>&)>& handler);
+    void register_transport(const RR_SHARED_PTR<ITransportConnection>& connection);
+    void erase_transport(const RR_SHARED_PTR<ITransportConnection>& connection);
+    void add_connection(const RR_SHARED_PTR<ManagedTransportConnection>& connection);
+    RR_SHARED_PTR<ITransportConnection> GetConnection(uint32_t endpoint);
+    RR_SHARED_PTR<ManagedTransportConnection> GetManagedConnection(uint32_t endpoint);
+    void CloseConnectionsByBrokerId(const std::set<uint32_t>& ids);
+    void CloseAllConnections(bool direct_only);
+    void PeriodicCleanupTask();
+
+    RR_UNORDERED_MAP<uint32_t, RR_SHARED_PTR<ITransportConnection> > TransportConnections;
+    boost::mutex TransportConnections_lock;
+
+    // Discovery
+    void AsyncGetDetectedNodes(
+        const std::vector<std::string>& schemes,
+        const boost::function<void(const RR_SHARED_PTR<std::vector<NodeDiscoveryInfo> >&)>& handler,
+        int32_t timeout);
+    void LocalNodeServicesChanged();
+    std::vector<std::string> GetServerListenUrls();
+    bool CanConnectService(boost::string_ref url);
+
+    // Connection url used for incoming messages
+    std::string GetConnectionURL(const std::string& scheme);
+
+  protected:
+    void StartConnect();
+    void StartConnect2(const boost::system::error_code& ec, const RR_SHARED_PTR<ManagedTransport_socket>& socket);
+    void StartConnect3(const RR_SHARED_PTR<ManagedConnectResult>& res, const RR_SHARED_PTR<RobotRaconteurException>& err,
+                       const RR_SHARED_PTR<ManagedTransportControl>& control);
+    void ConnectFailed(const RR_SHARED_PTR<RobotRaconteurException>& err);
+    void ScheduleReconnect();
+    void ReconnectTimer(const boost::system::error_code& ec);
+    void FireStartHandlers(const RR_SHARED_PTR<RobotRaconteurException>& err);
+
+    // Outbound
+    struct OutboundState;
+    void Outbound_RequestDone(const RR_INTRUSIVE_PTR<MessageEntry>& ret,
+                              const RR_SHARED_PTR<RobotRaconteurException>& err,
+                              const RR_SHARED_PTR<OutboundState>& state);
+    void Outbound_Dial(const RR_SHARED_PTR<OutboundState>& state);
+    void Outbound_DialDone(const boost::system::error_code& ec, const RR_SHARED_PTR<OutboundState>& state,
+                           const RR_SHARED_PTR<ManagedTransport_socket>& socket);
+    void Outbound_RetryTimer(const boost::system::error_code& ec, const RR_SHARED_PTR<OutboundState>& state,
+                             const RR_SHARED_PTR<boost::asio::deadline_timer>& timer);
+    void Outbound_PrefaceDone(const RR_SHARED_PTR<RobotRaconteurException>& err,
+                              const RR_SHARED_PTR<OutboundState>& state,
+                              const RR_SHARED_PTR<ManagedTransport_socket>& socket);
+    void Outbound_Attached(const RR_SHARED_PTR<RobotRaconteurException>& err,
+                           const RR_SHARED_PTR<OutboundState>& state,
+                           const RR_SHARED_PTR<ManagedTransportConnection>& connection);
+    void Outbound_Fail(const RR_SHARED_PTR<OutboundState>& state, const RR_SHARED_PTR<RobotRaconteurException>& err);
+
+    // Inbound
+    struct InboundState;
+    RR_INTRUSIVE_PTR<MessageEntry> Inbound_Request(const RR_INTRUSIVE_PTR<MessageEntry>& request);
+    void Inbound_Accepted(const boost::system::error_code& ec, const RR_SHARED_PTR<InboundState>& state,
+                          const RR_SHARED_PTR<ManagedTransport_socket>& socket);
+    void Inbound_Timeout(const boost::system::error_code& ec, const RR_SHARED_PTR<InboundState>& state);
+    void Inbound_PrefaceRead(const std::vector<uint8_t>& ticket, uint16_t status,
+                             const RR_SHARED_PTR<RobotRaconteurException>& err,
+                             const RR_SHARED_PTR<InboundState>& state,
+                             const RR_SHARED_PTR<ManagedTransport_socket>& socket);
+    void Inbound_ReplyWritten(const RR_SHARED_PTR<RobotRaconteurException>& err,
+                              const RR_SHARED_PTR<InboundState>& state,
+                              const RR_SHARED_PTR<ManagedTransport_socket>& socket, bool ok);
+    void Inbound_DialDone(const boost::system::error_code& ec, const RR_SHARED_PTR<InboundState>& state,
+                          const RR_SHARED_PTR<ManagedTransport_socket>& socket);
+    void Inbound_PrefaceDone(const RR_SHARED_PTR<RobotRaconteurException>& err,
+                             const RR_SHARED_PTR<InboundState>& state,
+                             const RR_SHARED_PTR<ManagedTransport_socket>& socket);
+    void Inbound_Attach(const RR_SHARED_PTR<InboundState>& state,
+                        const RR_SHARED_PTR<ManagedTransport_socket>& socket);
+    void Inbound_Cleanup(const RR_SHARED_PTR<InboundState>& state);
+
+    // Discovery
+    void QueryNodesDone(const RR_INTRUSIVE_PTR<MessageEntry>& ret, const RR_SHARED_PTR<RobotRaconteurException>& err,
+                        const boost::function<void(const RR_SHARED_PTR<std::vector<NodeDiscoveryInfo> >&)>& handler);
+
+    RR_INTRUSIVE_PTR<MessageEntry> GetLocalNodeServicesRequest(const RR_INTRUSIVE_PTR<MessageEntry>& request);
+
+    RR_SHARED_PTR<ManagedTransportControl> GetControl();
+
+    RR_WEAK_PTR<RobotRaconteurNode> node;
+    RR_WEAK_PTR<ManagedTransport> parent;
+
+    boost::mutex this_lock;
+    bool closed;
+    bool started;
+    bool connecting;
+    RR_SHARED_PTR<ManagedTransportControl> control;
+    RR_SHARED_PTR<ManagedConnectResult> connect_result;
+    std::list<boost::function<void(const RR_SHARED_PTR<RobotRaconteurException>&)> > start_handlers;
+    RR_SHARED_PTR<boost::asio::deadline_timer> reconnect_timer;
+
+    boost::mutex connections_lock;
+    std::list<RR_WEAK_PTR<ManagedTransportConnection> > all_connections;
+
+    boost::mutex inbound_lock;
+    std::list<RR_SHARED_PTR<InboundState> > inbound_pending;
+
+  public:
+    // Static registry of instances to prevent scheme overlap
+    static void RegisterInstance(const RR_SHARED_PTR<ManagedTransportImpl>& impl);
+    static void UnregisterInstance(const ManagedTransportImpl* impl);
+
+  private:
+    static std::list<RR_WEAK_PTR<ManagedTransportImpl> > instances;
+    static boost::mutex instances_lock;
+};
+
+} // namespace detail
+} // namespace RobotRaconteur

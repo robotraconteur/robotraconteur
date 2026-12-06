@@ -26,3 +26,8 @@ else()
         swig_add_module(${name} ${language} ${ARGN})
     endmacro()
 endif()
+
+# ManagedTransport is compiled into core unless disabled. Keep the wrappers consistent with core.
+if(DEFINED RobotRaconteur_USE_MANAGED_TRANSPORT AND NOT RobotRaconteur_USE_MANAGED_TRANSPORT)
+    list(APPEND CMAKE_SWIG_FLAGS "-DROBOTRACONTEUR_NO_MANAGED_TRANSPORT")
+endif()

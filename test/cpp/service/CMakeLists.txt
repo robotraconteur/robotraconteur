@@ -133,3 +133,7 @@ rr_service_test_add_lib(
     SRC
     test_server_lib.cpp
     service_test_utils.cpp)
+
+if(NOT WIN32 AND NOT EMSCRIPTEN AND RobotRaconteur_USE_MANAGED_TRANSPORT)
+    rr_service_test_add_test(managed_transport SRC managed_transport_test.cpp)
+endif()
