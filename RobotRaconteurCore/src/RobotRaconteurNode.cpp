@@ -1252,6 +1252,7 @@ RR_INTRUSIVE_PTR<Message> RobotRaconteurNode::SpecialRequest(const RR_INTRUSIVE_
 
                 se->SetRemoteEndpoint(m->header->SenderEndpoint);
                 se->SetRemoteNodeID(m->header->SenderNodeID);
+                se->SetRemoteNodeName(m->header->SenderNodeName.str());
                 RegisterEndpoint(se);
 
                 se->SetTransport(transportid);
@@ -1536,6 +1537,7 @@ RR_INTRUSIVE_PTR<Message> RobotRaconteurNode::SpecialRequest(const RR_INTRUSIVE_
 
                 se->SetRemoteEndpoint(m->header->SenderEndpoint);
                 se->SetRemoteNodeID(m->header->SenderNodeID);
+                se->SetRemoteNodeName(m->header->SenderNodeName.str());
 
                 se->SetTransport(transportid);
                 se->SetTransportConnection(tc);

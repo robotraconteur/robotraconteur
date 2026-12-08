@@ -1493,7 +1493,9 @@ to address a specific client connected to a service, since services may have mul
 connected concurrently. ServerEndpoints also provide client authentication information.
 
 Use ServerEndpoint.GetCurrentEndpoint() to retrieve the int32
-current endpoint ID. Use ServerEndpoint.GetCurrentAuthenticatedUser() to retrieve
+current endpoint ID. Use ServerEndpoint.GetCurrentRemoteNodeID() and
+ServerEndpoint.GetCurrentRemoteNodeName() to retrieve the NodeID and NodeName of the
+client node. Use ServerEndpoint.GetCurrentAuthenticatedUser() to retrieve
 the current user authentication information.
 """
 
@@ -1508,6 +1510,39 @@ Throws InvalidOperationException if not during a request or packet event
 
 :return: The current server endpoint id
 :rtype: int
+"""
+
+%feature("docstring") RobotRaconteur::ServerEndpoint::GetCurrentRemoteNodeID() """
+Returns the NodeID of the client node of the current server endpoint
+
+Returns the NodeID of the client node connected to the current server endpoint
+during a request or packet event. This is a thread-specific value and only valid
+during the initial request or packet event invocation.
+
+The NodeID is reported by the client node when it connects. It is only verified
+when the connection uses TLS with a verified peer identity (see
+TcpTransport.IsSecurePeerIdentityVerified()). Use authentication to identify
+users.
+
+Throws InvalidOperationException if not during a request or packet event
+
+:return: The NodeID of the client node
+:rtype: RobotRaconteur.NodeID
+"""
+
+%feature("docstring") RobotRaconteur::ServerEndpoint::GetCurrentRemoteNodeName() """
+Returns the NodeName of the client node of the current server endpoint
+
+Returns the NodeName of the client node connected to the current server endpoint
+during a request or packet event. This is a thread-specific value and only valid
+during the initial request or packet event invocation. The NodeName is empty if the
+client node does not have a name. Like the NodeID, it is reported by the client node
+and is not verified.
+
+Throws InvalidOperationException if not during a request or packet event
+
+:return: The NodeName of the client node
+:rtype: str
 """
 
 %feature("docstring") RobotRaconteur::ServerEndpoint::GetCurrentAuthenticatedUser() """

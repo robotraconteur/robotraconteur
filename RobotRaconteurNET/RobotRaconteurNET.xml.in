@@ -3738,7 +3738,9 @@
           connected concurrently. ServerEndpoints also provide client authentication information.
         </para>
         <para>Use ServerEndpoint.GetCurrentEndpoint() to retrieve the int32
-          current endpoint ID. Use ServerEndpoint.GetCurrentAuthenticatedUser() to retrieve
+          current endpoint ID. Use ServerEndpoint.GetCurrentRemoteNodeID() and
+          ServerEndpoint.GetCurrentRemoteNodeName() to retrieve the NodeID and NodeName of the
+          client node. Use ServerEndpoint.GetCurrentAuthenticatedUser() to retrieve
           the current user authentication information.
         </para>
       </remarks>
@@ -3758,6 +3760,63 @@
         </para>
       </remarks>
       <returns>The current server endpoint id</returns>
+    </member>
+
+    <member name="M:RobotRaconteur.ServerEndpoint.GetCurrentRemoteNodeID">
+      <summary>
+        Returns the NodeID of the client node of the current server endpoint
+      </summary>
+      <remarks>
+        <para>
+          Returns the NodeID of the client node connected to the current server endpoint
+          during a request or packet event. This is a thread-specific value and only valid
+          during the initial request or packet event invocation.
+        </para>
+        <para>
+          The NodeID is reported by the client node when it connects. It is only verified
+          when the connection uses TLS with a verified peer identity. Use authentication to
+          identify users.
+        </para>
+        <para>Throws InvalidOperationException if not during a request or packet event
+        </para>
+      </remarks>
+      <returns>The NodeID of the client node</returns>
+    </member>
+
+    <member name="M:RobotRaconteur.ServerEndpoint.GetCurrentRemoteNodeName">
+      <summary>
+        Returns the NodeName of the client node of the current server endpoint
+      </summary>
+      <remarks>
+        <para>
+          Returns the NodeName of the client node connected to the current server endpoint
+          during a request or packet event. This is a thread-specific value and only valid
+          during the initial request or packet event invocation. The NodeName is empty if the
+          client node does not have a name. Like the NodeID, it is reported by the client node
+          and is not verified.
+        </para>
+        <para>Throws InvalidOperationException if not during a request or packet event
+        </para>
+      </remarks>
+      <returns>The NodeName of the client node</returns>
+    </member>
+
+    <member name="P:RobotRaconteur.ServerEndpoint.CurrentRemoteNodeID">
+      <summary>
+        The NodeID of the client node of the current server endpoint
+      </summary>
+      <remarks>
+        <para>See GetCurrentRemoteNodeID()</para>
+      </remarks>
+    </member>
+
+    <member name="P:RobotRaconteur.ServerEndpoint.CurrentRemoteNodeName">
+      <summary>
+        The NodeName of the client node of the current server endpoint
+      </summary>
+      <remarks>
+        <para>See GetCurrentRemoteNodeName()</para>
+      </remarks>
     </member>
 
     <member name="M:RobotRaconteur.ServerEndpoint.GetCurrentAuthenticatedUser">
