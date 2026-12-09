@@ -18,6 +18,10 @@
 #include "JsonParser_private.h"
 
 #include <boost/locale/utf.hpp>
+#include <clocale>
+#include <cstdlib>
+#include <limits>
+#include <stdlib.h>
 #include <cstring>
 #include <iterator>
 #include <locale>
@@ -782,6 +786,52 @@ void Base64Decode(const std::string& s, std::vector<unsigned char>& out)
 
 namespace
 {
+// C library conversion for the fallback in ParseFloatText
+template <typename T>
+T StrToFloat(const char* s, char** end);
+
+template <>
+double StrToFloat<double>(const char* s, char** end)
+{
+    return std::strtod(s, end);
+}
+
+template <>
+float StrToFloat<float>(const char* s, char** end)
+{
+#if defined(_MSC_VER) && _MSC_VER < 1800
+    // No strtof before Visual Studio 2013. Only reached when the stream conversion failed
+    return static_cast<float>(std::strtod(s, end));
+#else
+    return ::strtof(s, end);
+#endif
+}
+
+// Convert with strtod/strtof. These follow the C locale's decimal point, so substitute it for '.'.
+// Underflow (a subnormal or zero result) reports ERANGE but is a valid conversion; overflow is rejected.
+template <typename T>
+bool ParseFloatTextC(const std::string& text, T& out)
+{
+    std::string s;
+    const char* dp = std::localeconv()->decimal_point;
+    std::string point = (dp && *dp) ? dp : ".";
+    for (size_t i = 0; i < text.size(); i++)
+    {
+        if (text[i] == '.')
+            s += point;
+        else
+            s += text[i];
+    }
+    char* end = NULL;
+    T v = StrToFloat<T>(s.c_str(), &end);
+    if (end != s.c_str() + s.size())
+        return false;
+    if (v > std::numeric_limits<T>::max() || v < -std::numeric_limits<T>::max())
+        return false;
+    out = v;
+    return true;
+}
+
 template <typename T>
 bool ParseFloatText(const std::string& text, T& out)
 {
@@ -789,13 +839,15 @@ bool ParseFloatText(const std::string& text, T& out)
     is.imbue(std::locale::classic());
     T v = 0;
     is >> v;
-    if (is.fail())
-        return false;
     // Must consume all input
-    if (is.peek() != std::char_traits<char>::eof())
-        return false;
-    out = v;
-    return true;
+    if (!is.fail() && is.peek() == std::char_traits<char>::eof())
+    {
+        out = v;
+        return true;
+    }
+    // libc++ fails the stream whenever strtod reports ERANGE, including for subnormal results such as 5e-324.
+    // Use the C library directly so subnormals convert the same way on every platform.
+    return ParseFloatTextC(text, out);
 }
 
 template <typename T>
