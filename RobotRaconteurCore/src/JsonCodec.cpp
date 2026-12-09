@@ -3164,6 +3164,10 @@ class JsonMessageCodec
         {
             el->ElementFlags = ElementReaderFlags(present);
         }
+        // Same rule as the binary reader: an element has a name (string or code) or a number, not both
+        if ((el->ElementFlags & (MessageElementFlags_ELEMENT_NAME_STR | MessageElementFlags_ELEMENT_NAME_CODE)) &&
+            (el->ElementFlags & MessageElementFlags_ELEMENT_NUMBER))
+            ctx.Fail("\"ElementFlags\" must not have both a name flag and the ELEMENT_NUMBER flag");
 
         const JsonValue* dv = v.find("Data");
         if (!dv)

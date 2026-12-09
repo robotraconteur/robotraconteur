@@ -710,6 +710,11 @@ TEST(JsonCodec, MessageHandWritten)
         "{\"$type\":\"$messageelement\",\"$value\":{\"ElementType\":104,\"Data\":[]}}",
         "{\"$type\":\"$messageelement\",\"$value\":{\"ElementName\":\"a\",\"ElementNumber\":1,\"ElementType\":0,"
         "\"Data\":null}}",
+        // Found by fuzz_json_message: flags with a name and a number, with only one of them present
+        "{\"$type\":\"$messageelement\",\"$value\":{\"ElementFlags\":5,\"ElementNumber\":1,\"ElementType\":0,"
+        "\"Data\":null}}",
+        "{\"$type\":\"$messageelement\",\"$value\":{\"ElementFlags\":6,\"ElementNameCode\":0,\"ElementNumber\":1,"
+        "\"ElementType\":0,\"Data\":null}}",
         "{\"$type\":\"$messageelement\",\"$value\":{\"ElementType\":0,\"Data\":[]}}",
         "{\"$type\":\"$messageelement\",\"$value\":{\"ElementType\":11,\"Data\":[1]}}",
         "{\"$type\":\"$messageelement\",\"$value\":{\"ElementType\":1,\"Data\":[\"x\"]}}",
