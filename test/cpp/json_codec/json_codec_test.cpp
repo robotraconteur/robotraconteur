@@ -7,6 +7,7 @@
 #include <boost/filesystem.hpp>
 #include <cstring>
 #include <fstream>
+#include <limits>
 #include <sstream>
 
 #include "JsonParser_private.h"
@@ -325,6 +326,16 @@ TEST(JsonParser, Numbers)
     EXPECT_EQ("0.3333333333333333", json::FormatDouble(1.0 / 3.0));
     EXPECT_EQ("0.33333334", json::FormatSingle(1.0f / 3.0f));
     EXPECT_THROW(json::ParseDouble("1e999"), json::JsonError);
+    EXPECT_THROW(json::ParseSingle("1e39"), json::JsonError);
+
+    // Subnormals (libc++ streams reject them, so the parser must not depend on the stream)
+    EXPECT_EQ(5e-324, json::ParseDouble("5e-324"));
+    EXPECT_EQ(-2.2250738585072e-310, json::ParseDouble("-2.2250738585072e-310"));
+    EXPECT_EQ(std::numeric_limits<float>::denorm_min(), json::ParseSingle("1e-45"));
+    EXPECT_EQ("1e-45", json::FormatSingle(std::numeric_limits<float>::denorm_min()));
+    float sub = -9.32471782e-39f;
+    EXPECT_EQ(sub, json::ParseSingle(json::FormatSingle(sub)));
+    EXPECT_EQ(0.0, json::ParseDouble("1e-400"));
 
     // Converting straight to single avoids double rounding: this decimal is just above the midpoint
     // between 1 and the next float, and rounds to the midpoint as a double
