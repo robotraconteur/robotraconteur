@@ -42,6 +42,8 @@ public void ReleaseServicePath(string path, uint[] endpoints)
 %typemap(cscode) RobotRaconteur::ServerEndpoint
 %{
 public static uint CurrentEndpoint { get { return GetCurrentEndpoint(); } }
+public static NodeID CurrentRemoteNodeID { get { return GetCurrentRemoteNodeID(); } }
+public static string CurrentRemoteNodeName { get { return GetCurrentRemoteNodeName(); } }
 
 %}
 

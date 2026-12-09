@@ -231,6 +231,16 @@ public:
 			return ServerEndpoint::GetCurrentEndpoint()->GetLocalEndpoint();
 		}
 
+		static RobotRaconteur::NodeID GetCurrentRemoteNodeID()
+		{
+			return ServerEndpoint::GetCurrentEndpoint()->GetRemoteNodeID();
+		}
+
+		static std::string GetCurrentRemoteNodeName()
+		{
+			return ServerEndpoint::GetCurrentEndpoint()->GetRemoteNodeName();
+		}
+
 	}
     static boost::shared_ptr<RobotRaconteur::AuthenticatedUser> GetCurrentAuthenticatedUser();
 };
