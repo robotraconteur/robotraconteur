@@ -64,6 +64,8 @@ rr_service_test_add_test(subscription_retry_after_giveup SRC subscription_retry_
 
 rr_service_test_add_test(client_logout_user SRC client_logout_user_test.cpp)
 
+rr_service_test_add_test(server_endpoint_remote_node SRC server_endpoint_remote_node_test.cpp)
+
 rr_service_test_add_test(subscription_manager_duplicate SRC subscription_manager_duplicate_test.cpp)
 
 rr_service_test_add_test(skel_init_error SRC skel_init_error_test.cpp)
