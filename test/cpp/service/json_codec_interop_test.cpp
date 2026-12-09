@@ -3,7 +3,7 @@
 
 #include <gtest/gtest.h>
 #include <RobotRaconteur.h>
-#include <RobotRaconteur/JsonCodec.h>
+#include <RobotRaconteur/Json.h>
 #include <boost/filesystem.hpp>
 #include <fstream>
 
