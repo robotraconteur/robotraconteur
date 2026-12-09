@@ -110,7 +110,10 @@ set(RobotRaconteurCore_src
     src/Logging.cpp
     src/IntraTransport.cpp
     src/BroadcastDownsampler.cpp
-    src/NodeDirectories.cpp)
+    src/NodeDirectories.cpp
+    src/JsonParser.cpp
+    src/JsonParser_private.h
+    src/JsonCodec.cpp)
 
 set(RobotRaconteurCore_header
     include/RobotRaconteur/ASIOStreamBaseTransport.h
@@ -153,7 +156,8 @@ set(RobotRaconteurCore_header
     include/RobotRaconteur/IntraTransport.h
     include/RobotRaconteur/Tap.h
     include/RobotRaconteur/BroadcastDownsampler.h
-    include/RobotRaconteur/NodeDirectories.h)
+    include/RobotRaconteur/NodeDirectories.h
+    include/RobotRaconteur/JsonCodec.h)
 
 if(NOT EMSCRIPTEN)
     set(RobotRaconteurCore_src
