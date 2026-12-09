@@ -1,5 +1,5 @@
 /**
- * @file JsonCodec.h
+ * @file Json.h
  *
  * @author John Wason, PhD
  *

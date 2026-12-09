@@ -16,7 +16,7 @@
 // Converts between JSON and MessageElement trees laid out as the packers of
 // Robot Raconteur Core, the generated code, and the language bindings do.
 
-#include "RobotRaconteur/JsonCodec.h"
+#include "RobotRaconteur/Json.h"
 #include "RobotRaconteur/RobotRaconteurNode.h"
 #include "RobotRaconteur/ServiceFactory.h"
 #include "RobotRaconteur/DataTypes.h"

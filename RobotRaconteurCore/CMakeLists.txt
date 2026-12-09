@@ -157,7 +157,7 @@ set(RobotRaconteurCore_header
     include/RobotRaconteur/Tap.h
     include/RobotRaconteur/BroadcastDownsampler.h
     include/RobotRaconteur/NodeDirectories.h
-    include/RobotRaconteur/JsonCodec.h)
+    include/RobotRaconteur/Json.h)
 
 if(NOT EMSCRIPTEN)
     set(RobotRaconteurCore_src

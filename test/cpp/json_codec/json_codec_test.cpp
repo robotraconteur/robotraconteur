@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 #include <RobotRaconteur.h>
-#include <RobotRaconteur/JsonCodec.h>
+#include <RobotRaconteur/Json.h>
 #include <RobotRaconteur/DataTypesPacking.h>
 #include <RobotRaconteur/IOUtils.h>
 #include <boost/foreach.hpp>
