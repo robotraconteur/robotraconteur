@@ -1049,6 +1049,26 @@ RR_SHARED_PTR<ServerContext> RobotRaconteurNode::GetService(boost::string_ref na
     throw ServiceNotFoundException("Service " + name + " not found");
 }
 
+// The client's NodeName as stored on its ServerEndpoint. The client reports it in the connect message and it is not
+// verified, so a name that SetNodeName would refuse is stored as "" instead of being passed on to the service
+static std::string ServerEndpointRemoteNodeName(const RR_WEAK_PTR<RobotRaconteurNode>& node,
+                                                const RR_INTRUSIVE_PTR<Message>& m)
+{
+    boost::string_ref name = m->header->SenderNodeName.str();
+    if (name.empty())
+    {
+        return "";
+    }
+    if (name.size() > 1024 ||
+        !boost::regex_match(name.begin(), name.end(), boost::regex("^[a-zA-Z][a-zA-Z0-9_\\.\\-]*$")))
+    {
+        ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(node, Node, m->header->ReceiverEndpoint,
+                                           "Client connected with an invalid NodeName, ignoring it");
+        return "";
+    }
+    return name.to_string();
+}
+
 RR_INTRUSIVE_PTR<Message> RobotRaconteurNode::SpecialRequest(const RR_INTRUSIVE_PTR<Message>& m, uint32_t transportid,
                                                              const RR_SHARED_PTR<ITransportConnection>& tc)
 {
@@ -1252,7 +1272,7 @@ RR_INTRUSIVE_PTR<Message> RobotRaconteurNode::SpecialRequest(const RR_INTRUSIVE_
 
                 se->SetRemoteEndpoint(m->header->SenderEndpoint);
                 se->SetRemoteNodeID(m->header->SenderNodeID);
-                se->SetRemoteNodeName(m->header->SenderNodeName.str());
+                se->SetRemoteNodeName(ServerEndpointRemoteNodeName(weak_this, m));
                 RegisterEndpoint(se);
 
                 se->SetTransport(transportid);
@@ -1537,7 +1557,7 @@ RR_INTRUSIVE_PTR<Message> RobotRaconteurNode::SpecialRequest(const RR_INTRUSIVE_
 
                 se->SetRemoteEndpoint(m->header->SenderEndpoint);
                 se->SetRemoteNodeID(m->header->SenderNodeID);
-                se->SetRemoteNodeName(m->header->SenderNodeName.str());
+                se->SetRemoteNodeName(ServerEndpointRemoteNodeName(weak_this, m));
 
                 se->SetTransport(transportid);
                 se->SetTransportConnection(tc);
