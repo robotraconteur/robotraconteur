@@ -1,5 +1,3 @@
-# cSpell: ignore rrtyping
-
 [build-system]
 requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
@@ -12,7 +10,7 @@ readme = "README.md"
 license = {text = "Apache-2.0"}
 authors = [{name = "John Wason"}]
 requires-python = ">=3.8"
-dependencies = ["robotraconteur"]
+dependencies = ["robotraconteur>=1.4.0"]
 classifiers = [
     "Programming Language :: Python :: 3",
     "License :: OSI Approved :: Apache Software License",
@@ -30,9 +28,6 @@ robotraconteur-typegen = "robotraconteur_typegen:main"
 
 [tool.setuptools]
 packages = ["robotraconteur_typegen"]
-
-[tool.setuptools.package-data]
-robotraconteur_typegen = ["_rrtyping.pyi"]
 
 [tool.setuptools.dynamic]
 version = {attr = "robotraconteur_typegen.__version__"}

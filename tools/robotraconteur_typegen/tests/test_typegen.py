@@ -1,4 +1,5 @@
 import glob
+import json
 import os
 import re
 import subprocess
@@ -6,7 +7,7 @@ import sys
 
 import pytest
 
-# cSpell: ignore rrtypes, rrtyping
+# cSpell: ignore rrtypes, rrdt
 
 # The Robot Raconteur test service definitions, in the repository test directory
 _ROBDEF_DIR = os.environ.get("ROBOTRACONTEUR_TYPEGEN_TEST_ROBDEF_DIR") or os.path.abspath(
@@ -84,7 +85,6 @@ def stub_dir(tmp_path):
 def test_typegen_generates(stub_dir):
     _generate(stub_dir)
     base = os.path.join(stub_dir, "rrtypes")
-    assert os.path.isfile(os.path.join(base, "_rrtyping.pyi"))
     assert os.path.isfile(os.path.join(base, "__init__.pyi"))
     for n in range(1, 6):
         assert os.path.isfile(os.path.join(base, "com", "robotraconteur", "testing", "TestService%d.pyi" % n))
@@ -93,7 +93,7 @@ def test_typegen_generates(stub_dir):
         s3 = f.read()
     # TestService3 uses types from TestService1
     assert "import TestService1 as _i_com_robotraconteur_testing_TestService1" in s3
-    assert "class teststruct3(_rr.RobotRaconteurStructure):" in s3
+    assert "class teststruct3(_rrdt.RobotRaconteurStructure):" in s3
     assert "class testroot3(_t.Protocol):" in s3
 
 
@@ -136,6 +136,14 @@ def _check_errors(output, sample_path):
     assert err_lines == expected, output
 
 
+def _rr_package_parent():
+    # The directory containing the RobotRaconteur package, whose type stubs the generated stubs use. mypy does
+    # not search PYTHONPATH, so it is added to the checker paths
+    import importlib.util
+    spec = importlib.util.find_spec("RobotRaconteur")
+    return os.path.dirname(list(spec.submodule_search_locations)[0])
+
+
 def _type_check(checker, stub_dir, sample_text, stub_files):
     import ast
     tool = _find_tool(checker)
@@ -148,16 +156,17 @@ def _type_check(checker, stub_dir, sample_text, stub_files):
     with open(sample, "w") as f:
         f.write(sample_text)
     env = os.environ.copy()
-    env["MYPYPATH"] = stub_dir
+    rr_dir = _rr_package_parent()
+    env["MYPYPATH"] = os.pathsep.join([stub_dir, rr_dir])
     if checker == "mypy":
         cmd = [tool, "--strict", "--no-incremental", "--cache-dir", os.path.join(stub_dir, ".mypy_cache"),
                "--allow-untyped-defs", "--show-column-numbers", "--no-error-summary", "--hide-error-context",
                sample]
     else:
         with open(os.path.join(stub_dir, "pyrightconfig.json"), "w") as f:
-            f.write('{"typeCheckingMode": "strict", "stubPath": ".", "extraPaths": ["."], '
+            f.write('{"typeCheckingMode": "strict", "stubPath": ".", "extraPaths": [".", %s], '
                     '"reportUnusedVariable": false, "reportUnusedExpression": false, '
-                    '"reportMissingModuleSource": false}')
+                    '"reportMissingModuleSource": false}' % json.dumps(rr_dir))
         cmd = [tool, "--project", stub_dir, sample] + stub_files
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, cwd=stub_dir)
     out, _ = p.communicate()

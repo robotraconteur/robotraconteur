@@ -1,6 +1,6 @@
 # robotraconteur-typegen
 
-<!-- cSpell: ignore rrtypes, rrtyping -->
+<!-- cSpell: ignore rrtypes -->
 
 Generate Python type stubs (`.pyi`) from Robot Raconteur service definitions (`.robdef`), for use with static type
 checkers such as mypy and Pyright/Pylance.
@@ -14,7 +14,8 @@ cannot be imported. This tool generates stubs that describe them. The stubs are 
 python -m pip install robotraconteur-typegen
 ```
 
-Requires Python 3.8+ and the `robotraconteur` package, which is used to parse and verify the service definitions.
+Requires Python 3.8+ and the `robotraconteur` package 1.4.0 or later. It is used to parse and verify the service
+definitions, and the generated stubs use its type stubs, so it must also be installed where the stubs are type checked.
 
 ## Usage
 
@@ -63,7 +64,7 @@ state: ReynardState | None = c.state.PeekInValue()[0]
 | `enum` | `int` (the named values are in the constants) |
 | numeric arrays | `numpy.typing.NDArray[...]` (`ArrayLike` for parameters) |
 | `{list}`, `{int32}`, `{string}` | `List[T]`, `Dict[int, T]`, `Dict[str, T]` |
-| `wire`, `pipe`, `callback`, `event`, generators, `memory` | generic types in `rrtypes._rrtyping` |
+| `wire`, `pipe`, `callback`, `event`, generators, `memory` | generic types from the `RobotRaconteur` package stubs |
 | constants | `TypedDict` named `Constants`, the type of `RRN.GetConstants()` |
 
 Structures, containers, and `varvalue` may be `None` and are typed as `Optional`.
@@ -78,8 +79,8 @@ A service definition that is also the parent of another, such as `com.robotracon
 
 The tests use the service definitions in the Robot Raconteur repository `test/robdef` directory (override with
 `ROBOTRACONTEUR_TYPEGEN_TEST_ROBDEF_DIR`), and run mypy and Pyright on the generated stubs if they are installed.
-`test_rrtyping_runtime.py` checks `_rrtyping.pyi` against the Robot Raconteur runtime classes it describes, so a
-change to the Python bindings that makes the stubs out of date fails the tests:
+The generated stubs use the type stubs included in the `RobotRaconteur` package, which are tested against the
+runtime in the Robot Raconteur repository:
 
 ```bash
 python -m pip install -e .[test]

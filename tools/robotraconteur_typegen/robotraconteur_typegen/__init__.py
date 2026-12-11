@@ -44,13 +44,12 @@ import keyword
 import os
 import re
 import sys
-from pathlib import Path
 
 from RobotRaconteur import RobotRaconteurPython as _RR
 
 __version__ = "0.1.0"
 
-# cSpell: ignore rrtypes, rrtyping, objref, namedarray, varvalue, varobject, ndarray, csingle, cdouble, typegen
+# cSpell: ignore rrtypes, rrdt, objref, namedarray, varvalue, varobject, ndarray, csingle, cdouble, typegen
 
 
 class TypeGenError(Exception):
@@ -90,10 +89,6 @@ _PY_SCALARS = {
     _RR.DataTypes_bool_t: "bool",
 }
 
-# Names used by the generated stubs. Prefixed to avoid colliding with service definition names.
-# Generic stubs for the Robot Raconteur runtime classes, copied into the generated package
-_RRTYPING_TEMPLATE = Path(__file__).with_name("_rrtyping.pyi")
-
 # Imports used by the generated stubs, as (alias, import line). Aliases are prefixed to avoid colliding with
 # service definition names. Only the imports a stub uses are written.
 _PRELUDE = (
@@ -101,7 +96,9 @@ _PRELUDE = (
     ("_t", "import typing as _t"),
     ("_np", "import numpy as _np"),
     ("_npt", "import numpy.typing as _npt"),
-    ("_rr", "from %(package)s import _rrtyping as _rr"),
+    # The RobotRaconteur package type stubs, for the member, structure, and event classes
+    ("_rr", "from RobotRaconteur import RobotRaconteurPythonUtil as _rr"),
+    ("_rrdt", "from RobotRaconteur import RobotRaconteurPythonDataTypes as _rrdt"),
 )
 
 
@@ -278,7 +275,7 @@ class _ServiceStubGen(object):
         elif rr_type == _RR.DataTypes_string_t:
             base = "str"
         elif rr_type == _RR.DataTypes_varvalue_t:
-            base = "_rr.VarValue"
+            base = "_rrdt.VarValue"
             nullable = True
         elif rr_type == _RR.DataTypes_varobject_t:
             base = "_t.Any"
@@ -373,7 +370,7 @@ class _ServiceStubGen(object):
         for e in d.Structures:
             body.append("")
             body.append("")
-            body.append("class %s(_rr.RobotRaconteurStructure):" % e.Name)
+            body.append("class %s(_rrdt.RobotRaconteurStructure):" % e.Name)
             doc = _docstring(e.DocString, "    ")
             if not doc:
                 doc = ['    """Structure %s.%s. Create with RRN.NewStructure("%s.%s")"""'
@@ -423,7 +420,7 @@ class _ServiceStubGen(object):
         p = "".join(", " + x for x in params)
         end = ", /" if positional_only else ""
         if ret == "None":
-            cb = "_rr.ErrorHandler"
+            cb = "_t.Callable[[_t.Optional[Exception]], None]"
         else:
             cb = "_t.Callable[[%s, _t.Optional[Exception]], None]" % self._opt(ret, ret != "_t.Any")
         return [
@@ -476,13 +473,13 @@ class _ServiceStubGen(object):
                 out.extend(self._async_overloads("async_" + n, params, ret, positional_only=True))
             elif isinstance(m, _RR.EventDefinition):
                 f = "_t.Callable[[%s], None]" % ", ".join(self.value_type(p) for p in m.Parameters)
-                out.append("    %s: _rr.EventHook[%s]" % (n, f))
+                out.append("    %s: _rrdt.EventHook[%s]" % (n, f))
                 out.extend(_docstring(m.DocString, "    "))
             elif isinstance(m, _RR.CallbackDefinition):
                 f = "_t.Callable[[%s], %s]" % (", ".join(self.value_type(p) for p in m.Parameters),
                                                self.value_type(m.ReturnType, param=True))
                 out.append("    @property")
-                out.append("    def %s(self) -> _rr.Callback[%s]:" % (n, f))
+                out.append("    def %s(self) -> _rr.CallbackClient[%s]:" % (n, f))
                 out.extend(mdoc)
                 out.append("        ...")
             elif isinstance(m, _RR.ObjRefDefinition):
@@ -583,7 +580,6 @@ def generate_stubs(defs, out_dir, package="rrtypes"):
         written.append(path)
 
     files = {}
-    files[os.path.join(pkg_dir, "_rrtyping.pyi")] = _RRTYPING_TEMPLATE.read_text(encoding="utf-8")
     for name in sorted(defs.keys()):
         parts = name.split('.')
         for p in parts:
