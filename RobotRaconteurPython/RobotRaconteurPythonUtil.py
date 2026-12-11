@@ -844,7 +844,7 @@ class PipeEndpoint(object):
 
         :param packet: The packet to send
         :param handler: A handler function to receive the sent packet number or an exception
-        :type handler: Callable[[Exception],None]
+        :type handler: Callable[[int,Exception],None]
         """
         m = PackMessageElement(packet, self.__type,
                                self.__obj, self.__innerpipe.GetNode())
@@ -1829,7 +1829,7 @@ class Wire(object):
         Only valid on clients. Will throw InvalidOperationException on the service side.
 
         :param handler: A handler function to receive the InValue and timestamp, or an exception
-        :type handler: Callable[[T,RobotRaconteur.TimeSpec,Exception],None]
+        :type handler: Callable[[Tuple[T,RobotRaconteur.TimeSpec],Exception],None]
         :param timeout: Timeout in seconds, or -1 for infinite
         :type timeout: float
         """
@@ -1844,7 +1844,7 @@ class Wire(object):
         Only valid on clients. Will throw InvalidOperationException on the service side.
 
         :param handler: A handler function to receive the OutValue and timestamp, or an exception
-        :type handler: Callable[[T,RobotRaconteur.TimeSpec,Exception],None]
+        :type handler: Callable[[Tuple[T,RobotRaconteur.TimeSpec],Exception],None]
         :param timeout: Timeout in seconds, or -1 for infinite
         :type timeout: float
         """

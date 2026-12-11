@@ -17,10 +17,11 @@ _SAMPLE_CLIENT = '''\
 from __future__ import annotations
 
 import datetime
-from typing import Any, List, Optional
+from typing import Any, List, Optional, Tuple
 
 import RobotRaconteur as RR
 from RobotRaconteur.Client import RRN
+from RobotRaconteur.RobotRaconteurPythonUtil import GeneratorClient
 
 
 def connect(url: str) -> None:
@@ -80,6 +81,45 @@ def exceptions() -> None:
         code: int = e.errorcode
     except RR.RobotRaconteurException as e:
         msg: str = e.message
+
+
+async def futures(w: RR.Wire[float], ep: RR.PipeEndpoint[int], b: RR.PipeBroadcaster[int],
+                  gen: GeneratorClient[float, None], gen_void: GeneratorClient[None, int]) -> None:
+    # A None handler returns a future of the handler's first parameter type, or None for void
+    value, ts = await w.AsyncPeekInValue(None)
+    v: float = value
+    t: RR.TimeSpec = ts
+    packet_number: int = await ep.AsyncSendPacket(5, None)
+    await ep.AsyncClose(None)
+    await w.AsyncPokeOutValue(1.0, None)
+    await b.AsyncSendPacket(1, None)
+    con: RR.WireConnection[float] = await w.AsyncConnect(None)
+    r: float = await gen.AsyncNext(None, None)
+    await gen_void.AsyncNext(1, None)
+    await gen.AsyncClose(None)
+    c: Any = await RRN.AsyncConnectService("rr+tcp://localhost:2354?service=test", None, None, None, None)
+    owner: str = await RRN.AsyncRequestObjectLock(c, 0, None)
+    infos: List[RR.ServiceInfo2] = await RRN.AsyncFindServiceByType("experimental.test.Obj", ["rr+tcp"], None)
+    await RRN.AsyncDisconnectService(c, None)
+
+
+def handlers(w: RR.Wire[float], ep: RR.PipeEndpoint[int], gen: GeneratorClient[float, None],
+             gen_void: GeneratorClient[None, int]) -> None:
+    def peek(v: Tuple[float, RR.TimeSpec] | Tuple[None, None], err: Optional[Exception]) -> None:
+        pass
+
+    w.AsyncPeekInValue(peek)
+    ep.AsyncSendPacket(5, lambda n, err: None)
+    ep.AsyncClose(lambda err: None)
+    gen.AsyncNext(None, lambda r, err: None)
+    gen_void.AsyncNext(1, lambda err: None)
+    RRN.AsyncFindServiceByType("experimental.test.Obj", ["rr+tcp"], lambda infos: None)
+
+
+def wrong_handlers(w: RR.Wire[float], ep: RR.PipeEndpoint[int], gen: GeneratorClient[float, None]) -> None:
+    w.AsyncPeekInValue(lambda v, ts, err: None)  # expect-error
+    ep.AsyncClose(lambda v, err: None)  # expect-error
+    gen.AsyncNext(None, lambda err: None)  # expect-error
 
 
 def wrong() -> None:
