@@ -50,6 +50,10 @@ rr_service_test_add_test(service2 SRC service_test2.cpp ${RR_THUNK_SRCS})
 
 rr_service_test_add_test(service3 SRC service_test3.cpp ${RR_THUNK_SRCS})
 
+rr_service_test_add_test(json_codec_interop SRC json_codec_interop_test.cpp)
+target_compile_definitions(robotraconteur_test_json_codec_interop
+                           PRIVATE ROBOTRACONTEUR_TEST_JSON_OUT_DIR="${CMAKE_BINARY_DIR}/test/json_out")
+
 rr_service_test_add_test(special_request_single_entry SRC special_request_single_entry_test.cpp)
 
 rr_service_test_add_test(node_setup_connect_during_setup SRC node_setup_connect_during_setup_test.cpp)
