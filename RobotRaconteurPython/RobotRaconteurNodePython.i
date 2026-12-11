@@ -884,7 +884,7 @@ def NowUTC(self):
     use simulation time in certain circumstances
 
     :return: The current time in UTC
-    :rtype: datetime.DateTime
+    :rtype: datetime.datetime
     """
     return self._NowUTC()
 
@@ -911,7 +911,7 @@ def NowNodeTime(self):
 	seconds.
 
     :return: The current node time
-    :rtype: datetime.DateTime
+    :rtype: datetime.datetime
     """
     return self._NowNodeTime()
 
@@ -922,7 +922,7 @@ def NodeSyncTimeUTC(self):
     See NowNodeTime()
 
     :return: The node sync time as a TimeSpec
-    :rtype: datetime.DateTime
+    :rtype: datetime.datetime
     """
     return self._NodeSyncTimeUTC()
 
