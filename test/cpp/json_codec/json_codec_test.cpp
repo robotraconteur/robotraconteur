@@ -5,9 +5,12 @@
 #include <RobotRaconteur/IOUtils.h>
 #include <boost/foreach.hpp>
 #include <boost/filesystem.hpp>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <iostream>
 #include <limits>
+#include <set>
 #include <sstream>
 
 #include "JsonParser_private.h"
@@ -115,7 +118,7 @@ const std::string ALLKINDS_JSON =
     "\"str\":\"h\xc3\xa9llo \\\"q\\\"\\n\xf0\x9f\x98\x80\","
     "\"da\":[1,2.5,\"Infinity\",\"-Infinity\",-0.0,1e+300,1e-7],\"df\":[1,2,3],\"ub\":[1,2],"
     "\"md\":{\"dims\":[2,2],\"array\":[1,2,3,4]},\"mdf\":{\"dims\":[2,2],\"array\":[1,2,3,4]},"
-    "\"c\":\"green\",\"sub\":{\"name\":\"a\"},\"nullsub\":null,"
+    "\"c\":2,\"sub\":{\"name\":\"a\"},\"nullsub\":null,"
     "\"p\":" PP_JSON ",\"pa\":[" PP_JSON "," PP_JSON "],\"pm\":{\"dims\":[1,1],\"array\":[" PP_JSON "]},"
     "\"v\":{\"x\":1,\"y\":2,\"z\":3},\"va\":[{\"x\":1,\"y\":2,\"z\":3}],"
     "\"vm\":{\"dims\":[1,2],\"array\":[{\"x\":1,\"y\":2,\"z\":3},{\"x\":4,\"y\":5,\"z\":6}]},"
@@ -129,7 +132,7 @@ const std::string ALLKINDS_JSON =
     "\"vv5\":{\"$type\":\"varvalue{string}\",\"$value\":{\"a\":{\"$type\":\"string\",\"$value\":\"b\"}}},"
     "\"vvnull\":null,"
     "\"vl\":[{\"$type\":\"string\",\"$value\":\"s\"},{\"$type\":\"int32[]\",\"$value\":[5]},null],"
-    "\"dal\":[[1,2],[]],\"cl\":[\"red\",99]}";
+    "\"dal\":[[1,2],[]],\"cl\":[1,99]}";
 
 std::vector<RR_SHARED_PTR<ServiceDefinition> > LoadDefs()
 {
@@ -455,13 +458,10 @@ TEST(JsonCodec, AcceptedAlternatives)
     // int64 as a JSON integer within 2^53-1
     EXPECT_EQ("\"9007199254740991\"", c.EncodeValue(c.DecodeValue("9007199254740991", "int64"), "int64"));
     EXPECT_EQ("\"-5\"", c.EncodeValue(c.DecodeValue("-5", "int64"), "int64"));
-    EXPECT_EQ("0", c.EncodeValue(c.DecodeValue("-0", "int32"), "int32"));
-    // Enums by number, name and object, preferring the number
+    // Enums are numbers only, and a number without a name is not an error
     std::string ct = "experimental.json_test.color";
-    EXPECT_EQ("\"blue\"", c.EncodeValue(c.DecodeValue("10", ct), ct));
-    EXPECT_EQ("\"blue\"", c.EncodeValue(c.DecodeValue("\"blue\"", ct), ct));
-    EXPECT_EQ("\"red\"", c.EncodeValue(c.DecodeValue("{\"value\":1,\"name\":\"blue\"}", ct), ct));
-    EXPECT_EQ("-3", c.EncodeValue(c.DecodeValue("{\"value\":-3}", ct), ct));
+    EXPECT_EQ("10", c.EncodeValue(c.DecodeValue("10", ct), ct));
+    EXPECT_EQ("-3", c.EncodeValue(c.DecodeValue("-3", ct), ct));
     // Envelopes with metadata and a matching $type
     EXPECT_EQ("1.5", c.EncodeValue(c.DecodeValue("{\"$type\":\"double\",\"$value\":1.5,\"$units\":\"s\"}", "double"),
                                    "double"));
@@ -701,9 +701,16 @@ TEST(JsonCodec, MessageHandWritten)
                     "{\"ElementNumber\":3,\"ElementType\":0,\"Data\":null}]}]}]}}";
     RR_INTRUSIVE_PTR<Message> m = c.DecodeMessage(j);
     EXPECT_EQ("{6f1a3c2e-0b4d-4e8f-9a7c-1d2e3f4a5b6c}", m->header->SenderNodeID.ToString());
+    // Without stated flags, the reader uses the derived flags together with the version 2 flags
     EXPECT_EQ(MessageFlags_Version2Compat, m->header->MessageFlags);
+    EXPECT_EQ(MessageEntryFlags_Version2Compat, m->entries.at(0)->EntryFlags);
     RR_INTRUSIVE_PTR<MessageElement> el = m->entries.at(0)->elements.at(0);
+    EXPECT_EQ(MessageElementFlags_Version2Compat, el->ElementFlags);
     RR_INTRUSIVE_PTR<MessageElementNestedElementList> l = el->CastDataToNestedList(DataTypes_structure_t);
+    // ELEMENT_NUMBER in place of ELEMENT_NAME_STR for a numbered element
+    EXPECT_EQ(MessageElementFlags_ELEMENT_NUMBER | MessageElementFlags_ELEMENT_TYPE_NAME_STR |
+                  MessageElementFlags_META_INFO,
+              l->Elements.at(2)->ElementFlags);
     EXPECT_EQ("experimental.reynard_the_robot.ReynardState", l->TypeName.str().to_string());
     EXPECT_EQ(0.2, (*l->Elements.at(1)->CastData<RRArray<double> >())[1]);
     // Usable with both serialization versions. Write4() updates flags in place, so decode again for version 2
@@ -738,6 +745,37 @@ TEST(JsonCodec, MessageHandWritten)
         "\"Data\":null}}",
         "{\"$type\":\"$message\",\"$value\":{\"Header\":{\"SenderNodeID\":\"xyz\"},\"Entries\":[]}}",
         "{\"$type\":\"$message\",\"$value\":{\"Header\":{},\"Entries\":[{\"Elements\":[]}]}}",
+        // Closed objects: no other property, not even metadata
+        "{\"$type\":\"$message\",\"$value\":{\"Header\":{\"$note\":1},\"Entries\":[]}}",
+        "{\"$type\":\"$message\",\"$value\":{\"Header\":{},\"Entries\":[],\"$note\":1}}",
+        "{\"$type\":\"$message\",\"$value\":{\"Header\":{\"StringTable\":[{\"Code\":1}]},\"Entries\":[]}}",
+        "{\"$type\":\"$message\",\"$value\":{\"Header\":{\"StringTable\":[{\"Code\":1,\"Value\":\"a\",\"X\":1}]},"
+        "\"Entries\":[]}}",
+        "{\"$type\":\"$messageelement\",\"$value\":{\"ElementType\":0,\"Data\":null,\"$note\":1}}",
+        // Stated flags must include the flag of every property present
+        "{\"$type\":\"$message\",\"$value\":{\"Header\":{\"MessageFlags\":1,\"SenderEndpoint\":1},\"Entries\":[]}}",
+        "{\"$type\":\"$messageentry\",\"$value\":{\"EntryFlags\":1,\"EntryType\":1,\"RequestID\":1,\"Elements\":[]}}",
+        "{\"$type\":\"$messageelement\",\"$value\":{\"ElementFlags\":1,\"ElementName\":\"a\",\"MetaData\":\"\","
+        "\"ElementType\":0,\"Data\":null}}",
+        // A name code and a number as properties
+        "{\"$type\":\"$messageelement\",\"$value\":{\"ElementNameCode\":1,\"ElementNumber\":1,\"ElementType\":0,"
+        "\"Data\":null}}",
+        // Integers without a fraction or exponent, and not -0
+        "{\"$type\":\"$messageelement\",\"$value\":{\"ElementType\":0.0,\"Data\":null}}",
+        "{\"$type\":\"$messageelement\",\"$value\":{\"ElementType\":1e0,\"Data\":[1]}}",
+        "{\"$type\":\"$messageelement\",\"$value\":{\"ElementNumber\":-0,\"ElementType\":0,\"Data\":null}}",
+        "{\"$type\":\"$messageelement\",\"$value\":{\"ElementType\":3,\"Data\":[1.0]}}",
+        "{\"$type\":\"$messageentry\",\"$value\":{\"EntryType\":-0,\"Elements\":[]}}",
+        "{\"$type\":\"$message\",\"$value\":{\"Header\":{\"MessageFlags\":1.0},\"Entries\":[]}}",
+        // Strings must not be null, and flags must fit in a byte
+        "{\"$type\":\"$messageelement\",\"$value\":{\"ElementName\":null,\"ElementType\":0,\"Data\":null}}",
+        "{\"$type\":\"$messageelement\",\"$value\":{\"ElementFlags\":256,\"ElementType\":0,\"Data\":null}}",
+        // The Data envelope holds only $b64value and metadata
+        "{\"$type\":\"$messageelement\",\"$value\":{\"ElementType\":1,\"Data\":{\"$type\":\"double[]\","
+        "\"$b64value\":\"\"}}}",
+        "{\"$type\":\"$messageelement\",\"$value\":{\"ElementType\":1,\"Data\":{\"$schema\":\"x\",\"$b64value\":\"\"}}}",
+        "{\"$type\":\"$messageelement\",\"$value\":{\"ElementType\":1,\"Data\":{\"$b64value\":\"AAAAAAAA8D9=\"}}}",
+        "{\"$type\":\"$messageentry\",\"$value\":{\"EntryType\":1,\"Extended\":\"AB==\",\"Elements\":[]}}",
     };
     for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
     {
@@ -795,4 +833,856 @@ TEST(JsonCodec, MessageRandom2)
         if (i == 0)
             WriteOut("message_random2_b64.json", jb);
     }
+}
+
+// ---------------------------------------------------------------- revised rules of the standard
+
+namespace
+{
+std::string DecodeError(JsonCodec& c, const std::string& type, const std::string& text)
+{
+    try
+    {
+        c.DecodeValue(text, type);
+    }
+    catch (InvalidArgumentException& e)
+    {
+        return e.what();
+    }
+    return std::string();
+}
+
+std::string DocumentError(JsonCodec& c, const std::string& doc)
+{
+    std::string type;
+    try
+    {
+        c.DecodeDocument(doc, type);
+    }
+    catch (InvalidArgumentException& e)
+    {
+        return e.what();
+    }
+    return std::string();
+}
+
+void ExpectDecodes(JsonCodec& c, const std::string& type, const std::string& text)
+{
+    EXPECT_EQ("", DecodeError(c, type, text)) << type << " " << text;
+}
+
+const std::string PP_TYPE = "experimental.json_test.pp";
+const std::string VEC3_TYPE = "experimental.json_test.vec3";
+const std::string POSE_TYPE = "experimental.json_test.pose";
+const std::string SUB_TYPE = "experimental.json_test.substruct";
+const std::string COLOR_TYPE = "experimental.json_test.color";
+} // namespace
+
+TEST(JsonCodecRevised, Integers)
+{
+    JsonCodec c = MakeCodec();
+    // No fraction or exponent, even for an integral value, and no -0
+    const char* types[] = {"int8", "uint8", "int16", "uint16", "int32", "uint32", "int64", "uint64"};
+    for (size_t i = 0; i < sizeof(types) / sizeof(types[0]); i++)
+    {
+        ExpectDecodeFails(c, types[i], "1.0");
+        ExpectDecodeFails(c, types[i], "1e0");
+        ExpectDecodeFails(c, types[i], "1E2");
+        ExpectDecodeFails(c, types[i], "0.0");
+        ExpectDecodeFails(c, types[i], "-0");
+        ExpectDecodeFails(c, std::string(types[i]) + "[]", "[1,-0]");
+        ExpectDecodes(c, types[i], "0");
+    }
+    ExpectDecodeFails(c, "int64", "\"-0\"");
+    ExpectDecodeFails(c, "int64", "\"+1\"");
+    ExpectDecodeFails(c, "double{int32}", "{\"-0\":1}");
+    ExpectDecodeFails(c, "double{int32}", "{\"+1\":1}");
+    ExpectDecodeFails(c, "double[*]", "{\"dims\":[1.0],\"array\":[1]}");
+    ExpectDecodeFails(c, "double[*]", "{\"dims\":[-0],\"array\":[]}");
+    ExpectDecodeFails(c, COLOR_TYPE, "1.0");
+    ExpectDecodeFails(c, COLOR_TYPE, "-0");
+    // Map keys are not names, so keywords are allowed
+    ExpectDecodes(c, "double{string}", "{\"end\":1,\"double\":2}");
+}
+
+TEST(JsonCodecRevised, Floats)
+{
+    JsonCodec c = MakeCodec();
+    // Any legal JSON number is accepted, with any number of digits
+    ExpectDecodes(c, "double", "1");
+    ExpectDecodes(c, "double", "-0");
+    ExpectDecodes(c, "double", "1e0");
+    ExpectDecodes(c, "single", "0.10000000000000000000000000000000000000000000000000000000000000000000000001");
+    EXPECT_EQ("0", c.EncodeValue(c.DecodeValue("1e-400", "double"), "double"));
+    EXPECT_EQ("0", c.EncodeValue(c.DecodeValue("1e-50", "single"), "single"));
+    // The largest finite values, and decimals that round to them
+    EXPECT_EQ("1.7976931348623157e+308", c.EncodeValue(c.DecodeValue("1.7976931348623158e308", "double"), "double"));
+    EXPECT_EQ("3.4028235e+38", c.EncodeValue(c.DecodeValue("3.4028235677973366e38", "single"), "single"));
+    // Too large: an error, not infinity
+    ExpectDecodeFails(c, "double", "1e400");
+    ExpectDecodeFails(c, "double", "-1e400");
+    ExpectDecodeFails(c, "double", "1.7976931348623159e308");
+    ExpectDecodeFails(c, "single", "1e39");
+    ExpectDecodeFails(c, "single", "-1e39");
+    ExpectDecodeFails(c, "single", "3.402823567797337e38");
+    ExpectDecodeFails(c, "single[]", "[1,1e39]");
+    ExpectDecodeFails(c, "csingle", "{\"real\":0,\"imag\":1e39}");
+    ExpectDecodeFails(c, "cdouble", "{\"real\":1e999,\"imag\":0}");
+}
+
+TEST(JsonCodecRevised, Enums)
+{
+    JsonCodec c = MakeCodec();
+    EXPECT_EQ("2", c.EncodeValue(c.DecodeValue("2", COLOR_TYPE), COLOR_TYPE));
+    EXPECT_EQ("2147483647", c.EncodeValue(c.DecodeValue("2147483647", COLOR_TYPE), COLOR_TYPE));
+    ExpectDecodeFails(c, COLOR_TYPE, "\"green\"");
+    ExpectDecodeFails(c, COLOR_TYPE, "\"2\"");
+    ExpectDecodeFails(c, COLOR_TYPE, "{\"value\":2}");
+    ExpectDecodeFails(c, COLOR_TYPE, "{\"value\":2,\"name\":\"green\"}");
+    ExpectDecodeFails(c, COLOR_TYPE, "2147483648");
+    ExpectDecodeFails(c, COLOR_TYPE, "null");
+    ExpectDecodeFails(c, COLOR_TYPE + "{list}", "[\"red\"]");
+    EXPECT_EQ("[1,2]", c.EncodeValue(c.DecodeValue("[1,{\"$value\":2}]", COLOR_TYPE + "{list}"), COLOR_TYPE + "{list}"));
+}
+
+TEST(JsonCodecRevised, BoolBase64)
+{
+    JsonCodec c = MakeCodec();
+    JsonCodec cb = MakeCodec(true);
+    // Any nonzero byte is true, and is read as 1
+    RR_INTRUSIVE_PTR<MessageElement> el = c.DecodeValue("{\"$b64value\":\"AgD/AQ==\"}", "bool[]");
+    RR_INTRUSIVE_PTR<RRArray<rr_bool> > a = el->CastData<RRArray<rr_bool> >();
+    ASSERT_EQ(4u, a->size());
+    const uint8_t* p = static_cast<const uint8_t*>(a->void_ptr());
+    EXPECT_EQ(1, p[0]);
+    EXPECT_EQ(0, p[1]);
+    EXPECT_EQ(1, p[2]);
+    EXPECT_EQ(1, p[3]);
+    EXPECT_EQ("[true,false,true,true]", c.EncodeValue(el, "bool[]"));
+    // Writers write 0 and 1, even for other bytes in the packed value
+    RR_INTRUSIVE_PTR<RRArray<rr_bool> > raw = AllocateRRArray<rr_bool>(2);
+    uint8_t* rp = static_cast<uint8_t*>(raw->void_ptr());
+    rp[0] = 7;
+    rp[1] = 0;
+    EXPECT_EQ("{\"$b64value\":\"AQA=\"}", cb.EncodeValue(CreateMessageElement("value", raw), "bool[]"));
+    RR_INTRUSIVE_PTR<MessageElement> me = CreateMessageElement("value", raw);
+    std::string j = cb.EncodeMessageElement(me);
+    EXPECT_NE(std::string::npos, j.find("\"Data\":{\"$b64value\":\"AQA=\"}")) << j;
+    RR_INTRUSIVE_PTR<MessageElement> me2 =
+        c.DecodeMessageElement("{\"$type\":\"$messageelement\",\"$value\":{\"ElementName\":\"a\",\"ElementType\":14,"
+                               "\"Data\":{\"$b64value\":\"BQA=\",\"$ref\":\"x\"}}}");
+    EXPECT_EQ(1, static_cast<const uint8_t*>(me2->CastData<RRArray<rr_bool> >()->void_ptr())[0]);
+}
+
+TEST(JsonCodecRevised, TypeOfArrays)
+{
+    JsonCodec c = MakeCodec();
+    // $type may state another 1-D array length; the value must meet both lengths
+    ExpectDecodes(c, "double[]", "{\"$type\":\"double[2]\",\"$value\":[1,2]}");
+    ExpectDecodes(c, "double[]", "{\"$type\":\"double[3-]\",\"$value\":[1,2]}");
+    ExpectDecodes(c, "double[3]", "{\"$type\":\"double[]\",\"$value\":[1,2,3]}");
+    ExpectDecodes(c, "double[3]", "{\"$type\":\"double[4-]\",\"$b64value\":\"" + std::string(32, 'A') + "\"}");
+    ExpectDecodes(c, "uint8[4-]", "{\"$type\":\"uint8[2]\",\"$value\":[1,2]}");
+    ExpectDecodeFails(c, "double[]", "{\"$type\":\"double[5]\",\"$value\":[1,2]}");
+    ExpectDecodeFails(c, "double[]", "{\"$type\":\"double[1-]\",\"$value\":[1,2]}");
+    ExpectDecodeFails(c, "double[3]", "{\"$type\":\"double[2-]\",\"$value\":[1,2,3]}");
+    ExpectDecodeFails(c, "uint8[4-]", "{\"$type\":\"uint8[5]\",\"$value\":[1,2,3,4,5]}");
+    // Base, kind and container must still match
+    ExpectDecodeFails(c, "double[]", "{\"$type\":\"single[]\",\"$value\":[1]}");
+    ExpectDecodeFails(c, "double[]", "{\"$type\":\"double\",\"$value\":[1]}");
+    ExpectDecodeFails(c, "double[]", "{\"$type\":\"double[*]\",\"$value\":[1]}");
+    ExpectDecodeFails(c, "double", "{\"$type\":\"double[1]\",\"$value\":1}");
+    ExpectDecodeFails(c, "double[*]", "{\"$type\":\"double[2,2]\",\"$value\":{\"dims\":[2,2],\"array\":[1,2,3,4]}}");
+    ExpectDecodes(c, "double[]{list}", "[{\"$type\":\"double[1]\",\"$value\":[1]}]");
+    ExpectDecodeFails(c, "double[]{list}", "[{\"$type\":\"double[2]\",\"$value\":[1]}]");
+    // Namedarray and pod arrays
+    ExpectDecodes(c, VEC3_TYPE + "[]", "{\"$type\":\"" + VEC3_TYPE + "[1]\",\"$value\":[{\"x\":1,\"y\":2,\"z\":3}]}");
+    ExpectDecodeFails(c, VEC3_TYPE + "[]", "{\"$type\":\"" + VEC3_TYPE + "[2]\",\"$value\":[{\"x\":1,\"y\":2,\"z\":3}]}");
+    ExpectDecodeFails(c, VEC3_TYPE + "[]", "{\"$type\":\"" + VEC3_TYPE + "[2]\",\"$b64value\":\"" + std::string(32, 'A') +
+                                               "\"}");
+    // Fields of pods and namedarrays
+    std::string pp = "{\"a\":1,\"b\":{\"$type\":\"double[]\",\"$value\":[1,2,3]},\"c\":{\"$type\":\"double[1]\",\"$value\":[4]},"
+                     "\"d\":[1,2,3,4],\"e\":{\"x\":1,\"y\":2,\"z\":3},\"f\":{\"$type\":\"" +
+                     VEC3_TYPE + "[]\",\"$value\":[{\"x\":1,\"y\":2,\"z\":3},{\"x\":4,\"y\":5,\"z\":6}]}}";
+    ExpectDecodes(c, PP_TYPE, pp);
+    std::string pp_bad = "{\"a\":1,\"b\":[1,2,3],\"c\":{\"$type\":\"double[2]\",\"$value\":[4]},\"d\":[1,2,3,4],"
+                         "\"e\":{\"x\":1,\"y\":2,\"z\":3},\"f\":[{\"x\":1,\"y\":2,\"z\":3},{\"x\":4,\"y\":5,\"z\":6}]}";
+    ExpectDecodeFails(c, PP_TYPE, pp_bad);
+    ExpectDecodes(c, POSE_TYPE,
+                  "{\"position\":{\"x\":1,\"y\":2,\"z\":3},\"orientation\":{\"$type\":\"double[]\",\"$value\":[1,0,0,0]}}");
+    ExpectDecodeFails(c, POSE_TYPE, "{\"position\":{\"x\":1,\"y\":2,\"z\":3},\"orientation\":{\"$type\":\"double[3-]\","
+                                    "\"$value\":[1,0,0,0]}}");
+    ExpectDecodeFails(c, POSE_TYPE, "{\"position\":{\"$type\":\"single\",\"$value\":1},\"orientation\":[1,0,0,0]}");
+}
+
+TEST(JsonCodecRevised, MultiDimArrayEnvelopes)
+{
+    JsonCodec c = MakeCodec();
+    // The array may be an envelope, whose $type is exactly T[]
+    ExpectDecodes(c, "double[*]", "{\"dims\":[2],\"array\":{\"$type\":\"double[]\",\"$value\":[1,2]}}");
+    ExpectDecodes(c, "double[2,2]", "{\"dims\":[2,2],\"array\":{\"$b64value\":\"" + std::string(43, 'A') + "=\"}}");
+    ExpectDecodeFails(c, "double[*]", "{\"dims\":[2],\"array\":{\"$type\":\"double[2]\",\"$value\":[1,2]}}");
+    ExpectDecodeFails(c, "double[*]", "{\"dims\":[2],\"array\":{\"$type\":\"double[2-]\",\"$value\":[1,2]}}");
+    ExpectDecodeFails(c, "double[*]", "{\"dims\":[2],\"array\":{\"$type\":\"double[*]\",\"$value\":[1,2]}}");
+    ExpectDecodeFails(c, "double[*]", "{\"dims\":[2],\"array\":{\"$type\":\"single[]\",\"$value\":[1,2]}}");
+    ExpectDecodeFails(c, "double[*]", "{\"dims\":[2],\"array\":{\"$schema\":\"x\",\"$value\":[1,2]}}");
+    // Pods and namedarrays
+    std::string vec = "{\"x\":1,\"y\":2,\"z\":3}";
+    ExpectDecodes(c, VEC3_TYPE + "[*]", "{\"dims\":[1],\"array\":{\"$type\":\"" + VEC3_TYPE + "[]\",\"$value\":[" + vec + "]}}");
+    ExpectDecodes(c, VEC3_TYPE + "[*]", "{\"dims\":[1],\"array\":{\"$b64value\":\"" + std::string(32, 'A') + "\"}}");
+    ExpectDecodeFails(c, VEC3_TYPE + "[*]", "{\"dims\":[1],\"array\":{\"$type\":\"" + VEC3_TYPE + "[1]\",\"$value\":[" + vec +
+                                                "]}}");
+    ExpectDecodes(c, PP_TYPE + "[*]", "{\"dims\":[1],\"array\":{\"$type\":\"" + PP_TYPE + "[]\",\"$value\":[" PP_JSON "]}}");
+    ExpectDecodes(c, PP_TYPE + "[*]", "{\"dims\":[1],\"array\":{\"$value\":[" PP_JSON "],\"$note\":1}}");
+    ExpectDecodeFails(c, PP_TYPE + "[*]", "{\"dims\":[1],\"array\":{\"$type\":\"" + PP_TYPE + "[1]\",\"$value\":[" PP_JSON
+                                              "]}}");
+    ExpectDecodeFails(c, PP_TYPE + "[*]", "{\"dims\":[1],\"array\":{\"$type\":\"" + VEC3_TYPE + "[]\",\"$value\":[" PP_JSON
+                                              "]}}");
+    ExpectDecodeFails(c, PP_TYPE + "[*]", "{\"dims\":[1],\"array\":{\"$b64value\":\"AAAA\"}}");
+    // Not base64 for a whole multidimensional array
+    ExpectDecodeFails(c, "double[*]", "{\"$b64value\":\"\"}");
+    ExpectDecodeFails(c, "double[1,1]", "{\"$b64value\":\"AAAAAAAAAAA=\"}");
+    ExpectDecodeFails(c, VEC3_TYPE + "[*]", "{\"$b64value\":\"\"}");
+    ExpectDecodeFails(c, "varvalue{list}", "[{\"$type\":\"double[*]\",\"$b64value\":\"\"}]");
+}
+
+TEST(JsonCodecRevised, PodMultiDimFields)
+{
+    JsonCodec c = MakeCodec();
+    std::string head = "{\"a\":1,\"b\":[1,2,3],\"c\":[4],\"d\":";
+    std::string tail = ",\"e\":{\"x\":1,\"y\":2,\"z\":3},\"f\":[{\"x\":1,\"y\":2,\"z\":3},{\"x\":4,\"y\":5,\"z\":6}]}";
+    // The flattened array, or an envelope holding it, which may state the $type of the field
+    ExpectDecodes(c, PP_TYPE, head + "[1,2,3,4]" + tail);
+    ExpectDecodes(c, PP_TYPE, head + "{\"$type\":\"double[2,2]\",\"$value\":[1,2,3,4]}" + tail);
+    ExpectDecodes(c, PP_TYPE, head + "{\"$type\":\"double[2,2]\",\"$b64value\":\"" + std::string(43, 'A') + "=\"}" + tail);
+    ExpectDecodes(c, PP_TYPE, head + "{\"$value\":{\"dims\":[2,2],\"array\":{\"$type\":\"double[]\",\"$value\":[1,2,3,4]}}}" +
+                                  tail);
+    ExpectDecodeFails(c, PP_TYPE, head + "{\"$type\":\"double[4]\",\"$value\":[1,2,3,4]}" + tail);
+    ExpectDecodeFails(c, PP_TYPE, head + "{\"dims\":[2,2],\"array\":{\"$type\":\"double[4]\",\"$value\":[1,2,3,4]}}" + tail);
+    ExpectDecodeFails(c, PP_TYPE, head + "[1,2,3]" + tail);
+    ExpectDecodeFails(c, PP_TYPE, head + "[1,2,3,{\"$value\":4}]" + tail);
+}
+
+TEST(JsonCodecRevised, EnvelopePlacement)
+{
+    JsonCodec c = MakeCodec();
+    std::string vec = "{\"x\":1,\"y\":2,\"z\":3}";
+    // Elements of arrays are always plain
+    ExpectDecodeFails(c, "double[]", "[{\"$value\":1}]");
+    ExpectDecodeFails(c, "double[2]", "[1,{\"$b64value\":\"AAAAAAAA8D8=\"}]");
+    ExpectDecodeFails(c, "cdouble[]", "[{\"$value\":{\"real\":1,\"imag\":2}}]");
+    ExpectDecodeFails(c, VEC3_TYPE + "[]", "[{\"$value\":" + vec + "}]");
+    ExpectDecodeFails(c, VEC3_TYPE + "[*]", "{\"dims\":[1],\"array\":[{\"$value\":" + vec + "}]}");
+    ExpectDecodeFails(c, PP_TYPE + "[]", "[{\"$value\":" PP_JSON "}]");
+    ExpectDecodeFails(c, POSE_TYPE, "{\"position\":" + vec + ",\"orientation\":[{\"$value\":1},0,0,0]}");
+    // The fields of the elements of pod and namedarray arrays may be envelopes
+    ExpectDecodes(c, VEC3_TYPE + "[]", "[{\"x\":{\"$value\":0,\"$units\":\"m\"},\"y\":0,\"z\":0}]");
+    ExpectDecodes(c, POSE_TYPE,
+                  "{\"position\":{\"$value\":" + vec + ",\"$note\":1},\"orientation\":{\"$value\":[1,0,0,0]}}");
+    ExpectDecodes(c, PP_TYPE + "[]", "[{\"a\":{\"$value\":1},\"b\":[1,2,3],\"c\":[4],\"d\":[1,2,3,4],\"e\":{\"$value\":" + vec +
+                                         "},\"f\":[" + vec + "," + vec + "]}]");
+    // A namedarray field cannot be base64
+    ExpectDecodeFails(c, POSE_TYPE, "{\"position\":{\"$b64value\":\"" + std::string(32, 'A') + "\"},\"orientation\":[1,0,0,0]}");
+    // $schema and $robotraconteur-robdef only at the root
+    ExpectDecodeFails(c, "double{list}", "[{\"$schema\":\"x\",\"$value\":1}]");
+    ExpectDecodeFails(c, SUB_TYPE, "{\"name\":{\"$robotraconteur-robdef\":[],\"$value\":\"a\"}}");
+    ExpectDecodeFails(c, "varvalue{list}", "[{\"$schema\":\"x\",\"$type\":\"string\",\"$value\":\"a\"}]");
+    EXPECT_NE("", DocumentError(c, "{\"$type\":\"double{list}\",\"$value\":[{\"$schema\":\"x\",\"$value\":1}]}"));
+    // Reserved and unknown $robotraconteur- metadata is ignored
+    ExpectDecodes(c, SUB_TYPE, "{\"name\":{\"$value\":\"a\",\"$ref\":\"#\",\"$id\":1,\"$defs\":{},\"$robotraconteur-x\":1}}");
+    EXPECT_EQ("", DocumentError(c, "{\"$type\":\"double\",\"$value\":1,\"$ref\":\"#\",\"$vocabulary\":{},"
+                                   "\"$dynamicAnchor\":\"a\",\"$robotraconteur-units\":\"s\"}"));
+}
+
+TEST(JsonCodecRevised, FieldNames)
+{
+    JsonCodec c = MakeCodec();
+    // Unknown properties are ignored, whatever they hold, but must have valid field names
+    ExpectDecodes(c, SUB_TYPE, "{\"name\":\"a\",\"ending\":{\"$schema\":1,\"x\":2},\"Double\":[{\"$value\":1}]}");
+    const char* bad[] = {"end", "double", "struct", "stdver", "namedarray", "x_", "_x", "1x", "a-b", "a\\n", ""};
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
+    {
+        ExpectDecodeFails(c, SUB_TYPE, std::string("{\"name\":\"a\",\"") + bad[i] + "\":1}");
+        ExpectDecodeFails(c, VEC3_TYPE, std::string("{\"x\":1,\"y\":2,\"z\":3,\"") + bad[i] + "\":1}");
+    }
+}
+
+TEST(JsonCodecRevised, TypeStrings)
+{
+    JsonCodec c = MakeCodec();
+    const char* good[] = {"double[3,]", "double[2,3,4]", "uint8[16-]", "double[*]{string}", "varvalue{int32}"};
+    for (size_t i = 0; i < sizeof(good) / sizeof(good[0]); i++)
+    {
+        std::string err = DocumentError(c, std::string("{\"$type\":\"") + good[i] + "\",\"$value\":null}");
+        EXPECT_EQ(std::string::npos, err.find("at /$type")) << good[i] << " " << err;
+    }
+    const char* bad[] = {"double[0]",   "double[0-]", "double[01]", "double[2,3,]", "double[2,0]", "double[3-,]",
+                         "double[,]",   "double[**]", "string[]",   "varvalue[]",   "varvalue",    "void",
+                         "double{}",    "Pose",       "a._b",       "a.b_",         "double ",     "double{list}[]",
+                         "varobject",   "a..b",       "double[2147483648]"};
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
+    {
+        std::string err = DocumentError(c, std::string("{\"$type\":\"") + bad[i] + "\",\"$value\":null}");
+        EXPECT_NE(std::string::npos, err.find("at /$type")) << bad[i] << " " << err;
+        ExpectDecodeFails(c, "varvalue{list}", std::string("[{\"$type\":\"") + bad[i] + "\",\"$value\":null}]");
+    }
+    // Structures and enums cannot be arrays
+    EXPECT_NE("", DocumentError(c, "{\"$type\":\"" + SUB_TYPE + "[]\",\"$value\":[]}"));
+    EXPECT_NE("", DocumentError(c, "{\"$type\":\"" + COLOR_TYPE + "[]\",\"$value\":[]}"));
+    EXPECT_EQ("", DocumentError(c, "{\"$type\":\"" + SUB_TYPE + "{list}\",\"$value\":[]}"));
+    // A multidimensional array with one dimension
+    std::string type;
+    RR_INTRUSIVE_PTR<MessageElement> el =
+        c.DecodeDocument("{\"$type\":\"double[2,]\",\"$value\":{\"dims\":[2],\"array\":[1,2]}}", type);
+    EXPECT_EQ("double[2,]", type);
+    EXPECT_EQ("{\"dims\":[2],\"array\":[1,2]}", c.EncodeValue(el, type));
+}
+
+TEST(JsonCodecRevised, SchemaVersion)
+{
+    JsonCodec c = MakeCodec();
+    const char* ok[] = {"https://robotraconteur.com/schemas/json/1.0/robotraconteur.schema.json",
+                        "https://robotraconteur.com/schemas/json/1.12/robotraconteur.schema.json",
+                        "https://robotraconteur.com/schemas/json/1.0/",
+                        "https://robotraconteur.com/schemas/json/1.01/x",
+                        "HTTPS://robotraconteur.com/schemas/json/2.0/robotraconteur.schema.json",
+                        "http://robotraconteur.com/schemas/json/2.0/robotraconteur.schema.json",
+                        "https://robotraconteur.com/schemas/JSON/2.0/robotraconteur.schema.json",
+                        "https://robotraconteur.com/schemas/json",
+                        "./ReynardState.schema.json",
+                        ""};
+    for (size_t i = 0; i < sizeof(ok) / sizeof(ok[0]); i++)
+    {
+        EXPECT_EQ("", DocumentError(c, std::string("{\"$schema\":\"") + ok[i] + "\",\"$type\":\"int32\",\"$value\":1}"))
+            << ok[i];
+    }
+    const char* bad[] = {"https://robotraconteur.com/schemas/json/2.0/robotraconteur.schema.json",
+                         "https://robotraconteur.com/schemas/json/10.0/robotraconteur.schema.json",
+                         "https://robotraconteur.com/schemas/json/0.9/robotraconteur.schema.json",
+                         "https://robotraconteur.com/schemas/json/1./robotraconteur.schema.json",
+                         "https://robotraconteur.com/schemas/json/.0/robotraconteur.schema.json",
+                         "https://robotraconteur.com/schemas/json/1/robotraconteur.schema.json",
+                         "https://robotraconteur.com/schemas/json/1.0",
+                         "https://robotraconteur.com/schemas/json/1.x/",
+                         "https://robotraconteur.com/schemas/json/v1.0/",
+                         "https://robotraconteur.com/schemas/json/01.0/robotraconteur.schema.json",
+                         "https://robotraconteur.com/schemas/json/"};
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
+    {
+        EXPECT_NE("", DocumentError(c, std::string("{\"$schema\":\"") + bad[i] + "\",\"$type\":\"int32\",\"$value\":1}"))
+            << bad[i];
+        EXPECT_THROW(c.DecodeMessageElement(std::string("{\"$schema\":\"") + bad[i] +
+                                            "\",\"$type\":\"$messageelement\",\"$value\":{\"ElementType\":0,\"Data\":null}}"),
+                     InvalidArgumentException)
+            << bad[i];
+    }
+    EXPECT_NE("", DocumentError(c, "{\"$schema\":1,\"$type\":\"int32\",\"$value\":1}"));
+    EXPECT_NE("", DocumentError(c, "{\"$schema\":null,\"$type\":\"int32\",\"$value\":1}"));
+}
+
+TEST(JsonCodecRevised, MessageFlags)
+{
+    JsonCodec c;
+    // A message built by Robot Raconteur Core, with the version 2 flags, is written with every property
+    // whose flag is set, and without flags, since the reader restores the version 2 flags
+    RR_INTRUSIVE_PTR<Message> m = CreateMessage();
+    m->header = CreateMessageHeader();
+    RR_INTRUSIVE_PTR<MessageEntry> e = CreateMessageEntry(MessageEntryType_PropertyGetReq, "x");
+    e->ServicePath = "s";
+    e->AddElement(CreateMessageElement("value", ScalarToRRArray<double>(1.5)));
+    e->AddElement(CreateMessageElement(7, ScalarToRRArray<int32_t>(2)));
+    m->entries.push_back(e);
+    ASSERT_EQ(MessageFlags_Version2Compat, m->header->MessageFlags);
+    std::string j = c.EncodeMessage(m);
+    EXPECT_EQ(std::string::npos, j.find("MessageFlags")) << j;
+    EXPECT_NE(std::string::npos, j.find("\"SenderNodeName\":\"\"")) << j;
+    EXPECT_NE(std::string::npos, j.find("\"Error\":0")) << j;
+    EXPECT_NE(std::string::npos, j.find("\"ElementTypeName\":\"\",\"MetaData\":\"\"")) << j;
+    EXPECT_EQ(std::string::npos, j.find("EntryFlags")) << j;
+    EXPECT_EQ(std::string::npos, j.find("ElementFlags")) << j;
+    RR_INTRUSIVE_PTR<Message> m2 = c.DecodeMessage(j);
+    EXPECT_EQ(MessageFlags_Version2Compat, m2->header->MessageFlags);
+    EXPECT_EQ(MessageEntryFlags_Version2Compat, m2->entries.at(0)->EntryFlags);
+    EXPECT_EQ(MessageElementFlags_Version2Compat, m2->entries.at(0)->elements.at(0)->ElementFlags);
+    EXPECT_EQ(m->entries.at(0)->elements.at(1)->ElementFlags, m2->entries.at(0)->elements.at(1)->ElementFlags);
+    EXPECT_EQ(j, c.EncodeMessage(m2));
+    // Serialize2 last: Core's version 2 writer converts the element number to a name in place
+    EXPECT_EQ(Serialize2(m), Serialize2(m2));
+
+    // A message of a library that supports only version 2 states no flags, and may leave out empty
+    // properties. It is read with the version 2 flags, and serializes as either version.
+    std::string v2 = "{\"$type\":\"$message\",\"$value\":{\"Header\":{\"SenderEndpoint\":1},\"Entries\":["
+                     "{\"EntryType\":1101,\"MemberName\":\"m\",\"Elements\":[{\"ElementName\":\"a\",\"ElementType\":1,"
+                     "\"Data\":[1.5]},{\"ElementNumber\":2,\"ElementType\":11,\"Data\":\"s\"}]}]}}";
+    RR_INTRUSIVE_PTR<Message> mv2 = c.DecodeMessage(v2);
+    EXPECT_EQ(MessageFlags_Version2Compat, mv2->header->MessageFlags);
+    EXPECT_EQ(MessageEntryFlags_Version2Compat, mv2->entries.at(0)->EntryFlags);
+    try
+    {
+        std::vector<uint8_t> b2 = Serialize2(mv2);
+        std::vector<uint8_t> b4 = Serialize4(c.DecodeMessage(v2));
+        ArrayBinaryReader r(&b2[0], 0, b2.size());
+        RR_INTRUSIVE_PTR<Message> back = CreateMessage();
+        back->Read(r);
+        EXPECT_EQ(1101, back->entries.at(0)->EntryType);
+        EXPECT_EQ("m", back->entries.at(0)->MemberName.str().to_string());
+    }
+    catch (std::exception& ex)
+    {
+        ADD_FAILURE() << "serialization failed: " << ex.what();
+    }
+
+    // A _STR flag is left out where only the matching _CODE property is present
+    RR_INTRUSIVE_PTR<MessageEntry> ec = c.DecodeMessageEntry(
+        "{\"$type\":\"$messageentry\",\"$value\":{\"EntryType\":1,\"ServicePathCode\":3,\"MemberNameCode\":4,"
+        "\"Elements\":[{\"ElementNameCode\":5,\"ElementTypeNameCode\":6,\"ElementType\":0,\"Data\":null}]}}");
+    EXPECT_EQ(MessageEntryFlags_SERVICE_PATH_CODE | MessageEntryFlags_MEMBER_NAME_CODE | MessageEntryFlags_REQUEST_ID |
+                  MessageEntryFlags_ERROR | MessageEntryFlags_META_INFO,
+              ec->EntryFlags);
+    EXPECT_EQ(MessageElementFlags_ELEMENT_NAME_CODE | MessageElementFlags_ELEMENT_TYPE_NAME_CODE |
+                  MessageElementFlags_META_INFO,
+              ec->elements.at(0)->ElementFlags);
+    EXPECT_EQ(std::string::npos, c.EncodeMessageEntry(ec).find("Flags"));
+
+    // MULTIPLE_ENTRIES is one of the version 2 flags, so a version 4 message with one entry states its flags
+    RR_INTRUSIVE_PTR<Message> m4 = CreateMessage();
+    m4->header = CreateMessageHeader();
+    m4->header->MessageFlags = MessageFlags_ROUTING_INFO;
+    m4->entries.push_back(e);
+    j = c.EncodeMessage(m4);
+    EXPECT_NE(std::string::npos, j.find("\"MessageFlags\":1,")) << j;
+    EXPECT_EQ(MessageFlags_ROUTING_INFO, c.DecodeMessage(j)->header->MessageFlags);
+
+    // Stated flags may set a flag without its property, but must include the flags of the properties
+    RR_INTRUSIVE_PTR<MessageEntry> e2 = c.DecodeMessageEntry(
+        "{\"$type\":\"$messageentry\",\"$value\":{\"EntryFlags\":17,\"EntryType\":1,\"RequestID\":3,\"Elements\":[]}}");
+    EXPECT_EQ(17, e2->EntryFlags);
+    EXPECT_EQ("", e2->ServicePath.str().to_string());
+    // Unreliable has no property, so it is stated
+    RR_INTRUSIVE_PTR<Message> m3 = CreateMessage();
+    m3->header = CreateMessageHeader();
+    m3->header->MessageFlags = MessageFlags_UNRELIABLE;
+    m3->entries.push_back(CreateMessageEntry());
+    m3->entries[0]->EntryFlags = 0;
+    j = c.EncodeMessage(m3);
+    EXPECT_NE(std::string::npos, j.find("\"Header\":{\"MessageFlags\":8}")) << j;
+    EXPECT_EQ(MessageFlags_UNRELIABLE, c.DecodeMessage(j)->header->MessageFlags);
+    EXPECT_NE(std::string::npos, j.find("\"Entries\":[{\"EntryFlags\":0,\"EntryType\":0,\"Elements\":[]}]")) << j;
+    EXPECT_EQ(0, c.DecodeMessage(j)->entries.at(0)->EntryFlags);
+
+    // An element with both a name and a number cannot be written
+    RR_INTRUSIVE_PTR<MessageElement> bad = CreateMessageElement("a", ScalarToRRArray<int32_t>(1));
+    bad->ElementFlags |= MessageElementFlags_ELEMENT_NUMBER;
+    EXPECT_THROW(c.EncodeMessageElement(bad), InvalidArgumentException);
+    // Strings that are not valid UTF-8 cannot be written
+    RR_INTRUSIVE_PTR<MessageElement> bad2 = CreateMessageElement("\xff", ScalarToRRArray<int32_t>(1));
+    EXPECT_THROW(c.EncodeMessageElement(bad2), InvalidArgumentException);
+}
+
+// ---------------------------------------------------------------- shared cases of the standard
+
+// The cases in robotraconteur_standards/schema/tests, which any implementation can use. Set the
+// environment variable ROBOTRACONTEUR_JSON_STANDARD_TESTS_DIR to that directory to run them.
+
+namespace
+{
+#ifndef GTEST_SKIP
+#define GTEST_SKIP()                                                                                                   \
+    if (true)                                                                                                          \
+    {                                                                                                                  \
+        std::cout << "[  SKIPPED ] (googletest < 1.10)" << std::endl;                                                  \
+        return;                                                                                                        \
+    }                                                                                                                  \
+    else                                                                                                               \
+        std::cout
+#endif
+
+std::string StandardTestsDir()
+{
+    const char* d = std::getenv("ROBOTRACONTEUR_JSON_STANDARD_TESTS_DIR");
+    if (!d || !*d)
+        return std::string();
+    return d;
+}
+
+void WriteJsonValue(json::JsonWriter& w, const json::JsonValue& v)
+{
+    switch (v.kind)
+    {
+    case json::JsonKind_null:
+        w.value_null();
+        break;
+    case json::JsonKind_bool:
+        w.value_bool(v.boolean);
+        break;
+    case json::JsonKind_number:
+        w.value_number_text(v.text);
+        break;
+    case json::JsonKind_string:
+        w.value_string(v.text);
+        break;
+    case json::JsonKind_array:
+        w.begin_array();
+        for (size_t i = 0; i < v.items.size(); i++)
+            WriteJsonValue(w, *v.items[i]);
+        w.end_array();
+        break;
+    case json::JsonKind_object:
+        w.begin_object();
+        for (size_t i = 0; i < v.members.size(); i++)
+        {
+            w.key(v.members[i].first);
+            WriteJsonValue(w, *v.members[i].second);
+        }
+        w.end_object();
+        break;
+    }
+}
+
+std::string JsonText(const json::JsonValue& v)
+{
+    std::ostringstream os;
+    json::JsonWriter w(os, 0);
+    WriteJsonValue(w, v);
+    return os.str();
+}
+
+bool HasReservedName(const json::JsonValue& v)
+{
+    static const char* const reserved[] = {"$ref",          "$id",          "$anchor",          "$defs",      "$dynamicRef",
+                                           "$dynamicAnchor", "$recursiveRef", "$recursiveAnchor", "$vocabulary", NULL};
+    for (size_t i = 0; i < v.items.size(); i++)
+    {
+        if (HasReservedName(*v.items[i]))
+            return true;
+    }
+    for (size_t i = 0; i < v.members.size(); i++)
+    {
+        for (const char* const* r = reserved; *r; ++r)
+        {
+            if (v.members[i].first == *r)
+                return true;
+        }
+        if (HasReservedName(*v.members[i].second))
+            return true;
+    }
+    return false;
+}
+
+enum CaseResult
+{
+    CaseResult_accepted,
+    CaseResult_rejected,
+    CaseResult_no_type
+};
+
+// The document for a case of a definition of the JSON Message Profile, or empty for a value type
+std::string MessageCaseDocument(const std::string& def, const std::string& data, std::string& type)
+{
+    const char* element_types[] = {"double", "single", "int8",  "uint8",   "int16",   "uint16", "int32",
+                                   "uint32", "int64",  "uint64", "string", "cdouble", "csingle", "bool"};
+    if (def == "message")
+    {
+        type = "$message";
+        return "{\"$type\":\"$message\",\"$value\":" + data + "}";
+    }
+    if (def == "messageHeader")
+    {
+        type = "$message";
+        return "{\"$type\":\"$message\",\"$value\":{\"Header\":" + data + ",\"Entries\":[]}}";
+    }
+    if (def == "messageEntry")
+    {
+        type = "$messageentry";
+        return "{\"$type\":\"$messageentry\",\"$value\":" + data + "}";
+    }
+    if (def == "messageElement")
+    {
+        type = "$messageelement";
+        return "{\"$type\":\"$messageelement\",\"$value\":" + data + "}";
+    }
+    const std::string prefix = "elementData/$defs/";
+    if (def.compare(0, prefix.size(), prefix) == 0)
+    {
+        std::string t = def.substr(prefix.size());
+        // Base64 envelopes of any byte count are uint8 data
+        int code = DataTypes_uint8_t;
+        for (size_t i = 0; i < sizeof(element_types) / sizeof(element_types[0]); i++)
+        {
+            if (t == element_types[i])
+                code = static_cast<int>(i) + 1;
+        }
+        type = "$messageelement";
+        return "{\"$type\":\"$messageelement\",\"$value\":{\"ElementType\":" + boost::lexical_cast<std::string>(code) +
+               ",\"Data\":" + data + "}}";
+    }
+    return std::string();
+}
+
+CaseResult DecodeCase(JsonCodec& c, const std::string& def, const json::JsonValue& data, std::string& err)
+{
+    std::string text = JsonText(data);
+    err.clear();
+    try
+    {
+        std::string type;
+        std::string mtext = MessageCaseDocument(def, text, type);
+        if (!mtext.empty())
+        {
+            text = mtext;
+        }
+        else if (!def.empty())
+        {
+            c.DecodeValue(text, def);
+            return CaseResult_accepted;
+        }
+        else
+        {
+            const json::JsonValue* t = data.find("$type");
+            type = (t && t->is_string()) ? t->text : std::string();
+        }
+        if (type == "$message")
+            c.DecodeMessage(text);
+        else if (type == "$messageentry")
+            c.DecodeMessageEntry(text);
+        else if (type == "$messageelement")
+            c.DecodeMessageElement(text);
+        else
+            c.DecodeDocument(text, type);
+        return CaseResult_accepted;
+    }
+    catch (ServiceDefinitionException& e)
+    {
+        err = e.what();
+        return CaseResult_no_type;
+    }
+    catch (InvalidArgumentException& e)
+    {
+        err = e.what();
+        return CaseResult_rejected;
+    }
+}
+
+struct CaseCounts
+{
+    size_t run;
+    size_t skipped;
+    CaseCounts() : run(0), skipped(0) {}
+};
+
+// A stand-in for the service definition that most cases name without embedding it. Only cases that
+// cannot be decoded without it use it.
+const char* const STANDIN_ROBDEF = "service experimental.a\n\nstdver 0.10\n\nstruct S\n    field double x\nend\n";
+
+void RunCaseFile(const std::string& file, const std::set<std::string>& defs, CaseCounts& counts)
+{
+    std::string path = StandardTestsDir() + "/" + file;
+    std::ifstream f(path.c_str(), std::ios::binary);
+    ASSERT_TRUE(f.good()) << "cannot open " << path;
+    std::stringstream ss;
+    ss << f.rdbuf();
+    std::string text = ss.str();
+    json::JsonDocument doc;
+    doc.parse(text.data(), text.size());
+
+    JsonCodec c0;
+    JsonCodec c1;
+    {
+        RR_SHARED_PTR<ServiceDefinition> d = RR_MAKE_SHARED<ServiceDefinition>();
+        d->FromString(STANDIN_ROBDEF);
+        c1.AddServiceDefinition(d);
+    }
+    JsonCodec cv = MakeCodec();
+
+    const json::JsonValue& root = doc.root();
+    for (size_t g = 0; g < root.items.size(); g++)
+    {
+        const json::JsonValue& group = *root.items[g];
+        const json::JsonValue* defv = group.find("def");
+        std::string def;
+        if (defv)
+        {
+            if (defs.find(defv->text) == defs.end())
+                continue;
+            def = defv->text;
+            if (def == "enumValue")
+                def = COLOR_TYPE;
+        }
+        const json::JsonValue& tests = *group.find("tests");
+        for (size_t i = 0; i < tests.items.size(); i++)
+        {
+            const json::JsonValue& tc = *tests.items[i];
+            const json::JsonValue& data = *tc.find("data");
+            bool valid = tc.find("valid")->boolean;
+            std::string id = file + ": " + group.find("description")->text + ": " + tc.find("description")->text;
+            bool reserved = HasReservedName(data);
+
+            std::string err;
+            CaseResult r = DecodeCase(def.empty() ? c0 : cv, def, data, err);
+            bool standin = false;
+            if (r == CaseResult_no_type && !reserved)
+            {
+                r = DecodeCase(c1, def, data, err);
+                standin = true;
+            }
+            if (r == CaseResult_no_type)
+            {
+                std::cout << "[  SKIPPED ] " << id << ": type not available: " << err << std::endl;
+                counts.skipped++;
+                continue;
+            }
+            if (reserved && !valid)
+            {
+                // Readers ignore reserved metadata names, which only the schema rejects
+                if (r == CaseResult_rejected)
+                {
+                    std::cout << "[  SKIPPED ] " << id << ": reserved name, rejected for another reason: " << err
+                              << std::endl;
+                    counts.skipped++;
+                    continue;
+                }
+                counts.run++;
+                continue;
+            }
+            if (valid && r == CaseResult_rejected)
+            {
+                // Cases of the schema that a reader rejects by rules the schema does not check
+                const char* reason = NULL;
+                if (standin)
+                    reason = "the value does not fit the stand-in definition of experimental.a.S";
+                else if (err.find("byte count") != std::string::npos ||
+                         err.find("$b64value of a scalar must hold exactly one element") != std::string::npos)
+                    reason = "the schema does not check the byte count of $b64value";
+                else if (err.find("do not include the flags of the properties present") != std::string::npos ||
+                         err.find("must not have both a name flag and the ELEMENT_NUMBER flag") != std::string::npos)
+                    reason = "the schema does not check stated flags";
+                if (reason)
+                {
+                    std::cout << "[  SKIPPED ] " << id << ": " << reason << ": " << err << std::endl;
+                    counts.skipped++;
+                    continue;
+                }
+            }
+            counts.run++;
+            if (valid)
+                EXPECT_EQ(CaseResult_accepted, r) << id << ": " << JsonText(data) << ": " << err;
+            else
+                EXPECT_EQ(CaseResult_rejected, r) << id << ": " << JsonText(data);
+        }
+    }
+}
+} // namespace
+
+TEST(JsonCodecStandardCases, Documents)
+{
+    if (StandardTestsDir().empty())
+    {
+        GTEST_SKIP() << "set ROBOTRACONTEUR_JSON_STANDARD_TESTS_DIR to run the cases of the standard";
+    }
+    CaseCounts counts;
+    RunCaseFile("documents.json", std::set<std::string>(), counts);
+    std::cout << "documents.json: " << counts.run << " cases run, " << counts.skipped << " skipped" << std::endl;
+}
+
+TEST(JsonCodecStandardCases, Messages)
+{
+    if (StandardTestsDir().empty())
+    {
+        GTEST_SKIP() << "set ROBOTRACONTEUR_JSON_STANDARD_TESTS_DIR to run the cases of the standard";
+    }
+    // Whole documents, and the definitions of the profile, each in a document
+    const char* names[] = {"message",
+                           "messageHeader",
+                           "messageEntry",
+                           "messageElement",
+                           "elementData/$defs/b64",
+                           "elementData/$defs/double",
+                           "elementData/$defs/single",
+                           "elementData/$defs/int8",
+                           "elementData/$defs/uint8",
+                           "elementData/$defs/int16",
+                           "elementData/$defs/uint16",
+                           "elementData/$defs/int32",
+                           "elementData/$defs/uint32",
+                           "elementData/$defs/int64",
+                           "elementData/$defs/uint64",
+                           "elementData/$defs/cdouble",
+                           "elementData/$defs/csingle",
+                           "elementData/$defs/bool"};
+    std::set<std::string> defs(names, names + sizeof(names) / sizeof(names[0]));
+    CaseCounts counts;
+    RunCaseFile("messages.json", defs, counts);
+    std::cout << "messages.json: " << counts.run << " cases run, " << counts.skipped << " skipped" << std::endl;
+}
+
+TEST(JsonCodecStandardCases, Values)
+{
+    if (StandardTestsDir().empty())
+    {
+        GTEST_SKIP() << "set ROBOTRACONTEUR_JSON_STANDARD_TESTS_DIR to run the cases of the standard";
+    }
+    // The groups for primitive types, and enums with an enum of the test service definition
+    const char* names[] = {"double", "single", "int8",  "uint8",   "int16",   "uint16",   "int32",
+                           "uint32", "int64",  "uint64", "bool",   "cdouble", "csingle", "enumValue"};
+    std::set<std::string> defs(names, names + sizeof(names) / sizeof(names[0]));
+    CaseCounts counts;
+    RunCaseFile("values.json", defs, counts);
+    std::cout << "values.json: " << counts.run << " cases run, " << counts.skipped << " skipped" << std::endl;
+}
+
+TEST(JsonCodecStandardCases, TypeStrings)
+{
+    if (StandardTestsDir().empty())
+    {
+        GTEST_SKIP() << "set ROBOTRACONTEUR_JSON_STANDARD_TESTS_DIR to run the cases of the standard";
+    }
+    // A document with each type string: an invalid one is rejected for its $type, and a valid one is not
+    std::string path = StandardTestsDir() + "/types.json";
+    std::ifstream f(path.c_str(), std::ios::binary);
+    ASSERT_TRUE(f.good()) << "cannot open " << path;
+    std::stringstream ss;
+    ss << f.rdbuf();
+    std::string text = ss.str();
+    json::JsonDocument doc;
+    doc.parse(text.data(), text.size());
+    JsonCodec c;
+    size_t n = 0;
+    for (size_t g = 0; g < doc.root().items.size(); g++)
+    {
+        const json::JsonValue& tests = *doc.root().items[g]->find("tests");
+        for (size_t i = 0; i < tests.items.size(); i++)
+        {
+            const json::JsonValue& tc = *tests.items[i];
+            const json::JsonValue& data = *tc.find("data");
+            bool valid = tc.find("valid")->boolean;
+            std::ostringstream os;
+            json::JsonWriter w(os, 0);
+            w.begin_object();
+            w.key("$type");
+            WriteJsonValue(w, data);
+            w.key("$value");
+            w.value_null();
+            w.end_object();
+            std::string err;
+            std::string type;
+            try
+            {
+                c.DecodeDocument(os.str(), type);
+            }
+            catch (ServiceDefinitionException& e)
+            {
+                err = e.what();
+            }
+            catch (InvalidArgumentException& e)
+            {
+                err = e.what();
+            }
+            // A type of the JSON Message Profile is not a value type, and is rejected before its $type
+            bool type_error = err.find("at /$type") != std::string::npos ||
+                              (!data.text.empty() && data.text[0] == '$' && !err.empty());
+            EXPECT_EQ(!valid, type_error) << os.str() << ": " << err;
+            n++;
+        }
+    }
+    std::cout << "types.json: " << n << " cases run" << std::endl;
 }

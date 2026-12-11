@@ -81,6 +81,147 @@ bool IsValidName(const std::string& s)
     return s[s.size() - 1] != '_';
 }
 
+// The keywords of service definitions, which cannot be names
+const char* const ServiceDefinitionKeywords[] = {
+    "object",   "end",      "option",    "service", "struct",   "import",     "implements", "field",
+    "property", "function", "event",     "objref",  "pipe",     "callback",   "wire",       "memory",
+    "void",     "int8",     "uint8",     "int16",   "uint16",   "int32",      "uint32",     "int64",
+    "uint64",   "single",   "double",    "string",  "varvalue", "varobject",  "exception",  "using",
+    "constant", "enum",     "pod",       "namedarray", "cdouble", "csingle",  "bool",       "stdver",
+    NULL};
+
+bool IsKeyword(const std::string& s)
+{
+    for (const char* const* k = ServiceDefinitionKeywords; *k; ++k)
+    {
+        if (s == *k)
+            return true;
+    }
+    return false;
+}
+
+// A NAME of the service definition grammar: an identifier that is not a keyword
+bool IsValidFieldName(const std::string& s) { return IsValidName(s) && !IsKeyword(s); }
+
+// Reads an identifier [a-zA-Z](?:[a-zA-Z0-9_]*[a-zA-Z0-9])? starting at i
+bool ScanName(const std::string& s, size_t& i)
+{
+    size_t start = i;
+    if (i >= s.size() || !((s[i] >= 'a' && s[i] <= 'z') || (s[i] >= 'A' && s[i] <= 'Z')))
+        return false;
+    i++;
+    while (i < s.size() && ((s[i] >= 'a' && s[i] <= 'z') || (s[i] >= 'A' && s[i] <= 'Z') ||
+                            (s[i] >= '0' && s[i] <= '9') || s[i] == '_'))
+        i++;
+    return s[i - 1] != '_' && i > start;
+}
+
+// Reads an array length or dimension: no leading zeros, greater than zero, at most 2^31-1
+bool ScanLength(const std::string& s, size_t& i)
+{
+    if (i >= s.size() || s[i] < '1' || s[i] > '9')
+        return false;
+    uint64_t v = 0;
+    while (i < s.size() && s[i] >= '0' && s[i] <= '9')
+    {
+        v = v * 10 + static_cast<uint64_t>(s[i] - '0');
+        if (v > 0x7FFFFFFFULL)
+            return false;
+        i++;
+    }
+    return true;
+}
+
+// Checks the syntax of a type string: a VALUE_TYPE of the service definition grammar whose named
+// types are QUALIFIED_NAMEs, as in the "typeString" pattern of the schema. Semantic checks, such as
+// that the type is concrete, are made after parsing.
+bool IsTypeStringSyntax(const std::string& s)
+{
+    size_t i = 0;
+    size_t parts = 0;
+    size_t base_end = 0;
+    while (true)
+    {
+        if (!ScanName(s, i))
+            return false;
+        parts++;
+        if (i < s.size() && s[i] == '.')
+        {
+            i++;
+            continue;
+        }
+        break;
+    }
+    base_end = i;
+    std::string base = s.substr(0, base_end);
+    if (parts == 1)
+    {
+        static const char* const primitives[] = {"double", "single", "int8",    "uint8",   "int16",  "uint16",
+                                                 "int32",  "uint32", "int64",   "uint64",  "cdouble", "csingle",
+                                                 "bool",   "string", "varvalue", NULL};
+        bool found = false;
+        for (const char* const* p = primitives; *p; ++p)
+        {
+            if (base == *p)
+            {
+                found = true;
+                break;
+            }
+        }
+        if (!found)
+            return false;
+    }
+    if (i < s.size() && s[i] == '[')
+    {
+        if (base == "string" || base == "varvalue")
+            return false;
+        i++;
+        if (i < s.size() && s[i] == '*')
+        {
+            i++;
+        }
+        else if (i < s.size() && s[i] != ']')
+        {
+            if (!ScanLength(s, i))
+                return false;
+            if (i < s.size() && s[i] == '-')
+            {
+                i++;
+            }
+            else if (i < s.size() && s[i] == ',')
+            {
+                i++;
+                if (i < s.size() && s[i] != ']')
+                {
+                    // Two or more dimensions, with no trailing comma
+                    while (true)
+                    {
+                        if (!ScanLength(s, i))
+                            return false;
+                        if (i < s.size() && s[i] == ',')
+                        {
+                            i++;
+                            continue;
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        if (i >= s.size() || s[i] != ']')
+            return false;
+        i++;
+    }
+    if (i < s.size() && s[i] == '{')
+    {
+        std::string c = s.substr(i);
+        if (c != "{list}" && c != "{int32}" && c != "{string}")
+            return false;
+        i = s.size();
+    }
+    return i == s.size();
+}
+
 bool IsEnvelopeKey(const std::string& k) { return !k.empty() && k[0] == '$'; }
 
 bool IsEnvelope(const JsonValue& v)
@@ -208,12 +349,22 @@ class JsonPath
 class PathGuard
 {
   public:
-    PathGuard(JsonPath& p, const std::string& part) : p(p) { p.parts.push_back(part); }
-    PathGuard(JsonPath& p, size_t index) : p(p) { p.parts.push_back(FormatUnsigned(index)); }
-    ~PathGuard() { p.parts.pop_back(); }
+    // An empty part is not added
+    PathGuard(JsonPath& p, const std::string& part) : p(p), pushed(!part.empty())
+    {
+        if (pushed)
+            p.parts.push_back(part);
+    }
+    PathGuard(JsonPath& p, size_t index) : p(p), pushed(true) { p.parts.push_back(FormatUnsigned(index)); }
+    ~PathGuard()
+    {
+        if (pushed)
+            p.parts.pop_back();
+    }
 
   private:
     JsonPath& p;
+    bool pushed;
     PathGuard(const PathGuard&);
     PathGuard& operator=(const PathGuard&);
 };
@@ -233,6 +384,9 @@ struct Unwrapped
     const JsonValue* plain;
     const JsonValue* b64;
     const JsonValue* type;
+    // Set when $type states a 1-D array of another length than the declared 1-D array type. The
+    // value must also meet this length.
+    RR_SHARED_PTR<TypeDefinition> stated_array;
     Unwrapped() : plain(NULL), b64(NULL), type(NULL) {}
 };
 
@@ -415,6 +569,8 @@ class JsonCodecContext
         }
         if (s[0] == '$')
             Fail("type \"" + s + "\" is not a value type");
+        if (!IsTypeStringSyntax(s))
+            Fail("invalid type string \"" + s + "\"");
         RR_SHARED_PTR<TypeDefinition> t = RR_MAKE_SHARED<TypeDefinition>();
         try
         {
@@ -852,7 +1008,16 @@ class JsonCodecContext
         size_t es = RRArrayElementSize(t);
         if (a->size() == 0)
             return std::string();
-        return Base64Encode(static_cast<const unsigned char*>(a->void_ptr()), a->size() * es);
+        const unsigned char* p = static_cast<const unsigned char*>(a->void_ptr());
+        if (t == DataTypes_bool_t)
+        {
+            // Writers write 0 for false and 1 for true
+            std::vector<unsigned char> b(p, p + a->size());
+            for (size_t i = 0; i < b.size(); i++)
+                b[i] = b[i] ? 1 : 0;
+            return Base64Encode(&b[0], b.size());
+        }
+        return Base64Encode(p, a->size() * es);
     }
 
     void WriteB64Envelope(JsonWriter& w, const std::string& b64)
@@ -916,12 +1081,13 @@ class JsonCodecContext
         const uint64_t max_json_int = 9007199254740991ULL; // 2^53-1
         if (v.is_number())
         {
+            // Integers are written without a fraction or exponent, and zero is not written -0
             if (!IsIntegerText(v.text) || !ParseIntegerText(v.text, neg, mag))
-                Fail("expected integer, found \"" + v.text + "\"");
+                Fail("expected integer without a fraction or exponent, found \"" + v.text + "\"");
+            if (neg && mag == 0)
+                Fail("integer zero must be written 0, not -0");
             if (allow_string && mag > max_json_int)
                 Fail("64-bit integer " + v.text + " written as a JSON number exceeds 2^53-1; write it as a string");
-            if (mag == 0)
-                neg = false;
         }
         else if (v.is_string() && allow_string)
         {
@@ -1095,6 +1261,12 @@ class JsonCodecContext
         size_t es = RRArrayElementSize(t) * group;
         if (bytes.size() % es != 0)
             Fail("$b64value byte count " + FormatUnsigned(bytes.size()) + " is not a whole number of elements");
+        if (t == DataTypes_bool_t)
+        {
+            // Readers read 0 as false and any other byte as true
+            for (size_t i = 0; i < bytes.size(); i++)
+                bytes[i] = bytes[i] ? 1 : 0;
+        }
         RR_INTRUSIVE_PTR<RRBaseArray> a = AllocateRRArrayByType(t, bytes.size() / RRArrayElementSize(t));
         if (!bytes.empty())
             std::memcpy(a->void_ptr(), &bytes[0], bytes.size());
@@ -1104,8 +1276,10 @@ class JsonCodecContext
     // Envelopes
 
     // Validate a possible envelope and return its parts. If declared is not NULL and the envelope
-    // has $type, it must name the declared type.
-    Unwrapped Unwrap(const JsonValue& v, const TypeDefinition* declared, bool root)
+    // has $type, it must name the declared type. If any_length is true and the declared type is a 1-D
+    // array, $type may instead state the same element type with any 1-D array length, which is
+    // returned in stated_array for the caller to check.
+    Unwrapped Unwrap(const JsonValue& v, const TypeDefinition* declared, bool root, bool any_length = true)
     {
         Unwrapped u;
         if (!v.is_object() || !IsEnvelope(v))
@@ -1138,16 +1312,64 @@ class JsonCodecContext
             {
                 std::string expected = TypeToString(*declared);
                 std::string found;
+                RR_SHARED_PTR<TypeDefinition> ft;
                 {
                     PathGuard g(path, "$type");
-                    RR_SHARED_PTR<TypeDefinition> ft = ParseTypeString(u.type->text);
+                    ft = ParseTypeString(u.type->text);
                     found = TypeToString(*ft);
                 }
                 if (found != expected)
-                    Fail("\"$type\" \"" + u.type->text + "\" does not match declared type \"" + expected + "\"");
+                {
+                    bool other_length = any_length && IsOneDimArray(*declared) && IsOneDimArray(*ft) &&
+                                        ElementTypeString(*declared) == ElementTypeString(*ft);
+                    if (!other_length)
+                        Fail("\"$type\" \"" + u.type->text + "\" does not match declared type \"" + expected +
+                             "\"");
+                    u.stated_array = ft;
+                }
             }
         }
         return u;
+    }
+
+    static bool IsOneDimArray(const TypeDefinition& t)
+    {
+        return t.ArrayType == DataTypes_ArrayTypes_array && t.ContainerType == DataTypes_ContainerTypes_none;
+    }
+
+    // The type string of the element type of an array
+    std::string ElementTypeString(const TypeDefinition& t)
+    {
+        RR_SHARED_PTR<TypeDefinition> t2 = ItemType(t);
+        t2->ArrayType = DataTypes_ArrayTypes_none;
+        t2->ArrayVarLength = false;
+        t2->ArrayLength.clear();
+        return TypeToString(*t2);
+    }
+
+    // The number of elements of a packed 1-D array, or of the flattened array of a multidimarray, of
+    // element type t
+    size_t ArrayCount(const DataPtr& d, const TypeDefinition& t)
+    {
+        if (IsNumericType(t.Type))
+            return rr_cast<RRBaseArray>(d)->size();
+        RR_SHARED_PTR<ServiceEntryDefinition> e = RR_DYNAMIC_POINTER_CAST<ServiceEntryDefinition>(Resolve(t));
+        if (!e)
+            Fail("invalid array element type");
+        NestedPtr n = rr_cast<MessageElementNestedElementList>(d);
+        if (e->EntryType == DataTypes_pod_t)
+            return n->Elements.size();
+        if (e->EntryType != DataTypes_namedarray_t)
+            Fail("invalid array element type");
+        boost::tuple<DataTypes, size_t> info = NamedArrayInfo(e);
+        return rr_cast<RRBaseArray>(n->Elements.at(0)->GetData())->size() / info.get<1>();
+    }
+
+    // Checks the length stated by the $type of an envelope, if it differs from the declared type
+    void CheckStatedLength(const Unwrapped& u, const DataPtr& d, const TypeDefinition& t)
+    {
+        if (u.stated_array)
+            CheckArrayLength(*u.stated_array, ArrayCount(d, t));
     }
 
     // Writing values
@@ -1300,16 +1522,9 @@ class JsonCodecContext
             RR_INTRUSIVE_PTR<RRBaseArray> a = GetArray(el, DataTypes_int32_t);
             if (a->size() != 1)
                 Fail("enum must be a single int32");
+            // An enum is written as its number. Names of enum values are not written
             int32_t v;
             std::memcpy(&v, a->void_ptr(), sizeof(v));
-            BOOST_FOREACH (const EnumDefinitionValue& ev, en->Values)
-            {
-                if (ev.Value == v)
-                {
-                    w.value_string(ev.Name);
-                    return;
-                }
-            }
             w.value_number_text(FormatSigned(v));
             return;
         }
@@ -1804,17 +2019,50 @@ class JsonCodecContext
         }
 
         Unwrapped u = Unwrap(v, &t, false);
+        DataPtr d;
         if (u.b64)
         {
             PathGuard g(path, "$b64value");
-            return ReadBase64Value(*u.b64, t);
+            d = ReadBase64Value(*u.b64, t);
         }
-        if (u.plain != &v)
+        else if (u.plain != &v)
         {
             PathGuard g(path, "$value");
-            return ReadPlain(*u.plain, t);
+            d = ReadPlain(*u.plain, t);
         }
-        return ReadPlain(v, t);
+        else
+        {
+            return ReadPlain(v, t);
+        }
+        CheckStatedLength(u, d, t);
+        return d;
+    }
+
+    // Reads the "array" of a multidimensional array of type t: a JSON array of the plain form of the
+    // elements, or an envelope holding one, whose $type, if present, is exactly the element type as a
+    // variable length array. Returns the packed flat array, with its length checked against count.
+    DataPtr ReadMultiDimArrayPart(const JsonValue& v, const TypeDefinition& t, uint64_t count)
+    {
+        RR_SHARED_PTR<TypeDefinition> flat = FlatArrayType(t, true);
+        Unwrapped u = Unwrap(v, flat.get(), false, false);
+        DataPtr d;
+        if (u.b64)
+        {
+            PathGuard g(path, "$b64value");
+            d = ReadBase64Value(*u.b64, *flat);
+        }
+        else if (u.plain != &v)
+        {
+            PathGuard g(path, "$value");
+            d = ReadPlain(*u.plain, *flat);
+        }
+        else
+        {
+            d = ReadPlain(v, *flat);
+        }
+        if (ArrayCount(d, *flat) != count)
+            Fail("multidimarray array length does not match the product of dims");
+        return d;
     }
 
     DataPtr ReadBase64Value(const JsonValue& v, const TypeDefinition& t)
@@ -1886,7 +2134,7 @@ class JsonCodecContext
         RR_SHARED_PTR<NamedTypeDefinition> nt = Resolve(t);
         RR_SHARED_PTR<EnumDefinition> en = RR_DYNAMIC_POINTER_CAST<EnumDefinition>(nt);
         if (en)
-            return ReadEnum(v, t, en);
+            return ReadEnum(v, t);
 
         RR_SHARED_PTR<ServiceEntryDefinition> e = rr_cast<ServiceEntryDefinition>(nt);
         switch (e->EntryType)
@@ -2034,60 +2282,27 @@ class JsonCodecContext
         uint64_t count = 0;
         RR_INTRUSIVE_PTR<RRArray<uint32_t> > dims = ReadDims(v, t, av, count);
         PathGuard g(path, "array");
-        DataPtr a = ReadValue(*av, *FlatArrayType(t, true));
-        if (rr_cast<RRBaseArray>(a)->size() != count)
-            Fail("multidimarray array length does not match the product of dims");
+        DataPtr a = ReadMultiDimArrayPart(*av, t, count);
         return MakeMultiDim(DataTypes_multidimarray_t, "", dims, a);
     }
 
-    DataPtr ReadEnum(const JsonValue& v, const TypeDefinition& t, const RR_SHARED_PTR<EnumDefinition>& en)
+    // An enum is read only as its number, an int32. Names and other forms are rejected. A number that
+    // has no name in the definition is not an error.
+    DataPtr ReadEnum(const JsonValue& v, const TypeDefinition& t)
     {
         if (t.ArrayType != DataTypes_ArrayTypes_none)
             Fail("enum arrays are not allowed");
         RequireNotNull(v, t);
-        int32_t value = 0;
-        if (v.is_number())
-        {
-            value = ReadSigned<int32_t>(v, false);
-        }
-        else if (v.is_string())
-        {
-            bool found = false;
-            BOOST_FOREACH (const EnumDefinitionValue& ev, en->Values)
-            {
-                if (ev.Name == v.text)
-                {
-                    value = ev.Value;
-                    found = true;
-                    break;
-                }
-            }
-            if (!found)
-                Fail("\"" + v.text + "\" is not a value of enum " + en->ResolveQualifiedName());
-        }
-        else if (v.is_object())
-        {
-            const JsonValue* vv = v.find("value");
-            const JsonValue* nv = v.find("name");
-            if (!vv || v.members.size() != (nv ? 2u : 1u))
-                Fail("enum object must have \"value\" and optionally \"name\"");
-            if (nv && !nv->is_string())
-                Fail("enum \"name\" must be a string");
-            PathGuard g(path, "value");
-            value = ReadSigned<int32_t>(*vv, false);
-        }
-        else
-        {
-            Fail(std::string("invalid enum value, found ") + JsonKindName(v.kind));
-        }
-        return ScalarToRRArray<int32_t>(value);
+        if (!v.is_number())
+            Fail(std::string("enum must be written as its number, found ") + JsonKindName(v.kind));
+        return ScalarToRRArray<int32_t>(ReadSigned<int32_t>(v, false));
     }
 
     void CheckFieldNames(const JsonValue& v)
     {
         for (size_t i = 0; i < v.members.size(); i++)
         {
-            if (!IsValidName(v.members[i].first))
+            if (!IsValidFieldName(v.members[i].first))
                 Fail("\"" + v.members[i].first + "\" is not a valid field name");
         }
     }
@@ -2159,37 +2374,35 @@ class JsonCodecContext
         const JsonValue* av = NULL;
         uint64_t count = 0;
         RR_INTRUSIVE_PTR<RRArray<uint32_t> > dims = ReadDims(v, t, av, count);
+        DataPtr a;
         {
             PathGuard g(path, "array");
-            Unwrapped u = Unwrap(*av, NULL, false);
-            if (u.b64)
-                Fail("$b64value is not allowed for pods");
-            ReadPodArray(*u.plain, e, pods);
+            a = ReadMultiDimArrayPart(*av, t, count);
         }
-        if (pods.size() != count)
-            Fail("multidimarray array length does not match the product of dims");
-        return MakeMultiDim(DataTypes_pod_multidimarray_t, e->ResolveQualifiedName(), dims, MakePodArray(pods, e));
+        return MakeMultiDim(DataTypes_pod_multidimarray_t, e->ResolveQualifiedName(), dims, a);
     }
 
-    // Reads a field of a pod or namedarray whose declared type is a fixed size multidimarray. Accepts
-    // {dims, array} or the flat array alone. Returns the JSON value of the flat array.
-    const JsonValue& ReadFixedMultiDimField(const JsonValue& v, const TypeDefinition& ft)
+    // Reads a field of a pod whose declared type is a fixed size multidimarray: {dims, array}, or the
+    // flattened array alone. v is the plain value of the field. Returns the packed flat array.
+    DataPtr ReadFixedMultiDimField(const JsonValue& v, const TypeDefinition& ft)
     {
+        uint64_t count = DimsProduct(ft.ArrayLength);
         if (v.is_object() && !IsEnvelope(v))
         {
             const JsonValue* av = NULL;
-            uint64_t count = 0;
-            ReadDims(v, ft, av, count);
-            path.parts.push_back("array");
-            return *av;
+            uint64_t dims_count = 0;
+            ReadDims(v, ft, av, dims_count);
+            PathGuard g(path, "array");
+            return ReadMultiDimArrayPart(*av, ft, count);
         }
-        path.parts.push_back("");
-        return v;
+        return ReadMultiDimArrayPart(v, ft, count);
     }
 
     NestedPtr ReadPod(const JsonValue& v, const RR_SHARED_PTR<ServiceEntryDefinition>& e)
     {
-        if (!v.is_object() || IsEnvelope(v))
+        if (IsEnvelope(v))
+            Fail("an element of an array must not be an envelope");
+        if (!v.is_object())
             Fail(std::string("pod must be an object, found ") + JsonKindName(v.kind));
         CheckFieldNames(v);
         ElementVec out;
@@ -2202,129 +2415,36 @@ class JsonCodecContext
             PathGuard g(path, p->Name);
             Unwrapped u = Unwrap(f0, &ft, false);
             const JsonValue* f = u.plain;
-
-            if (IsNumericType(ft.Type))
-            {
-                DataPtr d;
-                if (ft.ArrayType == DataTypes_ArrayTypes_none)
-                {
-                    if (u.b64)
-                        d = ReadBase64Value(*u.b64, ft);
-                    else
-                        d = ReadNumericValue(*f, ft);
-                }
-                else
-                {
-                    RR_SHARED_PTR<TypeDefinition> flat = FlatArrayType(ft, false);
-                    if (ft.ArrayType == DataTypes_ArrayTypes_array)
-                        flat = ft.Clone();
-                    if (u.b64)
-                    {
-                        d = ReadBase64Value(*u.b64, *flat);
-                    }
-                    else if (ft.ArrayType == DataTypes_ArrayTypes_multidimarray)
-                    {
-                        const JsonValue& av = ReadFixedMultiDimField(*f, ft);
-                        try
-                        {
-                            d = ReadValue(av, *flat);
-                        }
-                        catch (...)
-                        {
-                            path.parts.pop_back();
-                            throw;
-                        }
-                        path.parts.pop_back();
-                    }
-                    else
-                    {
-                        d = ReadNumericValue(*f, *flat);
-                    }
-                }
-                out.push_back(MakeNamed(p->Name, d));
-                continue;
-            }
+            PathGuard g2(path, u.b64 ? "$b64value" : (f != &f0 ? "$value" : ""));
 
             RR_SHARED_PTR<ServiceEntryDefinition> fe;
-            if (ft.Type == DataTypes_namedtype_t)
-                fe = RR_DYNAMIC_POINTER_CAST<ServiceEntryDefinition>(Resolve(ft));
-            if (!fe)
-                Fail("invalid pod field type");
-
-            if (fe->EntryType == DataTypes_pod_t)
+            if (!IsNumericType(ft.Type))
             {
-                if (u.b64)
-                    Fail("$b64value is not allowed for pods");
-                ElementVec pods;
-                if (ft.ArrayType == DataTypes_ArrayTypes_none)
-                {
-                    pods.push_back(MakeNumbered(0, ReadPod(*f, fe)));
-                }
-                else if (ft.ArrayType == DataTypes_ArrayTypes_array)
-                {
-                    ReadPodArray(*f, fe, pods);
-                    CheckArrayLength(ft, pods.size());
-                }
-                else
-                {
-                    const JsonValue& av = ReadFixedMultiDimField(*f, ft);
-                    try
-                    {
-                        Unwrapped ua = Unwrap(av, NULL, false);
-                        if (ua.b64)
-                            Fail("$b64value is not allowed for pods");
-                        ReadPodArray(*ua.plain, fe, pods);
-                    }
-                    catch (...)
-                    {
-                        path.parts.pop_back();
-                        throw;
-                    }
-                    path.parts.pop_back();
-                    if (pods.size() != DimsProduct(ft.ArrayLength))
-                        Fail("pod multidimarray field length does not match dimensions");
-                }
-                out.push_back(MakeNamed(p->Name, MakePodArray(pods, fe)));
+                if (ft.Type == DataTypes_namedtype_t)
+                    fe = RR_DYNAMIC_POINTER_CAST<ServiceEntryDefinition>(Resolve(ft));
+                if (!fe || (fe->EntryType != DataTypes_pod_t && fe->EntryType != DataTypes_namedarray_t))
+                    Fail("invalid pod field type");
             }
-            else if (fe->EntryType == DataTypes_namedarray_t)
+
+            DataPtr d;
+            if (ft.ArrayType == DataTypes_ArrayTypes_multidimarray)
             {
-                DataPtr d;
-                if (ft.ArrayType == DataTypes_ArrayTypes_multidimarray)
-                {
-                    RR_SHARED_PTR<TypeDefinition> flat = FlatArrayType(ft, false);
-                    if (u.b64)
-                    {
-                        d = ReadBase64Value(*u.b64, *flat);
-                    }
-                    else
-                    {
-                        const JsonValue& av = ReadFixedMultiDimField(*f, ft);
-                        try
-                        {
-                            d = ReadValue(av, *flat);
-                        }
-                        catch (...)
-                        {
-                            path.parts.pop_back();
-                            throw;
-                        }
-                        path.parts.pop_back();
-                    }
-                }
-                else if (u.b64)
-                {
-                    d = ReadBase64Value(*u.b64, ft);
-                }
+                // Base64 is allowed for the flattened array of a fixed size multidimensional field
+                if (u.b64)
+                    d = ReadBase64Value(*u.b64, *FlatArrayType(ft, false));
                 else
-                {
-                    d = ReadNamedArrayValue(*f, ft, fe);
-                }
-                out.push_back(MakeNamed(p->Name, d));
+                    d = ReadFixedMultiDimField(*f, ft);
+            }
+            else if (u.b64)
+            {
+                d = ReadBase64Value(*u.b64, ft);
             }
             else
             {
-                Fail("invalid pod field type");
+                d = ReadPlain(*f, ft);
             }
+            CheckStatedLength(u, d, ft);
+            out.push_back(MakeNamed(p->Name, d));
         }
         return CreateMessageElementNestedElementList(DataTypes_pod_t, "", out);
     }
@@ -2342,10 +2462,7 @@ class JsonCodecContext
             uint64_t count = 0;
             RR_INTRUSIVE_PTR<RRArray<uint32_t> > dims = ReadDims(v, t, av, count);
             PathGuard g(path, "array");
-            NestedPtr a = rr_cast<MessageElementNestedElementList>(ReadValue(*av, *FlatArrayType(t, true)));
-            RR_INTRUSIVE_PTR<RRBaseArray> aa = rr_cast<RRBaseArray>(a->Elements.at(0)->GetData());
-            if (aa->size() != count * info.get<1>())
-                Fail("multidimarray array length does not match the product of dims");
+            DataPtr a = ReadMultiDimArrayPart(*av, t, count);
             return MakeMultiDim(DataTypes_namedarray_multidimarray_t, e->ResolveQualifiedName(), dims, a);
         }
         size_t n = 1;
@@ -2376,14 +2493,14 @@ class JsonCodecContext
         return MakeNamedArrayList(a, e);
     }
 
-    void ReadNamedArrayFields(const JsonValue& v0, const RR_SHARED_PTR<ServiceEntryDefinition>& e, DataTypes et,
+    // Reads the fields of a namedarray in plain form. v is never an envelope: it is a scalar already
+    // taken out of its envelope, or an element of an array, which must be plain.
+    void ReadNamedArrayFields(const JsonValue& v, const RR_SHARED_PTR<ServiceEntryDefinition>& e, DataTypes et,
                               uint8_t*& p, size_t es)
     {
-        Unwrapped u0 = Unwrap(v0, NULL, false);
-        if (u0.b64)
-            Fail("$b64value is not allowed for a namedarray element inside an array");
-        const JsonValue& v = *u0.plain;
-        if (!v.is_object() || IsEnvelope(v))
+        if (IsEnvelope(v))
+            Fail("an element of an array must not be an envelope");
+        if (!v.is_object())
             Fail(std::string("namedarray must be an object, found ") + JsonKindName(v.kind));
         CheckFieldNames(v);
         BOOST_FOREACH (const RR_SHARED_PTR<MemberDefinition>& m, e->Members)
@@ -2392,10 +2509,11 @@ class JsonCodecContext
             const TypeDefinition& ft = *pd->Type;
             const JsonValue& f0 = RequireField(v, pd->Name, e);
             PathGuard g(path, pd->Name);
-            Unwrapped u = Unwrap(f0, NULL, false);
+            Unwrapped u = Unwrap(f0, &ft, false);
             if (u.b64)
-                Fail("$b64value is not allowed for namedarray fields");
+                Fail("$b64value is not allowed for the fields of a namedarray");
             const JsonValue* f = u.plain;
+            PathGuard g1(path, f != &f0 ? "$value" : "");
             RR_SHARED_PTR<ServiceEntryDefinition> fe;
             if (ft.Type == DataTypes_namedtype_t)
                 fe = rr_cast<ServiceEntryDefinition>(Resolve(ft));
@@ -2412,45 +2530,30 @@ class JsonCodecContext
                 }
                 continue;
             }
+            if (ft.ArrayType != DataTypes_ArrayTypes_array || ft.ArrayVarLength)
+                Fail("invalid namedarray field type");
             size_t count = DimsProduct(ft.ArrayLength);
-            bool pushed = false;
-            if (ft.ArrayType == DataTypes_ArrayTypes_multidimarray)
+            if (!f->is_array())
+                Fail(std::string("expected array, found ") + JsonKindName(f->kind));
+            if (f->items.size() != count)
+                Fail("namedarray field array length does not match its fixed length");
+            if (u.stated_array)
+                CheckArrayLength(*u.stated_array, count);
+            for (size_t i = 0; i < count; i++)
             {
-                f = &ReadFixedMultiDimField(*f, ft);
-                pushed = true;
-            }
-            try
-            {
-                Unwrapped ua = Unwrap(*f, NULL, false);
-                if (ua.b64)
-                    Fail("$b64value is not allowed for namedarray fields");
-                f = ua.plain;
-                if (!f->is_array())
-                    Fail(std::string("expected array, found ") + JsonKindName(f->kind));
-                if (f->items.size() != count)
-                    Fail("namedarray field array length does not match its fixed length");
-                for (size_t i = 0; i < count; i++)
+                PathGuard g2(path, i);
+                if (fe)
                 {
-                    PathGuard g2(path, i);
-                    if (fe)
-                    {
-                        ReadNamedArrayFields(*f->items[i], fe, et, p, es);
-                    }
-                    else
-                    {
-                        ReadNumber(*f->items[i], et, p);
-                        p += es;
-                    }
+                    ReadNamedArrayFields(*f->items[i], fe, et, p, es);
+                }
+                else
+                {
+                    if (IsEnvelope(*f->items[i]))
+                        Fail("an element of an array must not be an envelope");
+                    ReadNumber(*f->items[i], et, p);
+                    p += es;
                 }
             }
-            catch (...)
-            {
-                if (pushed)
-                    path.parts.pop_back();
-                throw;
-            }
-            if (pushed)
-                path.parts.pop_back();
         }
     }
 
@@ -2465,10 +2568,29 @@ class JsonCodecContext
             Fail("\"$schema\" must be a string");
         if (!boost::starts_with(s->text, JSON_SCHEMA_PREFIX))
             return;
-        std::string rest = s->text.substr(std::strlen(JSON_SCHEMA_PREFIX));
-        size_t dot = rest.find('.');
-        if (dot == std::string::npos || rest.substr(0, dot) != "1")
-            Fail("unsupported Robot Raconteur JSON schema version \"" + s->text + "\"");
+        // The URI of this standard: the text after the prefix must be "<major>.<minor>/", each one or
+        // more decimal digits. Any minor version of major version 1 is accepted. Any other string is the
+        // URI of another schema, and the document is version 1.
+        const std::string& t = s->text;
+        size_t i = std::strlen(JSON_SCHEMA_PREFIX);
+        size_t major_start = i;
+        while (i < t.size() && t[i] >= '0' && t[i] <= '9')
+            i++;
+        size_t major_end = i;
+        bool ok = major_end > major_start && i < t.size() && t[i] == '.';
+        if (ok)
+        {
+            i++;
+            size_t minor_start = i;
+            while (i < t.size() && t[i] >= '0' && t[i] <= '9')
+                i++;
+            ok = i > minor_start && i < t.size() && t[i] == '/';
+        }
+        if (!ok)
+            Fail("invalid Robot Raconteur JSON schema URI \"" + t + "\"");
+        // Only major version 1 is supported, written "1" as the schema requires
+        if (t.substr(major_start, major_end - major_start) != "1")
+            Fail("unsupported Robot Raconteur JSON schema major version in \"" + t + "\"");
     }
 
     void LoadEmbeddedDefs(const JsonValue& root)
@@ -2536,12 +2658,61 @@ class JsonCodecContext
 
 // Message profile
 
-const uint8_t ElementFlagsWithProperty = 0xBF; // all but 0x40
-const uint8_t ElementDefaultFlags = MessageElementFlags_ELEMENT_TYPE_NAME_STR | MessageElementFlags_META_INFO;
-const uint8_t EntryDefaultFlags = MessageEntryFlags_SERVICE_PATH_STR | MessageEntryFlags_MEMBER_NAME_STR |
-                                  MessageEntryFlags_REQUEST_ID | MessageEntryFlags_ERROR | MessageEntryFlags_META_INFO;
-const uint8_t HeaderDefaultFlags = MessageFlags_ROUTING_INFO | MessageFlags_ENDPOINT_INFO | MessageFlags_META_INFO |
-                                   MessageFlags_MULTIPLE_ENTRIES;
+// The flags are those of message version 4. Each property of a header, entry, or element is present
+// when its flag is set, so the flags can be derived from the properties present. A reader uses the
+// stated flags. Robot Raconteur Core holds messages independently of the serialization version, and
+// serializes version 2 only for messages with the version 2 flags, which a library that supports only
+// version 2 cannot state. So where the flags are not stated, the reader uses the derived flags together
+// with the version 2 flags, leaving out a _STR flag where only the matching _CODE property is present.
+// The message can then be serialized as either version, since version 4 serialization recomputes the
+// flags that depend on content. The writer writes every property whose flag is set, and states the
+// flags only when they differ from the flags the reader would use, so that messages built by Robot
+// Raconteur Core, which start with the version 2 flags, are written without flags.
+
+// Header flags that have properties. UNRELIABLE has none, and MULTIPLE_ENTRIES is derived from the
+// number of entries.
+const uint8_t HeaderFlagsWithProperty = MessageFlags_ROUTING_INFO | MessageFlags_ENDPOINT_INFO |
+                                        MessageFlags_PRIORITY | MessageFlags_META_INFO | MessageFlags_STRING_TABLE |
+                                        MessageFlags_EXTENDED;
+// Element flags that have properties: all but the unused 0x40
+const uint8_t ElementFlagsWithProperty =
+    MessageElementFlags_ELEMENT_NAME_STR | MessageElementFlags_ELEMENT_NAME_CODE | MessageElementFlags_ELEMENT_NUMBER |
+    MessageElementFlags_ELEMENT_TYPE_NAME_STR | MessageElementFlags_ELEMENT_TYPE_NAME_CODE |
+    MessageElementFlags_META_INFO | MessageElementFlags_EXTENDED;
+// Every entry flag has a property
+
+// The version 2 flags, added by the reader where the flags are not stated
+const uint8_t HeaderVersion2Flags = MessageFlags_Version2Compat;
+const uint8_t EntryVersion2Flags = MessageEntryFlags_Version2Compat;
+
+// The flags the reader uses for a header that does not state them, given the flags of the properties
+// present, including MULTIPLE_ENTRIES when the number of entries is not one
+uint8_t HeaderReaderFlags(uint8_t present) { return static_cast<uint8_t>(present | HeaderVersion2Flags); }
+
+// The flags the reader uses for an entry that does not state them
+uint8_t EntryReaderFlags(uint8_t present)
+{
+    uint8_t d = static_cast<uint8_t>(present | EntryVersion2Flags);
+    if ((present & MessageEntryFlags_SERVICE_PATH_CODE) && !(present & MessageEntryFlags_SERVICE_PATH_STR))
+        d &= static_cast<uint8_t>(~MessageEntryFlags_SERVICE_PATH_STR);
+    if ((present & MessageEntryFlags_MEMBER_NAME_CODE) && !(present & MessageEntryFlags_MEMBER_NAME_STR))
+        d &= static_cast<uint8_t>(~MessageEntryFlags_MEMBER_NAME_STR);
+    return d;
+}
+
+// The flags the reader uses for an element that does not state them: ELEMENT_NUMBER takes the place of
+// ELEMENT_NAME_STR for a numbered element
+uint8_t ElementReaderFlags(uint8_t present)
+{
+    uint8_t d = static_cast<uint8_t>(present | MessageElementFlags_ELEMENT_TYPE_NAME_STR | MessageElementFlags_META_INFO);
+    bool name_code_only =
+        (present & MessageElementFlags_ELEMENT_NAME_CODE) && !(present & MessageElementFlags_ELEMENT_NAME_STR);
+    if (!(present & MessageElementFlags_ELEMENT_NUMBER) && !name_code_only)
+        d |= MessageElementFlags_ELEMENT_NAME_STR;
+    if ((present & MessageElementFlags_ELEMENT_TYPE_NAME_CODE) && !(present & MessageElementFlags_ELEMENT_TYPE_NAME_STR))
+        d &= static_cast<uint8_t>(~MessageElementFlags_ELEMENT_TYPE_NAME_STR);
+    return d;
+}
 
 bool IsSentElementType(int64_t t)
 {
@@ -2609,31 +2780,19 @@ class JsonMessageCodec
     void WriteHeader(JsonWriter& w, const RR_INTRUSIVE_PTR<MessageHeader>& h, size_t entry_count)
     {
         uint8_t f = h->MessageFlags;
-        // Properties present, and the flags they derive
+        // Every property whose flag is set is written, even when empty
         bool routing = (f & MessageFlags_ROUTING_INFO) != 0;
         bool endpoint = (f & MessageFlags_ENDPOINT_INFO) != 0;
         bool priority = (f & MessageFlags_PRIORITY) != 0;
         bool meta = (f & MessageFlags_META_INFO) != 0;
         bool st = (f & MessageFlags_STRING_TABLE) != 0;
         bool ext = (f & MessageFlags_EXTENDED) != 0;
-        uint8_t derived = static_cast<uint8_t>(f & (MessageFlags_ROUTING_INFO | MessageFlags_ENDPOINT_INFO |
-                                                    MessageFlags_PRIORITY | MessageFlags_META_INFO |
-                                                    MessageFlags_STRING_TABLE | MessageFlags_EXTENDED));
+        uint8_t present = static_cast<uint8_t>(f & HeaderFlagsWithProperty);
         if (entry_count != 1)
-            derived |= MessageFlags_MULTIPLE_ENTRIES;
-        // Omit empty strings for readability: the reader restores the version 2 default flags
-        bool omit_names = routing && h->SenderNodeName.str().empty() && h->ReceiverNodeName.str().empty();
-        bool omit_meta = meta && h->MetaData.str().empty() && h->MessageID == 0 && h->MessageResID == 0;
-        uint8_t reconstructed = derived | HeaderDefaultFlags;
-        bool exact = reconstructed != f;
-        if (exact)
-        {
-            omit_names = false;
-            omit_meta = false;
-        }
+            present |= MessageFlags_MULTIPLE_ENTRIES;
 
         w.begin_object();
-        if (exact)
+        if (HeaderReaderFlags(present) != f)
             WriteUInt(w, "MessageFlags", f);
         if (routing)
         {
@@ -2641,10 +2800,8 @@ class JsonMessageCodec
             w.value_string(h->SenderNodeID.ToString());
             w.key("ReceiverNodeID");
             w.value_string(h->ReceiverNodeID.ToString());
-            if (!omit_names || !h->SenderNodeName.str().empty())
-                WriteString(w, "SenderNodeName", h->SenderNodeName);
-            if (!omit_names || !h->ReceiverNodeName.str().empty())
-                WriteString(w, "ReceiverNodeName", h->ReceiverNodeName);
+            WriteString(w, "SenderNodeName", h->SenderNodeName);
+            WriteString(w, "ReceiverNodeName", h->ReceiverNodeName);
         }
         if (endpoint)
         {
@@ -2653,7 +2810,7 @@ class JsonMessageCodec
         }
         if (priority)
             WriteUInt(w, "Priority", h->Priority);
-        if (meta && !omit_meta)
+        if (meta)
         {
             WriteString(w, "MetaData", h->MetaData);
             WriteUInt(w, "MessageID", h->MessageID);
@@ -2685,47 +2842,24 @@ class JsonMessageCodec
         if (!e)
             ctx.Fail("message entry is null");
         uint8_t f = e->EntryFlags;
-        // Every entry flag has a property, so flags can always be derived. Empty strings and an Error
-        // of 0 are omitted where the reader's version 2 default flags restore them.
-        bool omit_sp = (f & MessageEntryFlags_SERVICE_PATH_STR) && e->ServicePath.str().empty() &&
-                       !(f & MessageEntryFlags_SERVICE_PATH_CODE);
-        bool omit_mn = (f & MessageEntryFlags_MEMBER_NAME_STR) && e->MemberName.str().empty() &&
-                       !(f & MessageEntryFlags_MEMBER_NAME_CODE);
-        bool omit_err = (f & MessageEntryFlags_ERROR) && e->Error == 0;
-        bool omit_meta = (f & MessageEntryFlags_META_INFO) && e->MetaData.str().empty();
-        bool omit_rid = false;
-        uint8_t written = f;
-        if (omit_sp)
-            written &= ~MessageEntryFlags_SERVICE_PATH_STR;
-        if (omit_mn)
-            written &= ~MessageEntryFlags_MEMBER_NAME_STR;
-        if (omit_err)
-            written &= ~MessageEntryFlags_ERROR;
-        if (omit_meta)
-            written &= ~MessageEntryFlags_META_INFO;
-        if (EntryReaderFlags(written) != f)
-        {
-            omit_sp = omit_mn = omit_err = omit_meta = omit_rid = false;
-            written = f;
-        }
-
+        // Every property whose flag is set is written, even when empty
         w.begin_object();
-        if (EntryReaderFlags(written) != f)
+        if (EntryReaderFlags(f) != f)
             WriteUInt(w, "EntryFlags", f);
         WriteUInt(w, "EntryType", static_cast<uint16_t>(e->EntryType));
-        if ((f & MessageEntryFlags_SERVICE_PATH_STR) && !omit_sp)
+        if (f & MessageEntryFlags_SERVICE_PATH_STR)
             WriteString(w, "ServicePath", e->ServicePath);
         if (f & MessageEntryFlags_SERVICE_PATH_CODE)
             WriteUInt(w, "ServicePathCode", e->ServicePathCode);
-        if ((f & MessageEntryFlags_MEMBER_NAME_STR) && !omit_mn)
+        if (f & MessageEntryFlags_MEMBER_NAME_STR)
             WriteString(w, "MemberName", e->MemberName);
         if (f & MessageEntryFlags_MEMBER_NAME_CODE)
             WriteUInt(w, "MemberNameCode", e->MemberNameCode);
-        if ((f & MessageEntryFlags_REQUEST_ID) && !omit_rid)
+        if (f & MessageEntryFlags_REQUEST_ID)
             WriteUInt(w, "RequestID", e->RequestID);
-        if ((f & MessageEntryFlags_ERROR) && !omit_err)
+        if (f & MessageEntryFlags_ERROR)
             WriteUInt(w, "Error", static_cast<uint16_t>(e->Error));
-        if ((f & MessageEntryFlags_META_INFO) && !omit_meta)
+        if (f & MessageEntryFlags_META_INFO)
             WriteString(w, "MetaData", e->MetaData);
         if (f & MessageEntryFlags_EXTENDED)
         {
@@ -2742,26 +2876,6 @@ class JsonMessageCodec
         }
         w.end_array();
         w.end_object();
-    }
-
-    // Flags a reader without stated flags restores, given the flags of the properties present
-    static uint8_t EntryReaderFlags(uint8_t present)
-    {
-        uint8_t d = present | EntryDefaultFlags;
-        if (present & MessageEntryFlags_SERVICE_PATH_CODE)
-            d &= ~(present & MessageEntryFlags_SERVICE_PATH_STR ? 0 : MessageEntryFlags_SERVICE_PATH_STR);
-        if (present & MessageEntryFlags_MEMBER_NAME_CODE)
-            d &= ~(present & MessageEntryFlags_MEMBER_NAME_STR ? 0 : MessageEntryFlags_MEMBER_NAME_STR);
-        return d;
-    }
-
-    static uint8_t ElementReaderFlags(uint8_t present)
-    {
-        uint8_t d = present | ElementDefaultFlags;
-        if ((present & MessageElementFlags_ELEMENT_TYPE_NAME_CODE) &&
-            !(present & MessageElementFlags_ELEMENT_TYPE_NAME_STR))
-            d &= ~MessageElementFlags_ELEMENT_TYPE_NAME_STR;
-        return d;
     }
 
     void WriteElement(JsonWriter& w, const ElementPtr& el)
@@ -2782,21 +2896,14 @@ class JsonMessageCodec
         if (!n && !(f & MessageElementFlags_ELEMENT_TYPE_NAME_CODE))
             type_name = MessageStringPtr("");
 
-        bool omit_tn = (f & MessageElementFlags_ELEMENT_TYPE_NAME_STR) && type_name.str().empty();
-        bool omit_meta = (f & MessageElementFlags_META_INFO) && el->MetaData.str().empty();
-        uint8_t written = f & ElementFlagsWithProperty;
-        if (omit_tn)
-            written &= ~MessageElementFlags_ELEMENT_TYPE_NAME_STR;
-        if (omit_meta)
-            written &= ~MessageElementFlags_META_INFO;
-        if (ElementReaderFlags(written) != f)
-        {
-            omit_tn = omit_meta = false;
-            written = f & ElementFlagsWithProperty;
-        }
+        // An element has a name or a number, not both, or readers reject it
+        if ((f & (MessageElementFlags_ELEMENT_NAME_STR | MessageElementFlags_ELEMENT_NAME_CODE)) &&
+            (f & MessageElementFlags_ELEMENT_NUMBER))
+            ctx.Fail("message element has both a name and a number");
 
+        // Every property whose flag is set is written, even when empty
         w.begin_object();
-        if (ElementReaderFlags(written) != f)
+        if (ElementReaderFlags(static_cast<uint8_t>(f & ElementFlagsWithProperty)) != f)
             WriteUInt(w, "ElementFlags", f);
         if (f & MessageElementFlags_ELEMENT_NAME_STR)
             WriteString(w, "ElementName", el->ElementName);
@@ -2808,11 +2915,11 @@ class JsonMessageCodec
             w.value_number_text(FormatSigned(el->ElementNumber));
         }
         WriteUInt(w, "ElementType", static_cast<uint16_t>(dt));
-        if ((f & MessageElementFlags_ELEMENT_TYPE_NAME_STR) && !omit_tn)
+        if (f & MessageElementFlags_ELEMENT_TYPE_NAME_STR)
             WriteString(w, "ElementTypeName", type_name);
         if (f & MessageElementFlags_ELEMENT_TYPE_NAME_CODE)
             WriteUInt(w, "ElementTypeNameCode", el->ElementTypeNameCode);
-        if ((f & MessageElementFlags_META_INFO) && !omit_meta)
+        if (f & MessageElementFlags_META_INFO)
             WriteString(w, "MetaData", el->MetaData);
         if (f & MessageElementFlags_EXTENDED)
         {
@@ -3049,7 +3156,7 @@ class JsonMessageCodec
         }
         else
         {
-            h->MessageFlags = present | HeaderDefaultFlags;
+            h->MessageFlags = HeaderReaderFlags(present);
         }
         return h;
     }
