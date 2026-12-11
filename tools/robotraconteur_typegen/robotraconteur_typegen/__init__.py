@@ -330,11 +330,20 @@ class _ServiceStubGen(object):
         return r, p
 
     def params(self, params, skip_generator=False):
+        """
+        Parameters of a function. Functions are called with positional arguments only at runtime, so the names
+        are not part of the API: rename any that are not identifiers or that collide with ``self`` or the
+        ``handler`` and ``timeout`` parameters of the ``async_`` function
+        """
         out = []
+        used = set(("self", "handler", "timeout"))
         for p in params:
             if skip_generator and p.ContainerType == _RR.DataTypes_ContainerTypes_generator:
                 continue
-            n = p.Name if _is_identifier(p.Name) else p.Name + "_"
+            n = p.Name
+            while not _is_identifier(n) or n in used:
+                n += "_"
+            used.add(n)
             out.append("%s: %s" % (n, self.value_type(p, param=True)))
         return out
 
@@ -406,18 +415,23 @@ class _ServiceStubGen(object):
                 self.package, "".join("." + m for m in mod[:-1]), mod[-1], self.imports[def_name]))
         return "\n".join(head + body) + "\n"
 
-    def _async_overloads(self, name, params, ret):
-        """Overloads for the async_ functions: handler None returns a future, otherwise None"""
+    def _async_overloads(self, name, params, ret, positional_only=False):
+        """
+        Overloads for the async_ functions: handler None returns a future, otherwise None. ``positional_only``
+        is for functions, which take ``*args`` at runtime
+        """
         p = "".join(", " + x for x in params)
+        end = ", /" if positional_only else ""
         if ret == "None":
             cb = "_rr.ErrorHandler"
         else:
             cb = "_t.Callable[[%s, _t.Optional[Exception]], None]" % self._opt(ret, ret != "_t.Any")
         return [
             "    @_t.overload",
-            "    def %s(self%s, handler: None, timeout: float = ...) -> \"_asyncio.Future[%s]\": ..." % (name, p, ret),
+            "    def %s(self%s, handler: None, timeout: float = ...%s) -> \"_asyncio.Future[%s]\": ..."
+            % (name, p, end, ret),
             "    @_t.overload",
-            "    def %s(self%s, handler: %s, timeout: float = ...) -> None: ..." % (name, p, cb),
+            "    def %s(self%s, handler: %s, timeout: float = ...%s) -> None: ..." % (name, p, cb, end),
         ]
 
     def gen_object(self, e):
@@ -455,10 +469,11 @@ class _ServiceStubGen(object):
                 else:
                     ret = self.value_type(m.ReturnType)
                     params = self.params(m.Parameters)
-                out.append("    def %s(self%s) -> %s:" % (n, "".join(", " + x for x in params), ret))
+                # Positional only: the runtime function takes *args
+                out.append("    def %s(self%s, /) -> %s:" % (n, "".join(", " + x for x in params), ret))
                 out.extend(mdoc)
                 out.append("        ...")
-                out.extend(self._async_overloads("async_" + n, params, ret))
+                out.extend(self._async_overloads("async_" + n, params, ret, positional_only=True))
             elif isinstance(m, _RR.EventDefinition):
                 f = "_t.Callable[[%s], None]" % ", ".join(self.value_type(p) for p in m.Parameters)
                 out.append("    %s: _rr.EventHook[%s]" % (n, f))
@@ -575,7 +590,13 @@ def generate_stubs(defs, out_dir, package="rrtypes"):
             if not _is_identifier(p):
                 raise TypeGenError("Service definition name %s is not a valid Python module path" % name)
         gen = _ServiceStubGen(defs, defs[name], package)
-        files[os.path.join(pkg_dir, *parts) + ".pyi"] = gen.gen()
+        # A definition that is also the parent of another definition, such as com.robotraconteur.geometry and
+        # com.robotraconteur.geometry.shapes, is a package. Its stub is the package __init__.pyi, since a package
+        # directory hides a module of the same name
+        if any(n2.startswith(name + ".") for n2 in defs):
+            files[os.path.join(pkg_dir, *parts + ["__init__.pyi"])] = gen.gen()
+        else:
+            files[os.path.join(pkg_dir, *parts) + ".pyi"] = gen.gen()
 
     # Package __init__.pyi files for every directory, including the package parents
     init_dirs = set()

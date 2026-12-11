@@ -68,6 +68,12 @@ state: ReynardState | None = c.state.PeekInValue()[0]
 
 Structures, containers, and `varvalue` may be `None` and are typed as `Optional`.
 
+Functions and their `async_*` versions take positional arguments only, as at runtime. A parameter whose name is not
+a valid identifier, or is `handler` or `timeout`, gets a trailing `_` in the stub.
+
+A service definition that is also the parent of another, such as `com.robotraconteur.geometry` and
+`com.robotraconteur.geometry.shapes`, is generated as the package `__init__.pyi`.
+
 ## Testing
 
 The tests use the service definitions in the Robot Raconteur repository `test/robdef` directory (override with

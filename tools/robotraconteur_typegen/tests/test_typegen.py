@@ -136,18 +136,17 @@ def _check_errors(output, sample_path):
     assert err_lines == expected, output
 
 
-@pytest.mark.parametrize("checker", ["mypy", "pyright"])
-def test_typegen_type_check(stub_dir, checker):
+def _type_check(checker, stub_dir, sample_text, stub_files):
     import ast
     tool = _find_tool(checker)
     if tool is None:
         pytest.skip("%s not installed" % checker)
-    for f in _generate(stub_dir):
+    for f in stub_files:
         with open(f) as f2:
             ast.parse(f2.read(), f)
     sample = os.path.join(stub_dir, "sample_client.py")
     with open(sample, "w") as f:
-        f.write(_SAMPLE_CLIENT)
+        f.write(sample_text)
     env = os.environ.copy()
     env["MYPYPATH"] = stub_dir
     if checker == "mypy":
@@ -159,8 +158,96 @@ def test_typegen_type_check(stub_dir, checker):
             f.write('{"typeCheckingMode": "strict", "stubPath": ".", "extraPaths": ["."], '
                     '"reportUnusedVariable": false, "reportUnusedExpression": false, '
                     '"reportMissingModuleSource": false}')
-        cmd = [tool, "--project", stub_dir, sample] + _generate(stub_dir)
+        cmd = [tool, "--project", stub_dir, sample] + stub_files
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, cwd=stub_dir)
     out, _ = p.communicate()
     out = out.decode("utf-8", "replace")
     _check_errors(out, sample)
+
+
+@pytest.mark.parametrize("checker", ["mypy", "pyright"])
+def test_typegen_type_check(stub_dir, checker):
+    _type_check(checker, stub_dir, _SAMPLE_CLIENT, _generate(stub_dir))
+
+
+# experimental.typegen_parent is both a module and the parent package of experimental.typegen_parent.child.
+# move() has parameters named like the handler and timeout of async_move()
+_PARENT_ROBDEF = """\
+service experimental.typegen_parent
+
+stdver 0.10
+
+struct parentstruct
+    field double a
+end
+
+object parentobj
+    function double move(double timeout, double handler)
+end
+"""
+
+_CHILD_ROBDEF = """\
+service experimental.typegen_parent.child
+
+stdver 0.10
+
+import experimental.typegen_parent
+
+using experimental.typegen_parent.parentstruct
+
+object childobj
+    property parentstruct s
+end
+"""
+
+_PARENT_SAMPLE_CLIENT = '''\
+from __future__ import annotations
+
+import asyncio
+from typing import TYPE_CHECKING, Optional
+
+if TYPE_CHECKING:
+    from rrtypes.experimental.typegen_parent import parentobj, parentstruct
+    from rrtypes.experimental.typegen_parent.child import childobj
+
+
+def use(c: parentobj, c2: childobj) -> None:
+    r: float = c.move(1.0, 2.0)
+    fut: asyncio.Future[float] = c.async_move(1.0, 2.0, None, 5.0)
+    s: Optional[parentstruct] = c2.s
+    if s is not None:
+        a: float = s.a
+
+
+def wrong(c: parentobj) -> None:
+    c.move(timeout=1.0, handler=2.0)  # expect-error
+'''
+
+
+def _generate_parent(stub_dir):
+    robdef_dir = os.path.join(stub_dir, "robdef")
+    os.makedirs(robdef_dir)
+    for name, text in (("experimental.typegen_parent", _PARENT_ROBDEF),
+                       ("experimental.typegen_parent.child", _CHILD_ROBDEF)):
+        with open(os.path.join(robdef_dir, name + ".robdef"), "w") as f:
+            f.write(text)
+    subprocess.check_call([sys.executable, "-m", "robotraconteur_typegen", "-o", stub_dir, "-I", robdef_dir,
+                           os.path.join(robdef_dir, "experimental.typegen_parent.child.robdef")])
+    return sorted(os.path.join(root, f) for root, _, files in os.walk(os.path.join(stub_dir, "rrtypes"))
+                  for f in files if f.endswith(".pyi"))
+
+
+def test_typegen_parent_package(stub_dir):
+    _generate_parent(stub_dir)
+    base = os.path.join(stub_dir, "rrtypes", "experimental")
+    assert not os.path.exists(os.path.join(base, "typegen_parent.pyi"))
+    with open(os.path.join(base, "typegen_parent", "__init__.pyi")) as f:
+        s = f.read()
+    assert "class parentobj(_t.Protocol):" in s
+    assert "def move(self, timeout_: float, handler_: float, /) -> float:" in s
+    assert os.path.isfile(os.path.join(base, "typegen_parent", "child.pyi"))
+
+
+@pytest.mark.parametrize("checker", ["mypy", "pyright"])
+def test_typegen_parent_package_type_check(stub_dir, checker):
+    _type_check(checker, stub_dir, _PARENT_SAMPLE_CLIENT, _generate_parent(stub_dir))
