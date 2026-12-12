@@ -300,11 +300,12 @@ jobs:
       run: |
         eval $(rpm --eval '%{set_build_flags}')
         cmake -GNinja -S robotraconteur -B build -DBUILD_TESTING=ON -DBUILD_GEN=ON \
-        -DBUILD_PYTHON3=ON -DCMAKE_BUILD_TYPE=Release \
+        -DBUILD_PYTHON3=ON -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON \
+        -DCMAKE_JOB_POOLS="lto_link=1" -DCMAKE_JOB_POOL_LINK=lto_link \
         -DPYTHON3_EXECUTABLE=/usr/bin/python3
     - name: build
       run: >-
-        cmake --build build --config Release --parallel 2
+        cmake --build build --config Release --parallel 4
     - name: test
       run: >-
         ctest --test-dir build -C Release
@@ -328,7 +329,7 @@ jobs:
     - name: config
       run: >-
         cmake -GNinja -S robotraconteur -B build -DBUILD_TESTING=ON -DBUILD_GEN=ON
-        -DBUILD_PYTHON3=ON -DCMAKE_BUILD_TYPE=Release
+        -DBUILD_PYTHON3=ON -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON
         -DPYTHON3_EXECUTABLE=/usr/bin/python3
     - name: build
       run: >-
@@ -1040,8 +1041,9 @@ jobs:
       run: printenv
     - name: configure
       run: >
-        cmake -DBUILD_GEN=ON -DBUILD_PYTHON3=ON -DRR_NET_BUILD_NATIVE_ONLY=ON
+        cmake -DBUILD_GEN=ON -DBUILD_PYTHON3=ON -DRR_NET_BUILD_NATIVE_ONLY=ON -DBUILD_SHARED_LIBS=ON
         -DCMAKE_BUILD_TYPE:STRING=Release -DPYTHON3_EXECUTABLE=$CONDA_PREFIX/bin/python
+        -DOPENSSL_ROOT_DIR=$CONDA_PREFIX
         -DROBOTRACONTEUR_VERSION_SEMVER="${{ env.ROBOTRACONTEUR_SEMVER }}"
         -S robotraconteur -B build2
     - name: build
@@ -1073,7 +1075,7 @@ jobs:
     - name: configure
       run: >
         cmake -DBUILD_GEN=ON -DBUILD_PYTHON3=ON -DRR_NET_BUILD_NATIVE_ONLY=ON -DCMAKE_BUILD_TYPE:STRING=Release
-        -DROBOTRACONTEUR_VERSION_SEMVER="${{ env.ROBOTRACONTEUR_SEMVER }}" -DBUILD_DOCUMENTATION=OFF
+        -DBUILD_SHARED_LIBS=ON -DROBOTRACONTEUR_VERSION_SEMVER="${{ env.ROBOTRACONTEUR_SEMVER }}" -DBUILD_DOCUMENTATION=OFF
         -DPYTHON3_EXECUTABLE=$CONDA_PREFIX/bin/python -DOPENSSL_ROOT_DIR=$CONDA_PREFIX -S robotraconteur -B build2
     - name: build
       working-directory: build2
