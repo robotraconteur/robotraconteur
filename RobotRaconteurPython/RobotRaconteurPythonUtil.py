@@ -844,7 +844,7 @@ class PipeEndpoint(object):
 
         :param packet: The packet to send
         :param handler: A handler function to receive the sent packet number or an exception
-        :type handler: Callable[[Exception],None]
+        :type handler: Callable[[int,Exception],None]
         """
         m = PackMessageElement(packet, self.__type,
                                self.__obj, self.__innerpipe.GetNode())
@@ -965,7 +965,7 @@ class PipeEndpoint(object):
 
            my_endpoint.PacketAckReceivedEvent += my_ack_handler
 
-        Handler must have signature ``Callable[[RobotRaconteur.PipeEndpoint,T],None]``
+        Handler must have signature ``Callable[[RobotRaconteur.PipeEndpoint,int],None]``
 
         """
         return self._PacketAckReceivedEvent
@@ -1829,7 +1829,7 @@ class Wire(object):
         Only valid on clients. Will throw InvalidOperationException on the service side.
 
         :param handler: A handler function to receive the InValue and timestamp, or an exception
-        :type handler: Callable[[T,RobotRaconteur.TimeSpec,Exception],None]
+        :type handler: Callable[[Tuple[T,RobotRaconteur.TimeSpec],Exception],None]
         :param timeout: Timeout in seconds, or -1 for infinite
         :type timeout: float
         """
@@ -1844,7 +1844,7 @@ class Wire(object):
         Only valid on clients. Will throw InvalidOperationException on the service side.
 
         :param handler: A handler function to receive the OutValue and timestamp, or an exception
-        :type handler: Callable[[T,RobotRaconteur.TimeSpec,Exception],None]
+        :type handler: Callable[[Tuple[T,RobotRaconteur.TimeSpec],Exception],None]
         :param timeout: Timeout in seconds, or -1 for infinite
         :type timeout: float
         """
@@ -3269,11 +3269,14 @@ class PipeBroadcaster(object):
         Asynchronous version of SendPacket()
 
         :param packet: The packet to send
+        If ``handler`` is None, returns an awaitable future.
+
         :param handler: A handler function for when packet has been sent by all endpoints
         :type handler: Callable[[],None]
         """
         m = PackMessageElement(packet, self._type, self._obj)
-        return async_call(self._innerpipe.AsyncSendPacket, (m,), AsyncVoidNoErrReturnDirectorImpl, handler)
+        return async_call(self._innerpipe.AsyncSendPacket, (m,), AsyncVoidNoErrReturnDirectorImpl, handler,
+                          noerror=True)
 
     def SendPacket(self, packet):
         """
@@ -3558,7 +3561,7 @@ class WireUnicastReceiver(object):
         Throws ValueNotSetException if no value has been received, or
         the most recent value lifespan has expired.
 
-        :rtype: Tuple[T,RobotRaconteur.TimeStamp]
+        :rtype: Tuple[T,RobotRaconteur.TimeSpec]
         """
         ts = RobotRaconteurPython.TimeSpec()
         (m, ep) = self._innerpipe.GetInValue(ts)
@@ -4362,7 +4365,7 @@ class ServiceSubscription(object):
 
            my_service_sub.ClientConnected += my_handler
 
-        Handler must have signature ``Callable[[RobotRaconteur.ServiceInfo2Subscription,RobotRaconteur.ServiceSubscriptionClientID,T],None]``
+        Handler must have signature ``Callable[[RobotRaconteur.ServiceSubscription,RobotRaconteur.ServiceSubscriptionClientID,T],None]``
 
         :rtype: RobotRaconteur.EventHook
         """
@@ -4387,7 +4390,7 @@ class ServiceSubscription(object):
 
            my_service_sub.ClientDisconnected += my_handler
 
-        Handler must have signature ``Callable[[RobotRaconteur.ServiceInfo2Subscription,RobotRaconteur.ServiceSubscriptionClientID,T],None]``
+        Handler must have signature ``Callable[[RobotRaconteur.ServiceSubscription,RobotRaconteur.ServiceSubscriptionClientID,T],None]``
 
         :rtype: RobotRaconteur.EventHook
         """
@@ -4407,13 +4410,13 @@ class ServiceSubscription(object):
 
         .. code-block:: python
 
-           def my_handler(sub, subscription_id, candidate_urls, exceptions):
-              # Process lost service
+           def my_handler(sub, subscription_id, candidate_urls, exception):
+              # Process connect failure
               pass
 
-           my_service_sub.ClientDisconnected += my_handler
+           my_service_sub.ClientConnectFailed += my_handler
 
-        Handler must have signature ``Callable[[RobotRaconteur.ServiceInfo2Subscription,RobotRaconteur.ServiceSubscriptionClientID,List[str],List[Exception]],None]``
+        Handler must have signature ``Callable[[RobotRaconteur.ServiceSubscription,RobotRaconteur.ServiceSubscriptionClientID,List[str],Exception],None]``
 
         :rtype: RobotRaconteur.EventHook
         """
@@ -4500,7 +4503,7 @@ class ServiceSubscription(object):
         If ``handler`` is None, returns an awaitable future.
 
         :param handler: The handler to call when default client is available, or times out
-        :type handler: Callable[[bool,object],None]
+        :type handler: Callable[[object,Exception],None]
         :param timeout: Timeout in seconds, or -1 for infinite
         :type timeout: float
         """
@@ -5051,7 +5054,7 @@ class SubObjectSubscription(object):
         If ``handler`` is None, returns an awaitable future.
 
         :param handler: The handler to call when default client is available, or times out
-        :type handler: Callable[[bool,object],None]
+        :type handler: Callable[[object,Exception],None]
         :param timeout: Timeout in seconds, or -1 for infinite
         :type timeout: float
         """

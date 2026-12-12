@@ -148,6 +148,12 @@ add_custom_command(
     TARGET ${SWIG_MODULE_RobotRaconteurPython3_REAL_NAME} POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/RobotRaconteurPythonError.py
             $<TARGET_FILE_DIR:${SWIG_MODULE_RobotRaconteurPython3_REAL_NAME}>/)
+if(NOT EMSCRIPTEN)
+    add_custom_command(
+        TARGET ${SWIG_MODULE_RobotRaconteurPython3_REAL_NAME} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/RobotRaconteurPythonError.pyi
+                $<TARGET_FILE_DIR:${SWIG_MODULE_RobotRaconteurPython3_REAL_NAME}>/)
+endif()
 
 # Copy the Python sources in a target that runs on every build (copy_if_different), not in a POST_BUILD step of the
 # module: POST_BUILD only runs when the module is relinked, so a change to a .py file alone left a stale copy in the

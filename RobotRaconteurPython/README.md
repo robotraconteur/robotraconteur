@@ -159,6 +159,14 @@ arrays and pickle as usual. A pickled structure contains the structure type name
 be loaded in a process that has no node or service definition, for example in `multiprocessing` workers. The service
 definition is checked when the value is sent again.
 
+## Type Annotations
+
+The `RobotRaconteur` package includes type stubs (`.pyi`) for the documented API, for use with type checkers such
+as mypy and Pyright/Pylance. Client object references, structures, and other service types are created at runtime
+from service definitions, so functions such as `RRN.ConnectService()` return `Any`. Use the
+[robotraconteur-typegen](https://github.com/robotraconteur/robotraconteur/tree/master/tools/robotraconteur_typegen)
+tool to generate type stubs for them from service definition files.
+
 ## License
 
 Apache 2.0
