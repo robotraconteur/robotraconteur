@@ -39,10 +39,18 @@ function(RR_TEST_ADD_EXECUTABLE TARGET_NAME)
     endif()
     rr_set_test_target_dirs(${TARGET_NAME} bin lib)
     if(COMMAND gtest_discover_tests AND NOT (WIN32 AND BUILD_SHARED_LIBS))
+        # Listing the tests runs the executable at build time. The default 5 second timeout is too short under
+        # emulation, such as Rosetta 2 translating a large x86_64 test on first launch. DISCOVERY_TIMEOUT needs CMake
+        # 3.10.3.
+        set(RR_GTEST_DISCOVERY_ARGS)
+        if(NOT CMAKE_VERSION VERSION_LESS 3.10.3)
+            set(RR_GTEST_DISCOVERY_ARGS DISCOVERY_TIMEOUT 60)
+        endif()
         if(RR_ARG_PROPERTIES)
-            gtest_discover_tests(${TARGET_NAME} EXTRA_ARGS ${RR_ARG_TEST_EXTRA_ARGS} PROPERTIES ${RR_ARG_PROPERTIES})
+            gtest_discover_tests(${TARGET_NAME} ${RR_GTEST_DISCOVERY_ARGS} EXTRA_ARGS ${RR_ARG_TEST_EXTRA_ARGS}
+                                 PROPERTIES ${RR_ARG_PROPERTIES})
         else()
-            gtest_discover_tests(${TARGET_NAME} EXTRA_ARGS ${RR_ARG_TEST_EXTRA_ARGS})
+            gtest_discover_tests(${TARGET_NAME} ${RR_GTEST_DISCOVERY_ARGS} EXTRA_ARGS ${RR_ARG_TEST_EXTRA_ARGS})
         endif()
     else()
         add_test(NAME "${TARGET_NAME}" COMMAND ${TARGET_NAME})
