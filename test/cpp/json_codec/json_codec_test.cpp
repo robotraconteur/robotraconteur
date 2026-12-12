@@ -725,6 +725,8 @@ TEST(JsonCodec, MessageHandWritten)
     }
 
     const char* bad[] = {
+        // An element has a name or a number
+        "{\"$type\":\"$messageelement\",\"$value\":{\"ElementType\":0,\"Data\":null}}",
         "{\"$type\":\"$messageelement\",\"$value\":{\"ElementType\":104,\"Data\":[]}}",
         "{\"$type\":\"$messageelement\",\"$value\":{\"ElementName\":\"a\",\"ElementNumber\":1,\"ElementType\":0,"
         "\"Data\":null}}",
@@ -786,6 +788,32 @@ TEST(JsonCodec, MessageHandWritten)
     }
 }
 
+// The JSON Message Profile requires every element to have a name or a number. Random version 4 messages may have
+// elements with neither, which the binary format allows, so give those a name.
+void NameUnnamedElements(const std::vector<RR_INTRUSIVE_PTR<MessageElement> >& elements)
+{
+    for (size_t i = 0; i < elements.size(); i++)
+    {
+        const RR_INTRUSIVE_PTR<MessageElement>& el = elements[i];
+        if (!(el->ElementFlags & (MessageElementFlags_ELEMENT_NAME_STR | MessageElementFlags_ELEMENT_NAME_CODE |
+                                  MessageElementFlags_ELEMENT_NUMBER)))
+        {
+            el->ElementFlags |= MessageElementFlags_ELEMENT_NAME_STR;
+            el->ElementName = MessageStringPtr("unnamed");
+        }
+        RR_INTRUSIVE_PTR<MessageElementNestedElementList> n =
+            RR_DYNAMIC_POINTER_CAST<MessageElementNestedElementList>(el->GetData());
+        if (n)
+            NameUnnamedElements(n->Elements);
+    }
+}
+
+void NameUnnamedElements(const RR_INTRUSIVE_PTR<Message>& m)
+{
+    for (size_t i = 0; i < m->entries.size(); i++)
+        NameUnnamedElements(m->entries[i]->elements);
+}
+
 TEST(JsonCodec, MessageRandom4)
 {
     JsonCodec c;
@@ -795,6 +823,7 @@ TEST(JsonCodec, MessageRandom4)
     for (size_t i = 0; i < 200; i++)
     {
         RR_INTRUSIVE_PTR<Message> m = NewRandomTestMessage4(rng);
+        NameUnnamedElements(m);
         std::vector<uint8_t> b1 = Serialize4(m);
 
         // Base64 keeps exact bits, so the serialized bytes match
@@ -1099,7 +1128,11 @@ TEST(JsonCodecRevised, FieldNames)
     JsonCodec c = MakeCodec();
     // Unknown properties are ignored, whatever they hold, but must have valid field names
     ExpectDecodes(c, SUB_TYPE, "{\"name\":\"a\",\"ending\":{\"$schema\":1,\"x\":2},\"Double\":[{\"$value\":1}]}");
-    const char* bad[] = {"end", "double", "struct", "stdver", "namedarray", "x_", "_x", "1x", "a-b", "a\\n", ""};
+    // Names that only start like a reserved name are allowed
+    ExpectDecodes(c, SUB_TYPE, "{\"name\":\"a\",\"robot\":1,\"rate\":1,\"getx\":1,\"me\":1,\"This\":1,\"selfie\":1}");
+    const char* bad[] = {"end",  "double", "struct", "stdver", "namedarray",      "x_",    "_x",    "1x",
+                         "a-b",  "a\\n",   "",       "this",   "self",            "Me",    "rrx",   "RRx",
+                         "rR",   "RobotRaconteurX", "get_x",  "GET_x", "set_x", "async_x", "Async_x"};
     for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
     {
         ExpectDecodeFails(c, SUB_TYPE, std::string("{\"name\":\"a\",\"") + bad[i] + "\":1}");
@@ -1413,8 +1446,8 @@ std::string MessageCaseDocument(const std::string& def, const std::string& data,
                 code = static_cast<int>(i) + 1;
         }
         type = "$messageelement";
-        return "{\"$type\":\"$messageelement\",\"$value\":{\"ElementType\":" + boost::lexical_cast<std::string>(code) +
-               ",\"Data\":" + data + "}}";
+        return "{\"$type\":\"$messageelement\",\"$value\":{\"ElementName\":\"x\",\"ElementType\":" +
+               boost::lexical_cast<std::string>(code) + ",\"Data\":" + data + "}}";
     }
     return std::string();
 }

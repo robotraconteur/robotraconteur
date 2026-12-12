@@ -100,8 +100,20 @@ bool IsKeyword(const std::string& s)
     return false;
 }
 
-// A NAME of the service definition grammar: an identifier that is not a keyword
-bool IsValidFieldName(const std::string& s) { return IsValidName(s) && !IsKeyword(s); }
+// The other names that service definitions reserve: "this", "self" and "Me", and names that start with "rr",
+// "robotraconteur", "get_", "set_" or "async_" in any upper and lower case combination, as VerifyName() checks
+bool IsReservedName(const std::string& s)
+{
+    if (s == "this" || s == "self" || s == "Me")
+        return true;
+    std::string lower = boost::to_lower_copy(s);
+    return boost::starts_with(lower, "rr") || boost::starts_with(lower, "robotraconteur") ||
+           boost::starts_with(lower, "get_") || boost::starts_with(lower, "set_") ||
+           boost::starts_with(lower, "async_");
+}
+
+// A NAME of the service definition grammar: an identifier that is not a keyword or another reserved name
+bool IsValidFieldName(const std::string& s) { return IsValidName(s) && !IsKeyword(s) && !IsReservedName(s); }
 
 // Reads an identifier [a-zA-Z](?:[a-zA-Z0-9_]*[a-zA-Z0-9])? starting at i
 bool ScanName(const std::string& s, size_t& i)
@@ -2896,7 +2908,10 @@ class JsonMessageCodec
         if (!n && !(f & MessageElementFlags_ELEMENT_TYPE_NAME_CODE))
             type_name = MessageStringPtr("");
 
-        // An element has a name or a number, not both, or readers reject it
+        // An element has a name or a number, at least one and not both, or readers reject it
+        if (!(f & (MessageElementFlags_ELEMENT_NAME_STR | MessageElementFlags_ELEMENT_NAME_CODE |
+                   MessageElementFlags_ELEMENT_NUMBER)))
+            ctx.Fail("message element has neither a name nor a number");
         if ((f & (MessageElementFlags_ELEMENT_NAME_STR | MessageElementFlags_ELEMENT_NAME_CODE)) &&
             (f & MessageElementFlags_ELEMENT_NUMBER))
             ctx.Fail("message element has both a name and a number");
@@ -3241,6 +3256,9 @@ class JsonMessageCodec
             el->ElementNumber = ctx.ReadSigned<int32_t>(*p, false);
             present |= MessageElementFlags_ELEMENT_NUMBER;
         }
+        if (!(present & (MessageElementFlags_ELEMENT_NAME_STR | MessageElementFlags_ELEMENT_NAME_CODE |
+                         MessageElementFlags_ELEMENT_NUMBER)))
+            ctx.Fail("message element must have \"ElementName\", \"ElementNameCode\" or \"ElementNumber\"");
         const JsonValue* tv = v.find("ElementType");
         if (!tv)
             ctx.Fail("message element must have \"ElementType\"");
