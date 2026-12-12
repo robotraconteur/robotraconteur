@@ -1,6 +1,6 @@
 # robotraconteur-typegen
 
-<!-- cSpell: ignore rrtypes -->
+<!-- cSpell: ignore rrtypes, jaxtyping -->
 
 Generate Python type stubs (`.pyi`) from Robot Raconteur service definitions (`.robdef`), for use with static type
 checkers such as mypy and Pyright/Pylance.
@@ -30,6 +30,7 @@ or `python -m robotraconteur_typegen ...`.
 | `-o`, `--output` | Output directory |
 | `-I`, `--include` | Directory to search for imported service definitions (repeatable) |
 | `--package` | Name of the generated stub package (default `rrtypes`) |
+| `--jaxtyping` | Annotate fixed size arrays with their shape using [jaxtyping](https://github.com/patrick-kidger/jaxtyping) |
 
 Imported service definitions are found using `-I` and the `ROBOTRACONTEUR_ROBDEF_PATH` environment variable, and
 stubs are generated for them too.
@@ -60,12 +61,27 @@ state: ReynardState | None = c.state.PeekInValue()[0]
 |---|---|
 | `object` | `typing.Protocol` with properties, functions, `async_*` overloads, `get_<objref>()` |
 | `struct` | class with typed fields |
-| `pod`, `namedarray` | `numpy.typing.NDArray[numpy.void]` |
+| `pod`, `namedarray` | `numpy.typing.NDArray[_Name]`, where `_Name` is a `numpy.void` subclass for that type |
 | `enum` | `int` (the named values are in the constants) |
 | numeric arrays | `numpy.typing.NDArray[...]` (`ArrayLike` for parameters) |
 | `{list}`, `{int32}`, `{string}` | `List[T]`, `Dict[int, T]`, `Dict[str, T]` |
 | `wire`, `pipe`, `callback`, `event`, generators, `memory` | generic types from the `RobotRaconteur` package stubs |
 | constants | `TypedDict` named `Constants`, the type of `RRN.GetConstants()` |
+
+With `--jaxtyping`, fixed size arrays such as `double[6]` and `double[3,3]` are typed with their shape, for example
+`jaxtyping.Float64[numpy.typing.NDArray[numpy.float64], '3 3']`, and parameters as
+`jaxtyping.Shaped[numpy.typing.ArrayLike, '6']`. Type checkers see `Annotated[NDArray[float64], '3 3']`, so the
+dtype is checked as before and the shape is shown on hover; shapes are not checked statically. jaxtyping must be
+installed where the stubs are type checked. Numeric arrays with a maximum length (`double[6-]`) and variable numeric
+arrays are not changed.
+
+Pods and namedarrays are numpy structured arrays. Each one has its own element type in the stubs, a subclass of
+`numpy.void` with the fields in its docstring, so a type checker rejects a `Pose` where a `Vector3` is expected.
+These element types only exist in the stubs. Arrays created with `RRN.GetPodDType()` or `RRN.GetNamedArrayDType()`
+can be assigned without a cast, but an array with a hand-written `numpy.dtype([...])` needs one. Fields are not
+typed, since numpy indexing returns `Any`. With `--jaxtyping`, a single pod or namedarray, which is received as a
+one-element array, is typed `jaxtyping.Shaped[Vector3, '1']`. Arrays use their fixed shape (`'4'`), `'_'` for any
+length, or `'...'` for a multidimensional array of any shape.
 
 Structures, containers, and `varvalue` may be `None` and are typed as `Optional`.
 

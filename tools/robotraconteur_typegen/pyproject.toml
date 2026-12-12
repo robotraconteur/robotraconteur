@@ -18,7 +18,7 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-test = ["pytest", "mypy", "pyright", "numpy"]
+test = ["pytest", "mypy", "pyright", "numpy", "jaxtyping"]
 
 [project.urls]
 Homepage = "https://github.com/robotraconteur/robotraconteur"

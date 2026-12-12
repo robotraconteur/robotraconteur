@@ -49,7 +49,7 @@ from RobotRaconteur import RobotRaconteurPython as _RR
 
 __version__ = "0.1.0"
 
-# cSpell: ignore rrtypes, rrdt, objref, namedarray, varvalue, varobject, ndarray, csingle, cdouble, typegen
+# cSpell: ignore jaxtyping, rrtypes, rrdt, objref, namedarray, varvalue, varobject, ndarray, csingle, cdouble, typegen
 
 
 class TypeGenError(Exception):
@@ -71,6 +71,22 @@ _NUMPY_DTYPES = {
     _RR.DataTypes_csingle_t: "complex64",
     # bool arrays are numpy.uint8 (RobotRaconteurPythonDataTypes.bool_dtype)
     _RR.DataTypes_bool_t: "uint8",
+}
+
+# jaxtyping array annotations for the numpy dtypes, used for fixed size arrays with --jaxtyping
+_JAXTYPING_DTYPES = {
+    "float64": "Float64",
+    "float32": "Float32",
+    "int8": "Int8",
+    "uint8": "UInt8",
+    "int16": "Int16",
+    "uint16": "UInt16",
+    "int32": "Int32",
+    "uint32": "UInt32",
+    "int64": "Int64",
+    "uint64": "UInt64",
+    "complex128": "Complex128",
+    "complex64": "Complex64",
 }
 
 _PY_SCALARS = {
@@ -96,6 +112,7 @@ _PRELUDE = (
     ("_t", "import typing as _t"),
     ("_np", "import numpy as _np"),
     ("_npt", "import numpy.typing as _npt"),
+    ("_jt", "import jaxtyping as _jt"),
     # The RobotRaconteur package type stubs, for the member, structure, and event classes
     ("_rr", "from RobotRaconteur import RobotRaconteurPythonUtil as _rr"),
     ("_rrdt", "from RobotRaconteur import RobotRaconteurPythonDataTypes as _rrdt"),
@@ -213,10 +230,11 @@ def load_service_definitions(robdef_files, include_dirs=()):
 
 
 class _ServiceStubGen(object):
-    def __init__(self, defs, d, package):
+    def __init__(self, defs, d, package, jaxtyping=False):
         self.defs = defs
         self.d = d
         self.package = package
+        self.jaxtyping = jaxtyping
         self.imports = {}
         self.local = {}
         for kind, entries in (("struct", d.Structures), ("pod", d.Pods), ("namedarray", d.NamedArrays),
@@ -270,6 +288,12 @@ class _ServiceStubGen(object):
         if rr_type in _PY_SCALARS:
             if array:
                 base = "_npt.ArrayLike" if param else "_npt.NDArray[_np.%s]" % _NUMPY_DTYPES[rr_type]
+                shape = self._fixed_shape(t)
+                if shape is not None:
+                    # Fixed size arrays such as double[6] and double[3,3]: jaxtyping adds the shape. Static type
+                    # checkers see Annotated[base, shape], so the dtype is still checked
+                    jt = "Shaped" if param else _JAXTYPING_DTYPES[_NUMPY_DTYPES[rr_type]]
+                    base = "_jt.%s[%s, '%s']" % (jt, base, shape)
             else:
                 base = _PY_SCALARS[rr_type]
         elif rr_type == _RR.DataTypes_string_t:
@@ -286,6 +310,15 @@ class _ServiceStubGen(object):
                 nullable = True
             elif kind in ("pod", "namedarray"):
                 base = ref
+                if self.jaxtyping:
+                    # A single pod or namedarray is received as a one element array
+                    if not array:
+                        shape = "1"
+                    elif t.ArrayType == _RR.DataTypes_ArrayTypes_multidimarray and not list(t.ArrayLength):
+                        shape = "..."
+                    else:
+                        shape = self._fixed_shape(t) or "_"
+                    base = "_jt.Shaped[%s, '%s']" % (ref, shape)
             elif kind == "enum":
                 base = ref
             else:
@@ -304,6 +337,16 @@ class _ServiceStubGen(object):
             base = "_t.Dict[str, %s]" % self._opt(base, nullable)
             nullable = True
         return self._opt(base, nullable)
+
+    def _fixed_shape(self, t):
+        """jaxtyping shape string for a fixed size array, such as "6" or "3 3", if enabled. Arrays with a maximum
+        length (double[6-]) and variable arrays have no fixed shape"""
+        if not self.jaxtyping or t.ArrayVarLength:
+            return None
+        dims = list(t.ArrayLength)
+        if not dims or any(d <= 0 for d in dims):
+            return None
+        return " ".join(str(d) for d in dims)
 
     @staticmethod
     def _opt(base, nullable):
@@ -356,16 +399,10 @@ class _ServiceStubGen(object):
             body.append("# enum %s. Values are plain int at runtime; the named values are in the constants" % e.Name)
             body.append("%s = int" % e.Name)
 
-        for e in d.Pods:
-            body.append("")
-            body.append("# pod %s: numpy structured array (RRN.GetPodDType(\"%s.%s\"))" % (e.Name, d.Name, e.Name))
-            body.append("%s = _npt.NDArray[_np.void]" % e.Name)
-
-        for e in d.NamedArrays:
-            body.append("")
-            body.append("# namedarray %s: numpy structured array (RRN.GetNamedArrayDType(\"%s.%s\"))"
-                        % (e.Name, d.Name, e.Name))
-            body.append("%s = _npt.NDArray[_np.void]" % e.Name)
+        for kind, entries, dtype_func in (("pod", d.Pods, "GetPodDType"),
+                                          ("namedarray", d.NamedArrays, "GetNamedArrayDType")):
+            for e in entries:
+                body.extend(self._element_type(kind, e, dtype_func))
 
         for e in d.Structures:
             body.append("")
@@ -411,6 +448,26 @@ class _ServiceStubGen(object):
             head.append("from %s%s import %s as %s" % (
                 self.package, "".join("." + m for m in mod[:-1]), mod[-1], self.imports[def_name]))
         return "\n".join(head + body) + "\n"
+
+    def _element_type(self, kind, e, dtype_func):
+        """A pod or namedarray is a numpy structured array. Each gets its own element type, a subclass of numpy.void
+        that only exists in the stubs, so the type checker tells the types apart, for example a Pose from a Vector3.
+        Arrays created with RRN.GetPodDType() or RRN.GetNamedArrayDType() have dtype[Any] and need no cast"""
+        fields = []
+        for m in e.Members:
+            p = _RR.MemberDefinitionUtil.ToProperty(m)
+            fields.append("%s: %s" % (p.Name, p.Type.ToString().rsplit(' ', 1)[0]))
+        out = ["", "", "class _%s(_np.void):" % e.Name]
+        doc = "%s %s.%s element (RRN.%s(\"%s.%s\")). Fields: %s" % (
+            kind, self.d.Name, e.Name, dtype_func, self.d.Name, e.Name, ", ".join(fields))
+        if e.DocString:
+            doc = e.DocString.strip() + "\n\n" + doc
+        out.extend(_docstring(doc, "    "))
+        out.append("")
+        out.append("")
+        out.append("# %s %s: numpy structured array of _%s" % (kind, e.Name, e.Name))
+        out.append("%s = _npt.NDArray[_%s]" % (e.Name, e.Name))
+        return out
 
     def _async_overloads(self, name, params, ret, positional_only=False):
         """
@@ -558,11 +615,12 @@ class _ServiceStubGen(object):
         return out
 
 
-def generate_stubs(defs, out_dir, package="rrtypes"):
+def generate_stubs(defs, out_dir, package="rrtypes", jaxtyping=False):
     """
     Generate stubs for the loaded service definitions.
 
     :param defs: dict returned by :func:`load_service_definitions`
+    :param jaxtyping: annotate fixed size arrays with their shape using jaxtyping
     :return: list of written files
     """
     if not all(_is_identifier(p) for p in package.split('.')):
@@ -585,7 +643,7 @@ def generate_stubs(defs, out_dir, package="rrtypes"):
         for p in parts:
             if not _is_identifier(p):
                 raise TypeGenError("Service definition name %s is not a valid Python module path" % name)
-        gen = _ServiceStubGen(defs, defs[name], package)
+        gen = _ServiceStubGen(defs, defs[name], package, jaxtyping)
         # A definition that is also the parent of another definition, such as com.robotraconteur.geometry and
         # com.robotraconteur.geometry.shapes, is a package. Its stub is the package __init__.pyi, since a package
         # directory hides a module of the same name
@@ -620,10 +678,13 @@ def main(argv=None):
     parser.add_argument("-I", "--include", action="append", default=[],
                         help="directory to search for imported service definitions")
     parser.add_argument("--package", default="rrtypes", help="name of the generated stub package (default rrtypes)")
+    parser.add_argument("--jaxtyping", action="store_true",
+                        help="annotate fixed size arrays with their shape using jaxtyping (requires jaxtyping "
+                        "where the stubs are type checked)")
     args = parser.parse_args(argv)
     try:
         defs = load_service_definitions(args.robdef, args.include)
-        written = generate_stubs(defs, args.output, args.package)
+        written = generate_stubs(defs, args.output, args.package, args.jaxtyping)
     except TypeGenError as e:
         print("error: %s" % e, file=sys.stderr)
         return 1

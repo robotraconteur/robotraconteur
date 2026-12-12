@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-# cSpell: ignore rrtypes, rrdt
+# cSpell: ignore rrtypes, rrdt, jstruct, jobj
 
 # The Robot Raconteur test service definitions, in the repository test directory
 _ROBDEF_DIR = os.environ.get("ROBOTRACONTEUR_TYPEGEN_TEST_ROBDEF_DIR") or os.path.abspath(
@@ -260,3 +260,128 @@ def test_typegen_parent_package(stub_dir):
 @pytest.mark.parametrize("checker", ["mypy", "pyright"])
 def test_typegen_parent_package_type_check(stub_dir, checker):
     _type_check(checker, stub_dir, _PARENT_SAMPLE_CLIENT, _generate_parent(stub_dir))
+
+
+# Fixed size arrays are annotated with jaxtyping shapes with --jaxtyping. Arrays with a maximum length and variable
+# arrays are not, except arrays of pods and namedarrays, which get an anonymous dimension. Each namedarray has its
+# own element type, so vec3 and quat are different types
+_JAXTYPING_ROBDEF = """\
+service experimental.typegen_jaxtyping
+
+stdver 0.10
+
+namedarray vec3
+    field double x
+    field double y
+    field double z
+end
+
+namedarray quat
+    field double w
+    field double x
+    field double y
+    field double z
+end
+
+struct jstruct
+    field double[3,3] K
+    field uint8[16] id
+    field double[6-] maxlen
+    field double[*] anyshape
+    field vec3[4] corners
+    field vec3 one
+    field vec3[] many
+    field vec3[*] grid
+    field quat orientation
+end
+
+object jobj
+    property double[6] q
+    function double[2] project(double[3] p)
+    wire double[6] w [readonly]
+end
+"""
+
+_JAXTYPING_SAMPLE_CLIENT = '''\
+from __future__ import annotations
+
+import asyncio
+from typing import TYPE_CHECKING
+
+import numpy as np
+import numpy.typing as npt
+from jaxtyping import Float64
+from RobotRaconteur.Client import RRN
+
+if TYPE_CHECKING:
+    from rrtypes.experimental.typegen_jaxtyping import jobj, jstruct, quat, vec3
+
+
+def use(c: jobj, s: jstruct) -> None:
+    q: npt.NDArray[np.float64] = c.q
+    q6: Float64[npt.NDArray[np.float64], "6"] = c.q
+    c.q = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+    c.q = np.zeros(6)
+    uv: npt.NDArray[np.float64] = c.project(np.zeros(3))
+    fut: asyncio.Future[Float64[npt.NDArray[np.float64], "2"]] = c.async_project([0.0, 0.0, 1.0], None)
+    K: npt.NDArray[np.float64] = s.K
+    i: npt.NDArray[np.uint8] = s.id
+    w, _ = c.w.PeekInValue()
+    wv: npt.NDArray[np.float64] = w
+    v: vec3 = s.one
+    vs: vec3 = s.many
+    g: vec3 = s.grid
+    o: quat = s.orientation
+    void: npt.NDArray[np.void] = s.one
+    s.one = np.zeros((1,), dtype=RRN.GetNamedArrayDType("experimental.typegen_jaxtyping.vec3"))
+
+
+def wrong(c: jobj, s: jstruct) -> None:
+    bad: npt.NDArray[np.int32] = c.q  # expect-error
+    bad2: npt.NDArray[np.float64] = s.id  # expect-error
+    bad3: quat = s.one  # expect-error
+    s.orientation = s.many  # expect-error
+'''
+
+
+def _generate_jaxtyping(stub_dir, jaxtyping=True):
+    robdef = os.path.join(stub_dir, "experimental.typegen_jaxtyping.robdef")
+    with open(robdef, "w") as f:
+        f.write(_JAXTYPING_ROBDEF)
+    subprocess.check_call([sys.executable, "-m", "robotraconteur_typegen", "-o", stub_dir, robdef]
+                          + (["--jaxtyping"] if jaxtyping else []))
+    return [os.path.join(stub_dir, "rrtypes", "experimental", "typegen_jaxtyping.pyi")]
+
+
+def test_typegen_jaxtyping(stub_dir):
+    with open(_generate_jaxtyping(stub_dir)[0]) as f:
+        s = f.read()
+    assert "import jaxtyping as _jt" in s
+    assert "K: _jt.Float64[_npt.NDArray[_np.float64], '3 3']" in s
+    assert "id: _jt.UInt8[_npt.NDArray[_np.uint8], '16']" in s
+    assert "maxlen: _npt.NDArray[_np.float64]" in s
+    assert "anyshape: _npt.NDArray[_np.float64]" in s
+    assert "corners: _jt.Shaped[_s.vec3, '4']" in s
+    assert "one: _jt.Shaped[_s.vec3, '1']" in s
+    assert "many: _jt.Shaped[_s.vec3, '_']" in s
+    assert "grid: _jt.Shaped[_s.vec3, '...']" in s
+    assert ("def project(self, p: _jt.Shaped[_npt.ArrayLike, '3'], /) -> "
+            "_jt.Float64[_npt.NDArray[_np.float64], '2']:") in s
+    assert "_rr.Wire[_jt.Float64[_npt.NDArray[_np.float64], '6']]" in s
+
+
+def test_typegen_no_jaxtyping(stub_dir):
+    with open(_generate_jaxtyping(stub_dir, jaxtyping=False)[0]) as f:
+        s = f.read()
+    assert "_jt" not in s
+    assert "K: _npt.NDArray[_np.float64]" in s
+    assert "class _vec3(_np.void):" in s
+    assert "vec3 = _npt.NDArray[_vec3]" in s
+    assert "one: _s.vec3" in s
+    assert "many: _s.vec3" in s
+
+
+@pytest.mark.parametrize("checker", ["mypy", "pyright"])
+def test_typegen_jaxtyping_type_check(stub_dir, checker):
+    pytest.importorskip("jaxtyping")
+    _type_check(checker, stub_dir, _JAXTYPING_SAMPLE_CLIENT, _generate_jaxtyping(stub_dir))
