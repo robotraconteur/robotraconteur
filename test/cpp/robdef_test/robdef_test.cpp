@@ -842,6 +842,58 @@ TEST(RobDef, VerifyUniqueNamesStillChecked)
     }
 }
 
+// A varvalue cannot be an array or a multidimensional array. A sequence of varvalues is a varvalue{list}.
+
+TEST(RobDef, VarValueArrayRejected)
+{
+    const char* valid_defs[] = {
+        "struct S\nfield varvalue a\nend\n",
+        "struct S\nfield varvalue{list} a\nend\n",
+        "struct S\nfield varvalue{int32} a\nend\n",
+        "struct S\nfield varvalue{string} a\nend\n",
+        "object O\nproperty varvalue{list} a\nfunction varvalue f(varvalue{list} b)\nend\n",
+    };
+    const char* invalid_defs[] = {
+        "struct S\nfield varvalue[] a\nend\n",
+        "struct S\nfield varvalue[3] a\nend\n",
+        "struct S\nfield varvalue[3-] a\nend\n",
+        "struct S\nfield varvalue[*] a\nend\n",
+        "struct S\nfield varvalue[2,2] a\nend\n",
+        "struct S\nfield varvalue[]{list} a\nend\n",
+        "object O\nproperty varvalue[] a\nend\n",
+        "object O\nfunction varvalue[] f()\nend\n",
+        "object O\nfunction void f(varvalue[] b)\nend\n",
+        "object O\nwire varvalue[] w\nend\n",
+    };
+    for (size_t i = 0; i < sizeof(valid_defs) / sizeof(valid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        EXPECT_NO_THROW({
+            def->FromString(std::string("service example.varvaluearray\n\nstdver 0.10\n\n") + valid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }) << valid_defs[i];
+    }
+    for (size_t i = 0; i < sizeof(invalid_defs) / sizeof(invalid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        bool rejected = false;
+        try
+        {
+            def->FromString(std::string("service example.varvaluearray\n\nstdver 0.10\n\n") + invalid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }
+        catch (ServiceDefinitionVerifyException&)
+        {
+            rejected = true;
+        }
+        EXPECT_TRUE(rejected) << invalid_defs[i];
+    }
+}
+
 // Each of the following definitions has a chain of N types where every type uses the earlier types through
 // more than one path. Walking every path takes 2^N steps, so the verifier must visit each type once.
 
