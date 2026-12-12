@@ -301,10 +301,11 @@ jobs:
         eval $(rpm --eval '%{set_build_flags}')
         cmake -GNinja -S robotraconteur -B build -DBUILD_TESTING=ON -DBUILD_GEN=ON \
         -DBUILD_PYTHON3=ON -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON \
+        -DCMAKE_JOB_POOLS="lto_link=1" -DCMAKE_JOB_POOL_LINK=lto_link \
         -DPYTHON3_EXECUTABLE=/usr/bin/python3
     - name: build
       run: >-
-        cmake --build build --config Release --parallel 2
+        cmake --build build --config Release --parallel 4
     - name: test
       run: >-
         ctest --test-dir build -C Release
