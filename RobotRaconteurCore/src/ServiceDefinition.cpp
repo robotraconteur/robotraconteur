@@ -3678,7 +3678,7 @@ void VerifyType(const RR_SHARED_PTR<TypeDefinition>& t, const RR_SHARED_PTR<Serv
     {
         return;
     }
-    if (t->Type == DataTypes_string_t)
+    if (t->Type == DataTypes_string_t || t->Type == DataTypes_varvalue_t)
     {
         if (t->ArrayType != DataTypes_ArrayTypes_none)
             throw ServiceDefinitionVerifyException("Invalid Robot Raconteur data type \"" + t->ToString() + "\"",
