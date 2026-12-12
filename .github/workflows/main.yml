@@ -403,19 +403,6 @@ jobs:
       run: |
         echo "MATLAB_ROOT=${{ steps.setup-matlab.outputs.matlabroot }}" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
         echo "CMAKE_MATLAB_ARGS=-DBUILD_MATLAB_MEX=ON" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-    - name: cache-build
-      if: startsWith(github.ref, 'refs/tags/v') != true
-      id: cache-build
-      uses: mikehardy/buildcache-action@v2
-      with:
-        cache_key: ${{ runner.os }}-${{ matrix.config.arch }}-build-main-buildcache
-    - name: cmake cache args
-      id: cmake-cache-args
-      if: startsWith(github.ref, 'refs/tags/v') != true
-      run: >
-        echo "CMAKE_CACHE_ARGS=-DCMAKE_C_COMPILER_LAUNCHER=buildcache -DCMAKE_CXX_COMPILER_LAUNCHER=buildcache
-        -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON" | Out-File -FilePath $env:GITHUB_ENV
-        -Encoding utf8 -Append
     - uses: ilammy/msvc-dev-cmd@v1
       with:
         arch: ${{ matrix.config.arch }}
@@ -565,19 +552,6 @@ jobs:
         token: ${{ github.token }}
         # vcpkg master with boost-locale CMake 4.5 fix (microsoft/vcpkg#55069); remove after next vcpkg release
         revision: 5ad42ec00d7723dde08c0df0910d9044e54ef032
-    - name: cache-build
-      if: startsWith(github.ref, 'refs/tags/v') != true
-      id: cache-build
-      uses: mikehardy/buildcache-action@v2
-      with:
-        cache_key: win64-shared-build-main-buildcache
-    - name: cmake cache args
-      id: cmake-cache-args
-      if: startsWith(github.ref, 'refs/tags/v') != true
-      run: >
-        echo "CMAKE_CACHE_ARGS=-DCMAKE_C_COMPILER_LAUNCHER=buildcache -DCMAKE_CXX_COMPILER_LAUNCHER=buildcache
-        -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON" | Out-File -FilePath $env:GITHUB_ENV
-        -Encoding utf8 -Append
     - uses: ilammy/msvc-dev-cmd@v1
       with:
         arch: x64
@@ -2058,11 +2032,6 @@ jobs:
     - name: choco
       run: |
         choco install swig -r
-    - name: cache-build
-      id: cache-build
-      uses: mikehardy/buildcache-action@v2
-      with:
-        cache_key: ${{ runner.os }}-x64-build-companion-buildcache
     - uses: ilammy/msvc-dev-cmd@v1
       with:
         arch: x64
@@ -2071,8 +2040,6 @@ jobs:
         cmake -G "Ninja" -DBUILD_GEN=ON -DBUILD_TESTING=OFF
         -DBoost_USE_STATIC_LIBS=ON
         ${{ steps.vcpkg.outputs.vcpkg-cmake-config }}
-        -DCMAKE_C_COMPILER_LAUNCHER=buildcache
-        -DCMAKE_CXX_COMPILER_LAUNCHER=buildcache
         -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
         -DCMAKE_BUILD_TYPE=Release
         -S robotraconteur -B build2
@@ -2085,8 +2052,6 @@ jobs:
         cmake -G "Ninja" -DBUILD_TESTING=ON
         -DBoost_USE_STATIC_LIBS=ON
         ${{ steps.vcpkg.outputs.vcpkg-cmake-config }}
-        -DCMAKE_C_COMPILER_LAUNCHER=buildcache
-        -DCMAKE_CXX_COMPILER_LAUNCHER=buildcache
         -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
         -DCMAKE_BUILD_TYPE=Release
         -DRobotRaconteur_DIR=${{ github.workspace }}/build2
