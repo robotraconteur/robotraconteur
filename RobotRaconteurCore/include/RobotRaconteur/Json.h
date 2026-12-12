@@ -56,9 +56,10 @@ class JsonCodec_impl;
  *
  * `$b64value` is always accepted when decoding. SetUseBase64() selects whether it is written
  * when encoding: for numeric arrays and namedarray arrays of values, and for all numeric
- * `Data` of message elements. Scalars of values are always written in plain form.
+ * `Data` of message elements. SetBase64ArrayLengthThreshold() selects it for long arrays only.
+ * Scalars of values are always written in plain form.
  *
- * Compact output (indent 0, the default) never contains a newline character, so each encoded
+ * Compact output (indent -1, the default) never contains a newline character, so each encoded
  * document can be written as one line of a JSON Lines file. To read JSON Lines, read each line
  * with std::getline() and decode it with the string overloads. Stream decoding expects a stream
  * that holds exactly one JSON document.
@@ -106,7 +107,32 @@ class ROBOTRACONTEUR_CORE_API JsonCodec
     /** @brief Get whether numeric arrays are written as `$b64value` */
     bool GetUseBase64() const;
 
-    /** @brief Number of spaces to indent each level, or 0 for compact output on one line. Default 0 */
+    /**
+     * @brief Write arrays longer than a threshold as `$b64value`
+     *
+     * When SetUseBase64() is false, numeric arrays and namedarray arrays with more elements than
+     * this threshold are written as `$b64value`, and shorter ones are written in plain form. This
+     * keeps small arrays readable while large arrays stay compact. The length counts array
+     * elements, not bytes: for a namedarray it is the number of namedarray elements, and for a
+     * multidimarray it is the total number of elements. An array that grows past the threshold
+     * changes form, which shows the whole array as changed in a line diff.
+     *
+     * A negative value (-1) disables the threshold. Default -1. Has no effect when SetUseBase64()
+     * is true.
+     */
+    void SetBase64ArrayLengthThreshold(int32_t threshold);
+    /** @brief Get the array length threshold for `$b64value`, or -1 if disabled */
+    int32_t GetBase64ArrayLengthThreshold() const;
+
+    /**
+     * @brief Set the output formatting
+     *
+     * A negative value (-1) writes compact output on one line. 0 writes one element per line
+     * with no indentation, which gives small line-based diffs for storage in version control.
+     * A positive value writes one element per line, indenting each level by that many spaces.
+     * When the value is 0 or more, the output ends with a newline.
+     * Default -1
+     */
     void SetIndent(int32_t indent);
     /** @brief Get the indentation */
     int32_t GetIndent() const;

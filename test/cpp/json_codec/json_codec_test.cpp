@@ -287,10 +287,48 @@ TEST(JsonParser, DepthLimit)
     EXPECT_THROW(d.parse(bad.data(), bad.size()), json::JsonError);
 
     std::ostringstream os;
-    json::JsonWriter w(os, 0);
+    json::JsonWriter w(os, -1);
     for (int i = 0; i < 512; i++)
         w.begin_array();
     EXPECT_THROW(w.begin_array(), json::JsonError);
+}
+
+TEST(JsonParser, WriterIndent)
+{
+    std::string out[3];
+    int indents[3] = {-1, 0, 2};
+    for (int i = 0; i < 3; i++)
+    {
+        std::ostringstream os;
+        json::JsonWriter w(os, indents[i]);
+        w.begin_object();
+        w.key("a");
+        w.begin_array();
+        w.value_number_text("1");
+        w.value_number_text("2");
+        w.end_array();
+        w.key("b");
+        w.begin_object();
+        w.end_object();
+        w.end_object();
+        out[i] = os.str();
+    }
+    EXPECT_EQ("{\"a\":[1,2],\"b\":{}}", out[0]);
+    EXPECT_EQ("{\n\"a\": [\n1,\n2\n],\n\"b\": {}\n}\n", out[1]);
+    EXPECT_EQ("{\n  \"a\": [\n    1,\n    2\n  ],\n  \"b\": {}\n}\n", out[2]);
+
+    std::ostringstream os;
+    json::JsonWriter w(os, -5);
+    w.begin_array();
+    w.value_null();
+    w.end_array();
+    EXPECT_EQ("[null]", os.str());
+
+    // A scalar root also ends with a newline
+    std::ostringstream os2;
+    json::JsonWriter w2(os2, 0);
+    w2.value_number_text("5");
+    EXPECT_EQ("5\n", os2.str());
 }
 
 TEST(JsonParser, Base64)
@@ -598,6 +636,25 @@ TEST(JsonCodec, Documents)
     EXPECT_THROW(c.DecodeDocument("[1]", type), InvalidArgumentException);
 }
 
+TEST(JsonCodec, Indent)
+{
+    JsonCodec c = MakeCodec();
+    EXPECT_EQ(-1, c.GetIndent());
+    std::string ts3 = "com.robotraconteur.testing.TestService3.vector3";
+    RR_INTRUSIVE_PTR<MessageElement> v = c.DecodeValue("{\"x\":1,\"y\":2,\"z\":3}", ts3);
+    EXPECT_EQ(std::string::npos, c.EncodeValue(v, ts3).find('\n'));
+    c.SetIndent(0);
+    EXPECT_EQ(0, c.GetIndent());
+    std::string lines = c.EncodeValue(v, ts3);
+    EXPECT_NE(std::string::npos, lines.find("\n\"y\": "));
+    EXPECT_EQ(std::string::npos, lines.find("\n "));
+    EXPECT_EQ('\n', lines[lines.size() - 1]);
+    RR_INTRUSIVE_PTR<MessageElement> v2 = c.DecodeValue(lines, ts3);
+    CompareValue(v, v2, "");
+    c.SetIndent(-3);
+    EXPECT_EQ(-1, c.GetIndent());
+}
+
 TEST(JsonCodec, EmbeddedServiceDefinitions)
 {
     JsonCodec c = MakeCodec();
@@ -866,6 +923,72 @@ TEST(JsonCodec, MessageRandom4)
             WriteOut("message_random4_b64_" + boost::lexical_cast<std::string>(i) + ".json", jb);
         }
     }
+}
+
+TEST(JsonCodec, Base64ArrayLengthThreshold)
+{
+    JsonCodec c = MakeCodec();
+    EXPECT_EQ(-1, c.GetBase64ArrayLengthThreshold());
+    RR_INTRUSIVE_PTR<MessageElement> el = c.DecodeValue(ALLKINDS_JSON, ALLKINDS_TYPE);
+
+    // Arrays longer than 2 elements are written as $b64value, shorter ones stay plain
+    c.SetBase64ArrayLengthThreshold(2);
+    EXPECT_EQ(2, c.GetBase64ArrayLengthThreshold());
+    std::string j = c.EncodeValue(el, ALLKINDS_TYPE);
+    WriteOut("allkinds_b64_threshold.json", j);
+    EXPECT_NE(std::string::npos, j.find("\"da\":{\"$b64value\":")) << "7 element array";
+    EXPECT_NE(std::string::npos, j.find("\"df\":{\"$b64value\":")) << "3 element array";
+    EXPECT_NE(std::string::npos, j.find("\"ub\":[1,2]")) << "2 element array";
+    EXPECT_NE(std::string::npos, j.find("\"md\":{\"dims\":[2,2],\"array\":{\"$b64value\":")) << "multidimarray";
+    EXPECT_NE(std::string::npos, j.find("\"b\":{\"$b64value\":")) << "pod numeric array field";
+    EXPECT_NE(std::string::npos, j.find("\"c\":[4]")) << "pod numeric array field";
+    EXPECT_NE(std::string::npos, j.find("\"va\":[{\"x\":1,\"y\":2,\"z\":3}]")) << "namedarray array";
+    EXPECT_NE(std::string::npos, j.find("\"vm\":{\"dims\":[1,2],\"array\":[{")) << "namedarray multidimarray";
+    EXPECT_NE(std::string::npos, j.find("\"vv1\":{\"$type\":\"double[]\",\"$value\":[1,2]}")) << "varvalue";
+    CompareValue(el, c.DecodeValue(j, ALLKINDS_TYPE), "");
+
+    // Namedarray length counts namedarray elements, not scalars
+    std::string ts3 = "com.robotraconteur.testing.TestService3.vector3[]";
+    RR_INTRUSIVE_PTR<MessageElement> v =
+        c.DecodeValue("[{\"x\":1,\"y\":2,\"z\":3},{\"x\":4,\"y\":5,\"z\":6}]", ts3);
+    EXPECT_EQ('[', c.EncodeValue(v, ts3)[0]);
+    c.SetBase64ArrayLengthThreshold(1);
+    std::string vj = c.EncodeValue(v, ts3);
+    EXPECT_EQ(0u, vj.find("{\"$b64value\":"));
+    CompareValue(v, c.DecodeValue(vj, ts3), "");
+
+    // A threshold above every array length gives the plain output
+    c.SetBase64ArrayLengthThreshold(1000);
+    EXPECT_EQ(ALLKINDS_JSON, c.EncodeValue(el, ALLKINDS_TYPE));
+
+    // SetUseBase64(true) writes every array as $b64value regardless of the threshold
+    JsonCodec cb = MakeCodec(true);
+    cb.SetBase64ArrayLengthThreshold(1000);
+    c.SetBase64ArrayLengthThreshold(-1);
+    c.SetUseBase64(true);
+    EXPECT_EQ(c.EncodeValue(el, ALLKINDS_TYPE), cb.EncodeValue(el, ALLKINDS_TYPE));
+
+    c.SetBase64ArrayLengthThreshold(-7);
+    EXPECT_EQ(-1, c.GetBase64ArrayLengthThreshold());
+}
+
+TEST(JsonCodec, MessageBase64ArrayLengthThreshold)
+{
+    JsonCodec c;
+    c.SetBase64ArrayLengthThreshold(3);
+    LFSRSeqGen rng(5531872, "json_message_b64_threshold");
+    bool saw_b64 = false;
+    for (size_t i = 0; i < 100; i++)
+    {
+        RR_INTRUSIVE_PTR<Message> m = NewRandomTestMessage4(rng);
+        NameUnnamedElements(m);
+        std::string j = c.EncodeMessage(m);
+        if (j.find("$b64value") != std::string::npos)
+            saw_b64 = true;
+        RR_INTRUSIVE_PTR<Message> m2 = c.DecodeMessage(j);
+        ASSERT_EQ(j, c.EncodeMessage(m2)) << "iteration " << i;
+    }
+    EXPECT_TRUE(saw_b64);
 }
 
 TEST(JsonCodec, MessageRandom2)
@@ -1406,7 +1529,7 @@ void WriteJsonValue(json::JsonWriter& w, const json::JsonValue& v)
 std::string JsonText(const json::JsonValue& v)
 {
     std::ostringstream os;
-    json::JsonWriter w(os, 0);
+    json::JsonWriter w(os, -1);
     WriteJsonValue(w, v);
     return os.str();
 }
@@ -1720,7 +1843,7 @@ TEST(JsonCodecStandardCases, TypeStrings)
             const json::JsonValue& data = *tc.find("data");
             bool valid = tc.find("valid")->boolean;
             std::ostringstream os;
-            json::JsonWriter w(os, 0);
+            json::JsonWriter w(os, -1);
             w.begin_object();
             w.key("$type");
             WriteJsonValue(w, data);

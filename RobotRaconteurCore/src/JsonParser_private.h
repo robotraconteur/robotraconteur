@@ -117,7 +117,9 @@ class JsonDocument
 
 /**
  * Streaming JSON writer. Validates that strings are UTF-8 and that nesting
- * does not exceed JsonMaxDepth. Indent 0 writes compact output with no newlines.
+ * does not exceed JsonMaxDepth. A negative indent writes compact output with no newlines.
+ * Indent 0 writes one element per line with no indentation. When indent is 0 or more, the
+ * document ends with a newline.
  */
 class JsonWriter
 {
@@ -140,6 +142,7 @@ class JsonWriter
 
   private:
     void before_value();
+    void after_value();
     void newline_indent(size_t level);
 
     std::ostream& out;

@@ -45,10 +45,11 @@ class JsonCodec_impl
     RR_SHARED_PTR<RobotRaconteurNode> node;
     std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
     bool use_b64;
+    int32_t b64_array_length_threshold;
     int32_t indent;
     bool embed_defs;
 
-    JsonCodec_impl() : use_b64(false), indent(0), embed_defs(false) {}
+    JsonCodec_impl() : use_b64(false), b64_array_length_threshold(-1), indent(-1), embed_defs(false) {}
 };
 
 namespace
@@ -1386,18 +1387,40 @@ class JsonCodecContext
 
     // Writing values
 
-    // True if this value is written as $b64value at its top level when Base64 is enabled
-    bool UseB64ForValue(const TypeDefinition& t)
+    // True if an array of count elements is written as $b64value: always when Base64 is enabled,
+    // otherwise when the array is longer than the threshold
+    bool UseB64(size_t count) const
     {
-        if (!impl.use_b64 || t.ContainerType != DataTypes_ContainerTypes_none ||
-            t.ArrayType != DataTypes_ArrayTypes_array)
+        if (impl.use_b64)
+            return true;
+        return impl.b64_array_length_threshold >= 0 &&
+               count > static_cast<size_t>(impl.b64_array_length_threshold);
+    }
+
+    // True if this value is written as $b64value at its top level
+    bool UseB64ForValue(const ElementPtr& el, const TypeDefinition& t)
+    {
+        if (!impl.use_b64 && impl.b64_array_length_threshold < 0)
+            return false;
+        if (t.ContainerType != DataTypes_ContainerTypes_none || t.ArrayType != DataTypes_ArrayTypes_array)
             return false;
         if (IsNumericType(t.Type))
-            return true;
+        {
+            if (impl.use_b64)
+                return true;
+            return UseB64(GetArray(el, t.Type)->size());
+        }
         if (t.Type == DataTypes_namedtype_t)
         {
             RR_SHARED_PTR<ServiceEntryDefinition> e = RR_DYNAMIC_POINTER_CAST<ServiceEntryDefinition>(Resolve(t));
-            return e && e->EntryType == DataTypes_namedarray_t;
+            if (!e || e->EntryType != DataTypes_namedarray_t)
+                return false;
+            if (impl.use_b64)
+                return true;
+            boost::tuple<DataTypes, size_t> info = NamedArrayInfo(e);
+            NestedPtr n = GetNested(el, DataTypes_namedarray_array_t);
+            RR_INTRUSIVE_PTR<RRBaseArray> a = GetArray(FindChild(n, "array", 0), info.get<0>());
+            return UseB64(a->size() / info.get<1>());
         }
         return false;
     }
@@ -1422,7 +1445,7 @@ class JsonCodecContext
 
     void WriteValue(JsonWriter& w, const ElementPtr& el, const TypeDefinition& t, const EnvelopeHeader* hdr)
     {
-        bool b64 = UseB64ForValue(t);
+        bool b64 = UseB64ForValue(el, t);
         if (!hdr && !b64)
         {
             WritePlain(w, el, t);
@@ -1685,7 +1708,7 @@ class JsonCodecContext
         w.key("dims");
         WriteDims(w, dims);
         w.key("array");
-        if (impl.use_b64)
+        if (UseB64(a->size()))
             WriteB64Envelope(w, ArrayToBase64(t.Type, a));
         else
             WriteNumberArray(w, t.Type, a);
@@ -1796,7 +1819,7 @@ class JsonCodecContext
                 else if (ft.ArrayType == DataTypes_ArrayTypes_array)
                 {
                     CheckArrayLength(ft, a->size());
-                    if (impl.use_b64)
+                    if (UseB64(a->size()))
                         WriteB64Envelope(w, ArrayToBase64(ft.Type, a));
                     else
                         WriteNumberArray(w, ft.Type, a);
@@ -1809,7 +1832,7 @@ class JsonCodecContext
                     w.key("dims");
                     WriteDeclaredDims(w, ft.ArrayLength);
                     w.key("array");
-                    if (impl.use_b64)
+                    if (UseB64(a->size()))
                         WriteB64Envelope(w, ArrayToBase64(ft.Type, a));
                     else
                         WriteNumberArray(w, ft.Type, a);
@@ -1865,7 +1888,7 @@ class JsonCodecContext
                 else if (ft.ArrayType == DataTypes_ArrayTypes_array)
                 {
                     CheckArrayLength(ft, count);
-                    if (impl.use_b64)
+                    if (UseB64(count))
                         WriteB64Envelope(w, ArrayToBase64(info.get<0>(), a));
                     else
                         WriteNamedArrayElements(w, a, info, fe, true);
@@ -1878,7 +1901,7 @@ class JsonCodecContext
                     w.key("dims");
                     WriteDeclaredDims(w, ft.ArrayLength);
                     w.key("array");
-                    if (impl.use_b64)
+                    if (UseB64(count))
                         WriteB64Envelope(w, ArrayToBase64(info.get<0>(), a));
                     else
                         WriteNamedArrayElements(w, a, info, fe, true);
@@ -1915,7 +1938,7 @@ class JsonCodecContext
             w.key("array");
             {
                 PathGuard g(path, "array");
-                if (impl.use_b64)
+                if (UseB64(static_cast<size_t>(count)))
                     WriteB64Envelope(w, ArrayToBase64(info.get<0>(), a));
                 else
                     WriteNamedArrayElements(w, a, info, e, true);
@@ -2967,7 +2990,7 @@ class JsonMessageCodec
         else if (IsNumericType(dt))
         {
             RR_INTRUSIVE_PTR<RRBaseArray> a = rr_cast<RRBaseArray>(d);
-            if (ctx.impl.use_b64)
+            if (ctx.UseB64(a->size()))
                 ctx.WriteB64Envelope(w, ctx.ArrayToBase64(dt, a));
             else
                 ctx.WriteNumberArray(w, dt, a);
@@ -3442,7 +3465,12 @@ void JsonCodec::AddServiceDefinitions(const std::vector<RR_SHARED_PTR<ServiceDef
 
 void JsonCodec::SetUseBase64(bool use_base64) { impl->use_b64 = use_base64; }
 bool JsonCodec::GetUseBase64() const { return impl->use_b64; }
-void JsonCodec::SetIndent(int32_t indent) { impl->indent = indent < 0 ? 0 : indent; }
+void JsonCodec::SetBase64ArrayLengthThreshold(int32_t threshold)
+{
+    impl->b64_array_length_threshold = threshold < 0 ? -1 : threshold;
+}
+int32_t JsonCodec::GetBase64ArrayLengthThreshold() const { return impl->b64_array_length_threshold; }
+void JsonCodec::SetIndent(int32_t indent) { impl->indent = indent < 0 ? -1 : indent; }
 int32_t JsonCodec::GetIndent() const { return impl->indent; }
 void JsonCodec::SetEmbedServiceDefinitions(bool embed) { impl->embed_defs = embed; }
 bool JsonCodec::GetEmbedServiceDefinitions() const { return impl->embed_defs; }
@@ -3474,7 +3502,7 @@ void JsonCodec::EncodeDocument(std::ostream& out, const RR_INTRUSIVE_PTR<Message
         {
             // Dry run to find the service definitions used, including by varvalues
             std::ostringstream dry;
-            JsonWriter dw(dry, 0);
+            JsonWriter dw(dry, -1);
             ctx.WriteValue(dw, el, *t, &hdr);
             robdefs = ctx.EmbeddedDefStrings();
             hdr.robdefs = &robdefs;

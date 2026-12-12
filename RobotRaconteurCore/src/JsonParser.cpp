@@ -557,16 +557,23 @@ void WriteJsonString(std::ostream& out, const char* s, size_t len)
     out.put('"');
 }
 
-JsonWriter::JsonWriter(std::ostream& out, int indent) : out(out), indent(indent < 0 ? 0 : indent), root_written(false)
+JsonWriter::JsonWriter(std::ostream& out, int indent) : out(out), indent(indent < 0 ? -1 : indent), root_written(false)
 {}
 
 void JsonWriter::newline_indent(size_t level)
 {
-    if (indent <= 0)
+    if (indent < 0)
         return;
     out.put('\n');
     for (size_t i = 0; i < level * static_cast<size_t>(indent); i++)
         out.put(' ');
+}
+
+void JsonWriter::after_value()
+{
+    // End a multi-line document with a newline, as text files in version control expect
+    if (stack.empty() && indent >= 0)
+        out.put('\n');
 }
 
 void JsonWriter::before_value()
@@ -614,6 +621,7 @@ void JsonWriter::end_object()
     if (count > 0)
         newline_indent(stack.size());
     out.put('}');
+    after_value();
 }
 
 void JsonWriter::begin_array()
@@ -638,6 +646,7 @@ void JsonWriter::end_array()
     if (count > 0)
         newline_indent(stack.size());
     out.put(']');
+    after_value();
 }
 
 void JsonWriter::key(const std::string& k)
@@ -651,7 +660,7 @@ void JsonWriter::key(const std::string& k)
     l.count++;
     WriteJsonString(out, k.c_str(), k.size());
     out.put(':');
-    if (indent > 0)
+    if (indent >= 0)
         out.put(' ');
     l.expect_value = true;
 }
@@ -660,18 +669,21 @@ void JsonWriter::value_null()
 {
     before_value();
     out << "null";
+    after_value();
 }
 
 void JsonWriter::value_bool(bool b)
 {
     before_value();
     out << (b ? "true" : "false");
+    after_value();
 }
 
 void JsonWriter::value_number_text(const std::string& n)
 {
     before_value();
     out << n;
+    after_value();
 }
 
 void JsonWriter::value_string(const std::string& s) { value_string(s.c_str(), s.size()); }
@@ -680,6 +692,7 @@ void JsonWriter::value_string(const char* s, size_t len)
 {
     before_value();
     WriteJsonString(out, s, len);
+    after_value();
 }
 
 // Base64
