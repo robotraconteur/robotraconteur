@@ -302,6 +302,7 @@ jobs:
         cmake -GNinja -S robotraconteur -B build -DBUILD_TESTING=ON -DBUILD_GEN=ON \
         -DBUILD_PYTHON3=ON -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON \
         -DCMAKE_JOB_POOLS="lto_link=1" -DCMAKE_JOB_POOL_LINK=lto_link \
+        -DCMAKE_EXE_LINKER_FLAGS="$LDFLAGS -fno-lto" \
         -DPYTHON3_EXECUTABLE=/usr/bin/python3
     - name: build
       run: >-
