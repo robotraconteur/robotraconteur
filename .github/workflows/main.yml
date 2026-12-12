@@ -635,7 +635,7 @@ jobs:
           arch: x64
           homebrew_root: /opt/homebrew
           library_path: ''
-          brew_pkgs: swig
+          brew_pkgs: swig uv
           py-version: '3.8'
           cmake-args: -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=10.9 -DBUILD_JAVA=ON -DBUILD_NET=OFF
         - runner: macos-15
@@ -681,13 +681,25 @@ jobs:
         architecture: x64
         distribution: zulu
     - uses: actions/setup-python@v6
+      if: ${{ matrix.config.arch != 'x64' }}
       id: python3
       with:
         python-version: ${{ matrix.config.py-version }}
         architecture: ${{ matrix.config.arch }}
     - name: pip3
+      if: ${{ matrix.config.arch != 'x64' }}
       run: |
         python -m pip install numpy setuptools wheel pytest
+        echo "RR_PY=${{ steps.python3.outputs.python-path }}" >> $GITHUB_ENV
+    # setup-python has no x86_64-only Python for arm64 runners: its 3.7-3.10 x64 builds need Intel Homebrew
+    # libraries, and its 3.11+ builds are universal2, which run as arm64. uv installs python-build-standalone
+    # x86_64 builds, which run under Rosetta 2.
+    - name: python x64
+      if: ${{ matrix.config.arch == 'x64' }}
+      run: |
+        uv venv --seed --python cpython-${{ matrix.config.py-version }}-macos-x86_64 "$RUNNER_TEMP/py-x64"
+        "$RUNNER_TEMP/py-x64/bin/python" -m pip install numpy setuptools wheel pytest
+        echo "RR_PY=$RUNNER_TEMP/py-x64/bin/python" >> $GITHUB_ENV
     - name: cache-build
       if: startsWith(github.ref, 'refs/tags/v') != true
       id: cache-build
@@ -708,7 +720,7 @@ jobs:
         -DPACKAGE_SWIG_SOURCE_ALL=ON
         -DBUILD_PYTHON=OFF -DBUILD_PYTHON_WHEEL=OFF
         -DOPENSSL_USE_STATIC_LIBS=ON
-        -DPYTHON3_EXECUTABLE="${{ steps.python3.outputs.python-path }}"
+        -DPYTHON3_EXECUTABLE="${{ env.RR_PY }}"
         -DROBOTRACONTEUR_VERSION_SEMVER="${{ env.ROBOTRACONTEUR_SEMVER }}"
         ${{ steps.vcpkg.outputs.vcpkg-cmake-config }}
         ${{ env.CMAKE_CACHE_ARGS }} ${{ matrix.config.cmake-args }}
@@ -721,12 +733,6 @@ jobs:
       working-directory: build2
       run: |
         ctest . -C Release --output-on-failure -E "robotraconteur_test_discovery_loopback|RobotRaconteurService.DiscoveryLoopback"
-    - name: python 3.7
-      if: ${{ matrix.config.arch == 'x64' }}
-      uses: ./robotraconteur/tools/actions/build_python_ver/osx
-      with:
-        python_version: 3.7
-        arch: ${{ matrix.config.arch }}
     - name: python 3.8
       if: ${{ matrix.config.arch == 'x64' }}
       uses: ./robotraconteur/tools/actions/build_python_ver/osx
@@ -1878,12 +1884,6 @@ jobs:
       with:
         path: artifacts/out-osx
         name: out-osx-${{ matrix.config.arch }}
-    - uses: ./robotraconteur/test/dist/python/action/osx
-      if: ${{ matrix.config.arch == 'x64' }}
-      with:
-        python_version: 3.7
-        wheel_filename: RobotRaconteur-*-cp37-cp37m-macosx*${{ matrix.config.wheel_arch }}.whl
-        arch: ${{ matrix.config.arch }}
     - uses: ./robotraconteur/test/dist/python/action/osx
       if: ${{ matrix.config.arch == 'x64' }}
       with:
