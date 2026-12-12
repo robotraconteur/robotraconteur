@@ -756,7 +756,8 @@ TEST(JsonCodec, MessageHandWritten)
         "{\"$type\":\"$messageelement\",\"$value\":{\"ElementType\":0,\"Data\":null,\"$note\":1}}",
         // Stated flags must include the flag of every property present
         "{\"$type\":\"$message\",\"$value\":{\"Header\":{\"MessageFlags\":1,\"SenderEndpoint\":1},\"Entries\":[]}}",
-        "{\"$type\":\"$messageentry\",\"$value\":{\"EntryFlags\":1,\"EntryType\":1,\"RequestID\":1,\"Elements\":[]}}",
+        "{\"$type\":\"$messageentry\",\"$value\":{\"EntryFlags\":5,\"EntryType\":1,"
+        "\"ServicePath\":\"\",\"MemberName\":\"\",\"RequestID\":1,\"Elements\":[]}}",
         "{\"$type\":\"$messageelement\",\"$value\":{\"ElementFlags\":1,\"ElementName\":\"a\",\"MetaData\":\"\","
         "\"ElementType\":0,\"Data\":null}}",
         // A name code and a number as properties
@@ -767,7 +768,7 @@ TEST(JsonCodec, MessageHandWritten)
         "{\"$type\":\"$messageelement\",\"$value\":{\"ElementType\":1e0,\"Data\":[1]}}",
         "{\"$type\":\"$messageelement\",\"$value\":{\"ElementNumber\":-0,\"ElementType\":0,\"Data\":null}}",
         "{\"$type\":\"$messageelement\",\"$value\":{\"ElementType\":3,\"Data\":[1.0]}}",
-        "{\"$type\":\"$messageentry\",\"$value\":{\"EntryType\":-0,\"Elements\":[]}}",
+        "{\"$type\":\"$messageentry\",\"$value\":{\"EntryType\":-0,\"ServicePath\":\"\",\"MemberName\":\"\",\"Elements\":[]}}",
         "{\"$type\":\"$message\",\"$value\":{\"Header\":{\"MessageFlags\":1.0},\"Entries\":[]}}",
         // Strings must not be null, and flags must fit in a byte
         "{\"$type\":\"$messageelement\",\"$value\":{\"ElementName\":null,\"ElementType\":0,\"Data\":null}}",
@@ -777,7 +778,13 @@ TEST(JsonCodec, MessageHandWritten)
         "\"$b64value\":\"\"}}}",
         "{\"$type\":\"$messageelement\",\"$value\":{\"ElementType\":1,\"Data\":{\"$schema\":\"x\",\"$b64value\":\"\"}}}",
         "{\"$type\":\"$messageelement\",\"$value\":{\"ElementType\":1,\"Data\":{\"$b64value\":\"AAAAAAAA8D9=\"}}}",
-        "{\"$type\":\"$messageentry\",\"$value\":{\"EntryType\":1,\"Extended\":\"AB==\",\"Elements\":[]}}",
+        "{\"$type\":\"$messageentry\",\"$value\":{\"EntryType\":1,\"ServicePath\":\"\",\"MemberName\":\"\",\"Extended\":\"AB==\","
+        "\"Elements\":[]}}",
+        // An entry must have a service path and a member name, as the string or its code
+        "{\"$type\":\"$messageentry\",\"$value\":{\"EntryType\":1,\"Elements\":[]}}",
+        "{\"$type\":\"$messageentry\",\"$value\":{\"EntryType\":1,\"ServicePath\":\"\",\"Elements\":[]}}",
+        "{\"$type\":\"$messageentry\",\"$value\":{\"EntryType\":1,\"MemberNameCode\":1,\"Elements\":[]}}",
+        "{\"$type\":\"$messageentry\",\"$value\":{\"EntryFlags\":15,\"EntryType\":1,\"Elements\":[]}}",
     };
     for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
     {
@@ -788,8 +795,8 @@ TEST(JsonCodec, MessageHandWritten)
     }
 }
 
-// The JSON Message Profile requires every element to have a name or a number. Random version 4 messages may have
-// elements with neither, which the binary format allows, so give those a name.
+// The JSON Message Profile requires every element to have a name or a number, and every entry a service path and a
+// member name. Random version 4 messages may lack them, which the binary format allows, so add them.
 void NameUnnamedElements(const std::vector<RR_INTRUSIVE_PTR<MessageElement> >& elements)
 {
     for (size_t i = 0; i < elements.size(); i++)
@@ -811,7 +818,21 @@ void NameUnnamedElements(const std::vector<RR_INTRUSIVE_PTR<MessageElement> >& e
 void NameUnnamedElements(const RR_INTRUSIVE_PTR<Message>& m)
 {
     for (size_t i = 0; i < m->entries.size(); i++)
-        NameUnnamedElements(m->entries[i]->elements);
+    {
+        // The profile also requires every entry to have a service path and a member name
+        RR_INTRUSIVE_PTR<MessageEntry> e = m->entries[i];
+        if (!(e->EntryFlags & (MessageEntryFlags_SERVICE_PATH_STR | MessageEntryFlags_SERVICE_PATH_CODE)))
+        {
+            e->EntryFlags |= MessageEntryFlags_SERVICE_PATH_STR;
+            e->ServicePath = MessageStringPtr("");
+        }
+        if (!(e->EntryFlags & (MessageEntryFlags_MEMBER_NAME_STR | MessageEntryFlags_MEMBER_NAME_CODE)))
+        {
+            e->EntryFlags |= MessageEntryFlags_MEMBER_NAME_STR;
+            e->MemberName = MessageStringPtr("");
+        }
+        NameUnnamedElements(e->elements);
+    }
 }
 
 TEST(JsonCodec, MessageRandom4)
@@ -1245,7 +1266,7 @@ TEST(JsonCodecRevised, MessageFlags)
     // A message of a library that supports only version 2 states no flags, and may leave out empty
     // properties. It is read with the version 2 flags, and serializes as either version.
     std::string v2 = "{\"$type\":\"$message\",\"$value\":{\"Header\":{\"SenderEndpoint\":1},\"Entries\":["
-                     "{\"EntryType\":1101,\"MemberName\":\"m\",\"Elements\":[{\"ElementName\":\"a\",\"ElementType\":1,"
+                     "{\"EntryType\":1101,\"ServicePath\":\"\",\"MemberName\":\"m\",\"Elements\":[{\"ElementName\":\"a\",\"ElementType\":1,"
                      "\"Data\":[1.5]},{\"ElementNumber\":2,\"ElementType\":11,\"Data\":\"s\"}]}]}}";
     RR_INTRUSIVE_PTR<Message> mv2 = c.DecodeMessage(v2);
     EXPECT_EQ(MessageFlags_Version2Compat, mv2->header->MessageFlags);
@@ -1288,20 +1309,30 @@ TEST(JsonCodecRevised, MessageFlags)
 
     // Stated flags may set a flag without its property, but must include the flags of the properties
     RR_INTRUSIVE_PTR<MessageEntry> e2 = c.DecodeMessageEntry(
-        "{\"$type\":\"$messageentry\",\"$value\":{\"EntryFlags\":17,\"EntryType\":1,\"RequestID\":3,\"Elements\":[]}}");
-    EXPECT_EQ(17, e2->EntryFlags);
-    EXPECT_EQ("", e2->ServicePath.str().to_string());
+        "{\"$type\":\"$messageentry\",\"$value\":{\"EntryFlags\":31,\"EntryType\":1,\"ServicePath\":\"p\","
+        "\"MemberName\":\"m\",\"RequestID\":3,\"Elements\":[]}}");
+    EXPECT_EQ(31, e2->EntryFlags);
+    EXPECT_EQ(0, e2->ServicePathCode);
+    EXPECT_EQ(0, e2->MemberNameCode);
     // Unreliable has no property, so it is stated
     RR_INTRUSIVE_PTR<Message> m3 = CreateMessage();
     m3->header = CreateMessageHeader();
     m3->header->MessageFlags = MessageFlags_UNRELIABLE;
     m3->entries.push_back(CreateMessageEntry());
-    m3->entries[0]->EntryFlags = 0;
+    m3->entries[0]->EntryFlags = MessageEntryFlags_SERVICE_PATH_STR | MessageEntryFlags_MEMBER_NAME_STR;
     j = c.EncodeMessage(m3);
     EXPECT_NE(std::string::npos, j.find("\"Header\":{\"MessageFlags\":8}")) << j;
     EXPECT_EQ(MessageFlags_UNRELIABLE, c.DecodeMessage(j)->header->MessageFlags);
-    EXPECT_NE(std::string::npos, j.find("\"Entries\":[{\"EntryFlags\":0,\"EntryType\":0,\"Elements\":[]}]")) << j;
-    EXPECT_EQ(0, c.DecodeMessage(j)->entries.at(0)->EntryFlags);
+    EXPECT_NE(std::string::npos, j.find("\"Entries\":[{\"EntryFlags\":5,\"EntryType\":0,\"ServicePath\":\"\",\"MemberName\":\"\","
+                                        "\"Elements\":[]}]"))
+        << j;
+    EXPECT_EQ(MessageEntryFlags_SERVICE_PATH_STR | MessageEntryFlags_MEMBER_NAME_STR,
+              c.DecodeMessage(j)->entries.at(0)->EntryFlags);
+    // An entry without a service path or a member name cannot be written
+    m3->entries[0]->EntryFlags = MessageEntryFlags_SERVICE_PATH_STR;
+    EXPECT_THROW(c.EncodeMessage(m3), InvalidArgumentException);
+    m3->entries[0]->EntryFlags = MessageEntryFlags_MEMBER_NAME_CODE;
+    EXPECT_THROW(c.EncodeMessage(m3), InvalidArgumentException);
 
     // An element with both a name and a number cannot be written
     RR_INTRUSIVE_PTR<MessageElement> bad = CreateMessageElement("a", ScalarToRRArray<int32_t>(1));

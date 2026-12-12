@@ -2854,6 +2854,11 @@ class JsonMessageCodec
         if (!e)
             ctx.Fail("message entry is null");
         uint8_t f = e->EntryFlags;
+        // An entry has a service path and a member name, as the string or its code
+        if (!(f & (MessageEntryFlags_SERVICE_PATH_STR | MessageEntryFlags_SERVICE_PATH_CODE)))
+            ctx.Fail("message entry has no service path");
+        if (!(f & (MessageEntryFlags_MEMBER_NAME_STR | MessageEntryFlags_MEMBER_NAME_CODE)))
+            ctx.Fail("message entry has no member name");
         // Every property whose flag is set is written, even when empty
         w.begin_object();
         if (EntryReaderFlags(f) != f)
@@ -3206,6 +3211,10 @@ class JsonMessageCodec
             present |= MessageEntryFlags_META_INFO;
         if (ReadExtendedProp(v, e->Extended))
             present |= MessageEntryFlags_EXTENDED;
+        if (!(present & (MessageEntryFlags_SERVICE_PATH_STR | MessageEntryFlags_SERVICE_PATH_CODE)))
+            ctx.Fail("message entry must have \"ServicePath\" or \"ServicePathCode\"");
+        if (!(present & (MessageEntryFlags_MEMBER_NAME_STR | MessageEntryFlags_MEMBER_NAME_CODE)))
+            ctx.Fail("message entry must have \"MemberName\" or \"MemberNameCode\"");
         uint8_t flags = 0;
         if (ReadUIntProp(v, "EntryFlags", flags))
         {
