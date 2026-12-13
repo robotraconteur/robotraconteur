@@ -141,6 +141,7 @@ class ROBOTRACONTEUR_CORE_API JsonCodec
      * @brief Write `$robotraconteur-robdef` with the service definitions used by the document. Default false
      *
      * The definitions written are those of the types encoded, and the definitions they import.
+     * The property is left out when the document uses no service definitions.
      */
     void SetEmbedServiceDefinitions(bool embed);
     /** @brief Get whether service definitions are embedded in documents */

@@ -170,9 +170,15 @@ void Base64Decode(const std::string& s, std::vector<unsigned char>& out);
 
 // Number formatting and parsing, independent of the C locale
 
-/** Shortest decimal that reads back to the same double. Finite values only. -0.0 is written "-0.0". */
+/**
+ * Shortest decimal that reads back to the same double, written as Python's float repr() writes it:
+ * 1.0, 0.0001, 1e-05, 1e+16, -0.0. Finite values only.
+ */
 std::string FormatDouble(double v);
-/** Shortest decimal that reads back to the same float. Finite values only. -0.0 is written "-0.0". */
+/**
+ * Decimal that reads back to the same float: the shortest decimal for the float, read as a double
+ * and written by FormatDouble(), as the Python codec does. Finite values only.
+ */
 std::string FormatSingle(float v);
 /** Parse JSON number text directly to double. Throws JsonError if out of range. */
 double ParseDouble(const std::string& text);

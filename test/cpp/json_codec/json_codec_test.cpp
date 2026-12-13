@@ -107,32 +107,33 @@ const char* const TEST_ROBDEF =
 const std::string ALLKINDS_TYPE = "experimental.json_test.allkinds";
 
 #define PP_JSON                                                                                                        \
-    "{\"a\":1,\"b\":[1,2,3],\"c\":[4],\"d\":{\"dims\":[2,2],\"array\":[1,2,3,4]},\"e\":{\"x\":1,\"y\":2,\"z\":3},"     \
-    "\"f\":[{\"x\":1,\"y\":2,\"z\":3},{\"x\":4,\"y\":5,\"z\":6}]}"
+    "{\"a\":1,\"b\":[1.0,2.0,3.0],\"c\":[4.0],\"d\":{\"dims\":[2,2],\"array\":[1.0,2.0,3.0,4.0]},"                         \
+    "\"e\":{\"x\":1.0,\"y\":2.0,\"z\":3.0},"                                                                         \
+    "\"f\":[{\"x\":1.0,\"y\":2.0,\"z\":3.0},{\"x\":4.0,\"y\":5.0,\"z\":6.0}]}"
 
 // Canonical compact JSON for allkinds, as the writer writes it
 const std::string ALLKINDS_JSON =
     "{\"d\":1.5,\"s\":0.1,\"i8\":-128,\"u8\":255,\"i16\":-32768,\"u16\":65535,\"i32\":-2147483648,"
     "\"u32\":4294967295,\"i64\":\"-9223372036854775808\",\"u64\":\"18446744073709551615\","
-    "\"cd\":{\"real\":1,\"imag\":-0.5},\"cs\":{\"real\":0.25,\"imag\":\"NaN\"},\"b\":true,"
+    "\"cd\":{\"real\":1.0,\"imag\":-0.5},\"cs\":{\"real\":0.25,\"imag\":\"NaN\"},\"b\":true,"
     "\"str\":\"h\xc3\xa9llo \\\"q\\\"\\n\xf0\x9f\x98\x80\","
-    "\"da\":[1,2.5,\"Infinity\",\"-Infinity\",-0.0,1e+300,1e-7],\"df\":[1,2,3],\"ub\":[1,2],"
-    "\"md\":{\"dims\":[2,2],\"array\":[1,2,3,4]},\"mdf\":{\"dims\":[2,2],\"array\":[1,2,3,4]},"
+    "\"da\":[1.0,2.5,\"Infinity\",\"-Infinity\",-0.0,1e+300,1e-07],\"df\":[1.0,2.0,3.0],\"ub\":[1,2],"
+    "\"md\":{\"dims\":[2,2],\"array\":[1.0,2.0,3.0,4.0]},\"mdf\":{\"dims\":[2,2],\"array\":[1,2,3,4]},"
     "\"c\":2,\"sub\":{\"name\":\"a\"},\"nullsub\":null,"
     "\"p\":" PP_JSON ",\"pa\":[" PP_JSON "," PP_JSON "],\"pm\":{\"dims\":[1,1],\"array\":[" PP_JSON "]},"
-    "\"v\":{\"x\":1,\"y\":2,\"z\":3},\"va\":[{\"x\":1,\"y\":2,\"z\":3}],"
-    "\"vm\":{\"dims\":[1,2],\"array\":[{\"x\":1,\"y\":2,\"z\":3},{\"x\":4,\"y\":5,\"z\":6}]},"
-    "\"ps\":{\"position\":{\"x\":1,\"y\":2,\"z\":3},\"orientation\":[1,0,0,0]},"
-    "\"sl\":[\"a\",\"b\"],\"dm\":{\"-1\":1.5,\"7\":2},"
+    "\"v\":{\"x\":1.0,\"y\":2.0,\"z\":3.0},\"va\":[{\"x\":1.0,\"y\":2.0,\"z\":3.0}],"
+    "\"vm\":{\"dims\":[1,2],\"array\":[{\"x\":1.0,\"y\":2.0,\"z\":3.0},{\"x\":4.0,\"y\":5.0,\"z\":6.0}]},"
+    "\"ps\":{\"position\":{\"x\":1.0,\"y\":2.0,\"z\":3.0},\"orientation\":[1.0,0.0,0.0,0.0]},"
+    "\"sl\":[\"a\",\"b\"],\"dm\":{\"-1\":1.5,\"7\":2.0},"
     "\"sm\":{\"%24k\":{\"name\":\"x\"},\"%25p\":{\"name\":\"y\"},\"plain\":null},"
-    "\"vv1\":{\"$type\":\"double[]\",\"$value\":[1,2]},"
+    "\"vv1\":{\"$type\":\"double[]\",\"$value\":[1.0,2.0]},"
     "\"vv2\":{\"$type\":\"experimental.json_test.substruct\",\"$value\":{\"name\":\"z\"}},"
-    "\"vv3\":{\"$type\":\"experimental.json_test.vec3[]\",\"$value\":[{\"x\":1,\"y\":2,\"z\":3}]},"
-    "\"vv4\":{\"$type\":\"double[*]\",\"$value\":{\"dims\":[1,2],\"array\":[1,2]}},"
+    "\"vv3\":{\"$type\":\"experimental.json_test.vec3[]\",\"$value\":[{\"x\":1.0,\"y\":2.0,\"z\":3.0}]},"
+    "\"vv4\":{\"$type\":\"double[*]\",\"$value\":{\"dims\":[1,2],\"array\":[1.0,2.0]}},"
     "\"vv5\":{\"$type\":\"varvalue{string}\",\"$value\":{\"a\":{\"$type\":\"string\",\"$value\":\"b\"}}},"
     "\"vvnull\":null,"
     "\"vl\":[{\"$type\":\"string\",\"$value\":\"s\"},{\"$type\":\"int32[]\",\"$value\":[5]},null],"
-    "\"dal\":[[1,2],[]],\"cl\":[1,99]}";
+    "\"dal\":[[1.0,2.0],[]],\"cl\":[1,99]}";
 
 std::vector<RR_SHARED_PTR<ServiceDefinition> > LoadDefs()
 {
@@ -356,16 +357,31 @@ TEST(JsonParser, Numbers)
     EXPECT_EQ("0.1", json::FormatSingle(0.1f));
     EXPECT_EQ("0.1", json::FormatDouble(0.1));
     EXPECT_EQ("-0.0", json::FormatDouble(-0.0));
-    EXPECT_EQ("100", json::FormatDouble(100.0));
+    // The text of Python's float repr(), which the Python codec writes
+    EXPECT_EQ("0.0", json::FormatDouble(0.0));
+    EXPECT_EQ("1.0", json::FormatDouble(1.0));
+    EXPECT_EQ("100.0", json::FormatDouble(100.0));
+    EXPECT_EQ("2.5", json::FormatDouble(2.5));
+    EXPECT_EQ("1234.5", json::FormatDouble(1234.5));
+    EXPECT_EQ("1000000000000000.0", json::FormatDouble(1e15));
+    EXPECT_EQ("1e+16", json::FormatDouble(1e16));
     EXPECT_EQ("1e+21", json::FormatDouble(1e21));
-    EXPECT_EQ("0.000001", json::FormatDouble(1e-6));
-    EXPECT_EQ("1e-7", json::FormatDouble(1e-7));
-    EXPECT_EQ("1.5e-7", json::FormatDouble(1.5e-7));
-    EXPECT_EQ("123456789012345680000", json::FormatDouble(123456789012345678901.0));
+    EXPECT_EQ("1e+300", json::FormatDouble(1e300));
+    EXPECT_EQ("0.0001", json::FormatDouble(1e-4));
+    EXPECT_EQ("1e-05", json::FormatDouble(1e-5));
+    EXPECT_EQ("1e-06", json::FormatDouble(1e-6));
+    EXPECT_EQ("1e-07", json::FormatDouble(1e-7));
+    EXPECT_EQ("1.5e-07", json::FormatDouble(1.5e-7));
+    EXPECT_EQ("1.2345678901234568e+20", json::FormatDouble(123456789012345678901.0));
     EXPECT_EQ("5e-324", json::FormatDouble(5e-324));
     EXPECT_EQ("1.7976931348623157e+308", json::FormatDouble(1.7976931348623157e308));
     EXPECT_EQ("0.3333333333333333", json::FormatDouble(1.0 / 3.0));
     EXPECT_EQ("0.33333334", json::FormatSingle(1.0f / 3.0f));
+    EXPECT_EQ("1.0", json::FormatSingle(1.0f));
+    EXPECT_EQ("16777216.0", json::FormatSingle(16777216.0f));
+    EXPECT_EQ("1e+30", json::FormatSingle(1e30f));
+    EXPECT_EQ("3.4028235e+38", json::FormatSingle(3.4028235e38f));
+    EXPECT_EQ("1e-45", json::FormatSingle(1e-45f));
     EXPECT_THROW(json::ParseDouble("1e999"), json::JsonError);
     EXPECT_THROW(json::ParseSingle("1e39"), json::JsonError);
 
@@ -513,11 +529,11 @@ TEST(JsonCodec, AcceptedAlternatives)
                                                               "experimental.json_test.substruct"),
                                                 "experimental.json_test.substruct"));
     // Envelopes deeper inside values
-    EXPECT_EQ("[1,2]", c.EncodeValue(c.DecodeValue("{\"$value\":[1,2]}", "double[]"), "double[]"));
+    EXPECT_EQ("[1.0,2.0]", c.EncodeValue(c.DecodeValue("{\"$value\":[1,2]}", "double[]"), "double[]"));
     EXPECT_EQ("[\"a\"]", c.EncodeValue(c.DecodeValue("[{\"$value\":\"a\",\"$note\":1}]", "string{list}"),
                                        "string{list}"));
     // Concrete types in varvalue other than the canonical ones
-    EXPECT_EQ("[{\"$type\":\"double[]\",\"$value\":[2]}]",
+    EXPECT_EQ("[{\"$type\":\"double[]\",\"$value\":[2.0]}]",
               c.EncodeValue(c.DecodeValue("[{\"$type\":\"double\",\"$value\":2}]", "varvalue{list}"),
                             "varvalue{list}"));
 }
@@ -941,10 +957,10 @@ TEST(JsonCodec, Base64ArrayLengthThreshold)
     EXPECT_NE(std::string::npos, j.find("\"ub\":[1,2]")) << "2 element array";
     EXPECT_NE(std::string::npos, j.find("\"md\":{\"dims\":[2,2],\"array\":{\"$b64value\":")) << "multidimarray";
     EXPECT_NE(std::string::npos, j.find("\"b\":{\"$b64value\":")) << "pod numeric array field";
-    EXPECT_NE(std::string::npos, j.find("\"c\":[4]")) << "pod numeric array field";
-    EXPECT_NE(std::string::npos, j.find("\"va\":[{\"x\":1,\"y\":2,\"z\":3}]")) << "namedarray array";
+    EXPECT_NE(std::string::npos, j.find("\"c\":[4.0]")) << "pod numeric array field";
+    EXPECT_NE(std::string::npos, j.find("\"va\":[{\"x\":1.0,\"y\":2.0,\"z\":3.0}]")) << "namedarray array";
     EXPECT_NE(std::string::npos, j.find("\"vm\":{\"dims\":[1,2],\"array\":[{")) << "namedarray multidimarray";
-    EXPECT_NE(std::string::npos, j.find("\"vv1\":{\"$type\":\"double[]\",\"$value\":[1,2]}")) << "varvalue";
+    EXPECT_NE(std::string::npos, j.find("\"vv1\":{\"$type\":\"double[]\",\"$value\":[1.0,2.0]}")) << "varvalue";
     CompareValue(el, c.DecodeValue(j, ALLKINDS_TYPE), "");
 
     // Namedarray length counts namedarray elements, not scalars
@@ -1086,8 +1102,8 @@ TEST(JsonCodecRevised, Floats)
     ExpectDecodes(c, "double", "-0");
     ExpectDecodes(c, "double", "1e0");
     ExpectDecodes(c, "single", "0.10000000000000000000000000000000000000000000000000000000000000000000000001");
-    EXPECT_EQ("0", c.EncodeValue(c.DecodeValue("1e-400", "double"), "double"));
-    EXPECT_EQ("0", c.EncodeValue(c.DecodeValue("1e-50", "single"), "single"));
+    EXPECT_EQ("0.0", c.EncodeValue(c.DecodeValue("1e-400", "double"), "double"));
+    EXPECT_EQ("0.0", c.EncodeValue(c.DecodeValue("1e-50", "single"), "single"));
     // The largest finite values, and decimals that round to them
     EXPECT_EQ("1.7976931348623157e+308", c.EncodeValue(c.DecodeValue("1.7976931348623158e308", "double"), "double"));
     EXPECT_EQ("3.4028235e+38", c.EncodeValue(c.DecodeValue("3.4028235677973366e38", "single"), "single"));
@@ -1312,7 +1328,7 @@ TEST(JsonCodecRevised, TypeStrings)
     RR_INTRUSIVE_PTR<MessageElement> el =
         c.DecodeDocument("{\"$type\":\"double[2,]\",\"$value\":{\"dims\":[2],\"array\":[1,2]}}", type);
     EXPECT_EQ("double[2,]", type);
-    EXPECT_EQ("{\"dims\":[2],\"array\":[1,2]}", c.EncodeValue(el, type));
+    EXPECT_EQ("{\"dims\":[2],\"array\":[1.0,2.0]}", c.EncodeValue(el, type));
 }
 
 TEST(JsonCodecRevised, SchemaVersion)
@@ -1872,4 +1888,86 @@ TEST(JsonCodecStandardCases, TypeStrings)
         }
     }
     std::cout << "types.json: " << n << " cases run" << std::endl;
+}
+
+// ---------------------------------------------------------------- output shared with the Python codec
+
+// Writes documents to json_out/xcodec for the Python codec's tests/test_cross_codec.py, which reads
+// each one and writes it again with the same options: the text must be byte for byte the same, so
+// that files in version control do not change when written by the other codec. File names give the
+// options: _i<indent>_t<threshold>, with m for -1, and _tb64 for SetUseBase64(true).
+TEST(JsonCodec, CrossCodecFiles)
+{
+    std::string dir = OutDir() + "/xcodec";
+    boost::filesystem::create_directories(dir);
+    const int32_t indents[] = {-1, 0, 2};
+    // -2 stands for SetUseBase64(true)
+    const int32_t thresholds[] = {-1, 2, -2};
+
+    JsonCodec src = MakeCodec();
+    RR_INTRUSIVE_PTR<MessageElement> allkinds = src.DecodeValue(ALLKINDS_JSON, ALLKINDS_TYPE);
+
+    // Doubles and singles from random bit patterns, to check that both codecs write the same text
+    // for any number, including subnormals, large exponents and NaN
+    uint64_t x = 88172645463325252ULL;
+    RR_INTRUSIVE_PTR<RRArray<double> > dbl = AllocateRRArray<double>(2000);
+    RR_INTRUSIVE_PTR<RRArray<float> > sgl = AllocateRRArray<float>(2000);
+    for (size_t i = 0; i < 2000; i++)
+    {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        uint64_t bits = x;
+        // Every fourth value is small and short, as most real data is
+        if (i % 4 == 0)
+            (*dbl)[i] = static_cast<double>(static_cast<int64_t>(bits % 200001) - 100000) / 64.0;
+        else
+            std::memcpy(&(*dbl)[i], &bits, sizeof(double));
+        uint32_t bits32 = static_cast<uint32_t>(bits >> 32);
+        if (i % 4 == 0)
+            (*sgl)[i] = static_cast<float>(static_cast<int32_t>(bits32 % 2001) - 1000) / 8.0f;
+        else
+            std::memcpy(&(*sgl)[i], &bits32, sizeof(float));
+    }
+    RR_INTRUSIVE_PTR<MessageElement> dbl_el = CreateMessageElement("value", dbl);
+    RR_INTRUSIVE_PTR<MessageElement> sgl_el = CreateMessageElement("value", sgl);
+
+    // Version 4 messages may have a string table or service path codes, which the Python bindings
+    // cannot hold, so version 2 messages are written too
+    LFSRSeqGen rng(1129385, "json_cross_codec");
+    std::vector<RR_INTRUSIVE_PTR<Message> > messages;
+    for (size_t i = 0; i < 4; i++)
+    {
+        RR_INTRUSIVE_PTR<Message> m = NewRandomTestMessage4(rng);
+        NameUnnamedElements(m);
+        messages.push_back(m);
+    }
+    for (size_t i = 0; i < 4; i++)
+    {
+        messages.push_back(NewRandomTestMessage(rng));
+    }
+
+    for (size_t a = 0; a < 3; a++)
+    {
+        for (size_t b = 0; b < 3; b++)
+        {
+            JsonCodec c = MakeCodec(thresholds[b] == -2);
+            c.SetEmbedServiceDefinitions(true);
+            c.SetIndent(indents[a]);
+            c.SetBase64ArrayLengthThreshold(thresholds[b]);
+            std::string t = thresholds[b] == -2 ? "b64"
+                            : thresholds[b] < 0 ? "m1"
+                                                : boost::lexical_cast<std::string>(thresholds[b]);
+            std::string opts = std::string("_i") +
+                               (indents[a] < 0 ? "m1" : boost::lexical_cast<std::string>(indents[a])) + "_t" + t +
+                               ".json";
+            WriteOut("xcodec/allkinds" + opts, c.EncodeDocument(allkinds, ALLKINDS_TYPE));
+            WriteOut("xcodec/doubles" + opts, c.EncodeDocument(dbl_el, "double[]"));
+            WriteOut("xcodec/singles" + opts, c.EncodeDocument(sgl_el, "single[]"));
+            for (size_t i = 0; i < messages.size(); i++)
+            {
+                WriteOut("xcodec/message" + boost::lexical_cast<std::string>(i) + opts, c.EncodeMessage(messages[i]));
+            }
+        }
+    }
 }

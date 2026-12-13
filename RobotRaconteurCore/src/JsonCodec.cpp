@@ -3505,7 +3505,9 @@ void JsonCodec::EncodeDocument(std::ostream& out, const RR_INTRUSIVE_PTR<Message
             JsonWriter dw(dry, -1);
             ctx.WriteValue(dw, el, *t, &hdr);
             robdefs = ctx.EmbeddedDefStrings();
-            hdr.robdefs = &robdefs;
+            // Left out when no definitions are needed, as the Python codec does
+            if (!robdefs.empty())
+                hdr.robdefs = &robdefs;
         }
         JsonWriter w(out, impl->indent);
         ctx.WriteValue(w, el, *t, &hdr);

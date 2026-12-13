@@ -869,8 +869,10 @@ bool SameBits(T a, T b)
     return std::memcmp(&a, &b, sizeof(T)) == 0;
 }
 
-// Render scientific text "d.ddde+XX" in the style of JavaScript Number.toString():
-// plain decimal for exponents from -6 to 20, otherwise exponent form
+// Render scientific text "d.ddde+XX" in the style of Python's float repr(), which Python's json
+// module writes, so that both codecs give the same text: plain decimal with at least one digit
+// after the point for exponents from -4 to 15, such as 1.0 and 0.0001, otherwise exponent form
+// with at least two exponent digits, such as 1e+16 and 1.5e-05
 std::string RenderShortest(const std::string& sci)
 {
     std::string mant;
@@ -900,12 +902,13 @@ std::string RenderShortest(const std::string& sci)
     }
     std::string out = neg ? "-" : "";
     int ndigits = static_cast<int>(mant.size());
-    if (exp >= 0 && exp < 21)
+    if (exp >= 0 && exp < 16)
     {
         if (ndigits <= exp + 1)
         {
             out += mant;
             out.append(static_cast<size_t>(exp + 1 - ndigits), '0');
+            out += ".0";
         }
         else
         {
@@ -915,7 +918,7 @@ std::string RenderShortest(const std::string& sci)
         }
         return out;
     }
-    if (exp < 0 && exp >= -6)
+    if (exp < 0 && exp >= -4)
     {
         out += "0.";
         out.append(static_cast<size_t>(-exp - 1), '0');
@@ -933,6 +936,8 @@ std::string RenderShortest(const std::string& sci)
     std::ostringstream es;
     es.imbue(std::locale::classic());
     es << (exp < 0 ? -exp : exp);
+    if (es.str().size() < 2)
+        out += '0';
     out += es.str();
     return out;
 }
@@ -957,7 +962,7 @@ std::string FormatShortest(T v, int max_precision)
         T neg_zero = -static_cast<T>(0);
         if (SameBits(v, neg_zero))
             return "-0.0";
-        return "0";
+        return "0.0";
     }
     // Round-trip success is monotonic in the number of significant digits, so binary
     // search for the smallest count that reads back to the same value
@@ -983,7 +988,15 @@ std::string FormatShortest(T v, int max_precision)
 
 std::string FormatDouble(double v) { return FormatShortest<double>(v, 17); }
 
-std::string FormatSingle(float v) { return FormatShortest<float>(v, 9); }
+std::string FormatSingle(float v)
+{
+    // Python writes a single as the repr() of the double nearest its shortest decimal, which is
+    // usually the same text but can differ in the last digit. Do the same so the codecs agree.
+    double d = 0;
+    if (!ParseFloatText(FormatShortest<float>(v, 9), d))
+        throw JsonError("Single could not be formatted");
+    return FormatDouble(d);
+}
 
 double ParseDouble(const std::string& text)
 {
