@@ -17,8 +17,10 @@
 
 #include "JsonParser_private.h"
 
+#include <boost/array.hpp>
 #include <boost/locale/utf.hpp>
 #include <clocale>
+#include <cmath>
 #include <cstdlib>
 #include <limits>
 #include <stdlib.h>
@@ -346,7 +348,7 @@ class JsonParser
                     break;
                 case 'u': {
                     // Combine UTF-16 escapes with Boost.Locale; unpaired surrogates are illegal
-                    uint16_t units[2];
+                    boost::array<uint16_t, 2> units = {};
                     size_t nunits = 1;
                     units[0] = static_cast<uint16_t>(parse_hex4());
                     if (units[0] >= 0xD800 && units[0] <= 0xDBFF)
@@ -357,11 +359,10 @@ class JsonParser
                         units[1] = static_cast<uint16_t>(parse_hex4());
                         nunits = 2;
                     }
-                    const uint16_t* up = units;
-                    const uint16_t* units_end = units + nunits;
+                    const uint16_t* up = units.data();
+                    const uint16_t* units_end = units.data() + nunits;
                     boost::locale::utf::code_point cp = utf16_traits::decode(up, units_end);
-                    if (cp == boost::locale::utf::illegal || cp == boost::locale::utf::incomplete ||
-                        up != units_end)
+                    if (cp == boost::locale::utf::illegal || cp == boost::locale::utf::incomplete || up != units_end)
                         fail("Unpaired surrogate in string");
                     AppendUtf8(out, cp);
                     break;
@@ -498,7 +499,7 @@ const JsonValue& JsonDocument::root() const
 
 void WriteJsonString(std::ostream& out, const char* s, size_t len)
 {
-    static const char hex[] = "0123456789abcdef";
+    static const char hex[] = "0123456789abcdef"; // NOLINT(cppcoreguidelines-avoid-c-arrays)
     if (!IsValidUtf8(s, len))
         throw JsonError("String is not valid UTF-8");
     out.put('"');
@@ -507,7 +508,7 @@ void WriteJsonString(std::ostream& out, const char* s, size_t len)
     {
         unsigned char c = static_cast<unsigned char>(s[i]);
         const char* esc = NULL;
-        char ubuf[7];
+        boost::array<char, 7> ubuf = {};
         switch (c)
         {
         case '"':
@@ -541,7 +542,7 @@ void WriteJsonString(std::ostream& out, const char* s, size_t len)
                 ubuf[4] = hex[c >> 4];
                 ubuf[5] = hex[c & 0xF];
                 ubuf[6] = 0;
-                esc = ubuf;
+                esc = ubuf.data();
             }
         }
         if (esc)
@@ -699,6 +700,7 @@ void JsonWriter::value_string(const char* s, size_t len)
 
 namespace
 {
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-c-arrays)
 const char b64_chars[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 int b64_value(char c)
@@ -759,7 +761,7 @@ void Base64Decode(const std::string& s, std::vector<unsigned char>& out)
     for (size_t i = 0; i < s.size(); i += 4)
     {
         bool last = (i + 4 == s.size());
-        int v[4];
+        boost::array<int, 4> v = {};
         int pad = 0;
         for (int j = 0; j < 4; j++)
         {
@@ -863,12 +865,6 @@ bool ParseFloatText(const std::string& text, T& out)
     return ParseFloatTextC(text, out);
 }
 
-template <typename T>
-bool SameBits(T a, T b)
-{
-    return std::memcmp(&a, &b, sizeof(T)) == 0;
-}
-
 // Render scientific text "d.ddde+XX" in the style of Python's float repr(), which Python's json
 // module writes, so that both codecs give the same text: plain decimal with at least one digit
 // after the point for exponents from -4 to 15, such as 1.0 and 0.0001, otherwise exponent form
@@ -907,14 +903,14 @@ std::string RenderShortest(const std::string& sci)
         if (ndigits <= exp + 1)
         {
             out += mant;
-            out.append(static_cast<size_t>(exp + 1 - ndigits), '0');
+            out.append(static_cast<size_t>(exp) + 1 - static_cast<size_t>(ndigits), '0');
             out += ".0";
         }
         else
         {
-            out += mant.substr(0, static_cast<size_t>(exp + 1));
+            out += mant.substr(0, static_cast<size_t>(exp) + 1);
             out += '.';
-            out += mant.substr(static_cast<size_t>(exp + 1));
+            out += mant.substr(static_cast<size_t>(exp) + 1);
         }
         return out;
     }
@@ -959,8 +955,7 @@ std::string FormatShortest(T v, int max_precision)
     if (v == 0)
     {
         // Distinguish negative zero by its sign bit
-        T neg_zero = -static_cast<T>(0);
-        if (SameBits(v, neg_zero))
+        if (std::signbit(v))
             return "-0.0";
         return "0.0";
     }
@@ -1059,7 +1054,7 @@ bool ParseIntegerText(const std::string& text, bool& negative, uint64_t& magnitu
 
 std::string FormatUnsigned(uint64_t v)
 {
-    char buf[32];
+    boost::array<char, 32> buf = {};
     size_t n = 0;
     do
     {

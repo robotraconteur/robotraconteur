@@ -152,6 +152,7 @@ class JsonWriter
         bool is_object;
         size_t count;
         bool expect_value;
+        Level() : is_object(false), count(0), expect_value(false) {}
     };
     std::vector<Level> stack;
     bool root_written;

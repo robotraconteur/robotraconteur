@@ -22,6 +22,7 @@
 #include "RobotRaconteur/DataTypes.h"
 #include "JsonParser_private.h"
 
+#include <boost/array.hpp>
 #include <boost/foreach.hpp>
 #include <boost/algorithm/string.hpp>
 
@@ -83,13 +84,13 @@ bool IsValidName(const std::string& s)
 }
 
 // The keywords of service definitions, which cannot be names
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-c-arrays)
 const char* const ServiceDefinitionKeywords[] = {
-    "object",   "end",      "option",    "service", "struct",   "import",     "implements", "field",
-    "property", "function", "event",     "objref",  "pipe",     "callback",   "wire",       "memory",
-    "void",     "int8",     "uint8",     "int16",   "uint16",   "int32",      "uint32",     "int64",
-    "uint64",   "single",   "double",    "string",  "varvalue", "varobject",  "exception",  "using",
-    "constant", "enum",     "pod",       "namedarray", "cdouble", "csingle",  "bool",       "stdver",
-    NULL};
+    "object",   "end",      "option",    "service",   "struct",   "import",   "implements", "field",  "property",
+    "function", "event",    "objref",    "pipe",      "callback", "wire",     "memory",     "void",   "int8",
+    "uint8",    "int16",    "uint16",    "int32",     "uint32",   "int64",    "uint64",     "single", "double",
+    "string",   "varvalue", "varobject", "exception", "using",    "constant", "enum",       "pod",    "namedarray",
+    "cdouble",  "csingle",  "bool",      "stdver",    NULL};
 
 bool IsKeyword(const std::string& s)
 {
@@ -169,8 +170,9 @@ bool IsTypeStringSyntax(const std::string& s)
     std::string base = s.substr(0, base_end);
     if (parts == 1)
     {
-        static const char* const primitives[] = {"double", "single", "int8",    "uint8",   "int16",  "uint16",
-                                                 "int32",  "uint32", "int64",   "uint64",  "cdouble", "csingle",
+        // NOLINTNEXTLINE(cppcoreguidelines-avoid-c-arrays)
+        static const char* const primitives[] = {"double", "single", "int8",     "uint8",  "int16",   "uint16",
+                                                 "int32",  "uint32", "int64",    "uint64", "cdouble", "csingle",
                                                  "bool",   "string", "varvalue", NULL};
         bool found = false;
         for (const char* const* p = primitives; *p; ++p)
@@ -417,10 +419,7 @@ class JsonCodecContext
 
     // Errors
 
-    void Fail(const std::string& msg) const
-    {
-        throw InvalidArgumentException("JSON " + msg + " at " + path.str());
-    }
+    void Fail(const std::string& msg) const { throw InvalidArgumentException("JSON " + msg + " at " + path.str()); }
 
     // Service definitions and types
 
@@ -533,7 +532,7 @@ class JsonCodecContext
         return o;
     }
 
-    std::string QualifyTypeName(const TypeDefinition& t)
+    std::string QualifyTypeName(const TypeDefinition& t) const
     {
         std::string name = t.TypeString;
         if (name.find('.') != std::string::npos)
@@ -570,7 +569,7 @@ class JsonCodecContext
 
     // Type strings
 
-    RR_SHARED_PTR<TypeDefinition> ParseTypeString(const std::string& s)
+    RR_SHARED_PTR<TypeDefinition> ParseTypeString(const std::string& s) const
     {
         if (s.empty())
             Fail("type string is empty");
@@ -599,7 +598,7 @@ class JsonCodecContext
         return t;
     }
 
-    void CheckConcreteType(const TypeDefinition& t, const std::string& s)
+    void CheckConcreteType(const TypeDefinition& t, const std::string& s) const
     {
         switch (t.Type)
         {
@@ -635,7 +634,7 @@ class JsonCodecContext
             Fail("type name \"" + t.TypeString + "\" must be fully qualified");
     }
 
-    std::string TypeToString(const TypeDefinition& t)
+    std::string TypeToString(const TypeDefinition& t) const
     {
         std::string s;
         if (t.Type == DataTypes_namedtype_t)
@@ -717,7 +716,7 @@ class JsonCodecContext
     }
 
     // Infer the type string of a varvalue from its packed form, as language bindings do
-    RR_SHARED_PTR<TypeDefinition> InferVarValueType(const ElementPtr& el)
+    RR_SHARED_PTR<TypeDefinition> InferVarValueType(const ElementPtr& el) const
     {
         DataPtr d = el->GetData();
         DataTypes dt = d ? d->GetTypeID() : DataTypes_void_t;
@@ -826,7 +825,7 @@ class JsonCodecContext
         return d ? d->GetTypeID() : DataTypes_void_t;
     }
 
-    NestedPtr GetNested(const ElementPtr& el, DataTypes expected)
+    NestedPtr GetNested(const ElementPtr& el, DataTypes expected) const
     {
         DataTypes dt = ElementDataType(el);
         if (dt != expected)
@@ -835,7 +834,7 @@ class JsonCodecContext
         return rr_cast<MessageElementNestedElementList>(el->GetData());
     }
 
-    RR_INTRUSIVE_PTR<RRBaseArray> GetArray(const ElementPtr& el, DataTypes expected)
+    RR_INTRUSIVE_PTR<RRBaseArray> GetArray(const ElementPtr& el, DataTypes expected) const
     {
         DataTypes dt = ElementDataType(el);
         if (dt != expected)
@@ -844,7 +843,7 @@ class JsonCodecContext
         return rr_cast<RRBaseArray>(el->GetData());
     }
 
-    ElementPtr FindChild(const NestedPtr& n, const std::string& name, size_t hint)
+    ElementPtr FindChild(const NestedPtr& n, const std::string& name, size_t hint) const
     {
         ElementVec& e = n->Elements;
         if (hint < e.size())
@@ -862,7 +861,7 @@ class JsonCodecContext
         return ElementPtr();
     }
 
-    int32_t ElementNumber(const ElementPtr& el)
+    int32_t ElementNumber(const ElementPtr& el) const
     {
         int32_t n = 0;
         if (!MessageElement_GetElementNumber(el, n))
@@ -870,7 +869,7 @@ class JsonCodecContext
         return n;
     }
 
-    std::string ElementName(const ElementPtr& el)
+    std::string ElementName(const ElementPtr& el) const
     {
         MessageStringPtr n;
         if (!MessageElement_GetElementName(el, n))
@@ -878,7 +877,7 @@ class JsonCodecContext
         return n.str().to_string();
     }
 
-    void CheckArrayLength(const TypeDefinition& t, size_t n)
+    void CheckArrayLength(const TypeDefinition& t, size_t n) const
     {
         if (t.ArrayType != DataTypes_ArrayTypes_array)
             return;
@@ -915,68 +914,68 @@ class JsonCodecContext
         switch (t)
         {
         case DataTypes_double_t: {
-            double v;
+            double v = 0;
             std::memcpy(&v, p, sizeof(v));
             WriteFloat(w, v, false);
             break;
         }
         case DataTypes_single_t: {
-            float v;
+            float v = 0;
             std::memcpy(&v, p, sizeof(v));
             WriteFloat(w, v, true);
             break;
         }
         case DataTypes_int8_t: {
-            int8_t v;
+            int8_t v = 0;
             std::memcpy(&v, p, sizeof(v));
             w.value_number_text(FormatSigned(v));
             break;
         }
         case DataTypes_uint8_t: {
-            uint8_t v;
+            uint8_t v = 0;
             std::memcpy(&v, p, sizeof(v));
             w.value_number_text(FormatUnsigned(v));
             break;
         }
         case DataTypes_int16_t: {
-            int16_t v;
+            int16_t v = 0;
             std::memcpy(&v, p, sizeof(v));
             w.value_number_text(FormatSigned(v));
             break;
         }
         case DataTypes_uint16_t: {
-            uint16_t v;
+            uint16_t v = 0;
             std::memcpy(&v, p, sizeof(v));
             w.value_number_text(FormatUnsigned(v));
             break;
         }
         case DataTypes_int32_t: {
-            int32_t v;
+            int32_t v = 0;
             std::memcpy(&v, p, sizeof(v));
             w.value_number_text(FormatSigned(v));
             break;
         }
         case DataTypes_uint32_t: {
-            uint32_t v;
+            uint32_t v = 0;
             std::memcpy(&v, p, sizeof(v));
             w.value_number_text(FormatUnsigned(v));
             break;
         }
         case DataTypes_int64_t: {
-            int64_t v;
+            int64_t v = 0;
             std::memcpy(&v, p, sizeof(v));
             w.value_string(FormatSigned(v));
             break;
         }
         case DataTypes_uint64_t: {
-            uint64_t v;
+            uint64_t v = 0;
             std::memcpy(&v, p, sizeof(v));
             w.value_string(FormatUnsigned(v));
             break;
         }
         case DataTypes_cdouble_t: {
-            double v[2];
-            std::memcpy(v, p, sizeof(v));
+            boost::array<double, 2> v = {};
+            std::memcpy(v.data(), p, sizeof(v));
             w.begin_object();
             w.key("real");
             WriteFloat(w, v[0], false);
@@ -986,8 +985,8 @@ class JsonCodecContext
             break;
         }
         case DataTypes_csingle_t: {
-            float v[2];
-            std::memcpy(v, p, sizeof(v));
+            boost::array<float, 2> v = {};
+            std::memcpy(v.data(), p, sizeof(v));
             w.begin_object();
             w.key("real");
             WriteFloat(w, v[0], true);
@@ -1043,7 +1042,7 @@ class JsonCodecContext
 
     // Numbers: reading
 
-    double ReadFloat(const JsonValue& v, bool single)
+    double ReadFloat(const JsonValue& v, bool single) const
     {
         if (v.is_number())
         {
@@ -1071,7 +1070,7 @@ class JsonCodecContext
         return 0;
     }
 
-    float ReadSingle(const JsonValue& v)
+    float ReadSingle(const JsonValue& v) const
     {
         if (v.is_number())
         {
@@ -1088,8 +1087,8 @@ class JsonCodecContext
     }
 
     // Read an integer within [min, max] given as sign and magnitude bounds
-    void ReadInteger(const JsonValue& v, bool allow_string, uint64_t max_pos, uint64_t max_neg,
-                     bool& neg, uint64_t& mag)
+    void ReadInteger(const JsonValue& v, bool allow_string, uint64_t max_pos, uint64_t max_neg, bool& neg,
+                     uint64_t& mag) const
     {
         const uint64_t max_json_int = 9007199254740991ULL; // 2^53-1
         if (v.is_number())
@@ -1206,7 +1205,7 @@ class JsonCodecContext
                 Fail("complex number must be an object with \"real\" and \"imag\"");
             if (t == DataTypes_cdouble_t)
             {
-                double d[2];
+                boost::array<double, 2> d = {};
                 {
                     PathGuard g(path, "real");
                     d[0] = ReadFloat(*re, false);
@@ -1215,11 +1214,11 @@ class JsonCodecContext
                     PathGuard g(path, "imag");
                     d[1] = ReadFloat(*im, false);
                 }
-                std::memcpy(p, d, sizeof(d));
+                std::memcpy(p, d.data(), sizeof(d));
             }
             else
             {
-                float d[2];
+                boost::array<float, 2> d = {};
                 {
                     PathGuard g(path, "real");
                     d[0] = ReadSingle(*re);
@@ -1228,7 +1227,7 @@ class JsonCodecContext
                     PathGuard g(path, "imag");
                     d[1] = ReadSingle(*im);
                 }
-                std::memcpy(p, d, sizeof(d));
+                std::memcpy(p, d.data(), sizeof(d));
             }
             break;
         }
@@ -1258,7 +1257,7 @@ class JsonCodecContext
         return a;
     }
 
-    RR_INTRUSIVE_PTR<RRBaseArray> Base64ToArray(const JsonValue& v, DataTypes t, size_t group)
+    RR_INTRUSIVE_PTR<RRBaseArray> Base64ToArray(const JsonValue& v, DataTypes t, size_t group) const
     {
         if (!v.is_string())
             Fail("$b64value must be a string");
@@ -1336,8 +1335,7 @@ class JsonCodecContext
                     bool other_length = any_length && IsOneDimArray(*declared) && IsOneDimArray(*ft) &&
                                         ElementTypeString(*declared) == ElementTypeString(*ft);
                     if (!other_length)
-                        Fail("\"$type\" \"" + u.type->text + "\" does not match declared type \"" + expected +
-                             "\"");
+                        Fail("\"$type\" \"" + u.type->text + "\" does not match declared type \"" + expected + "\"");
                     u.stated_array = ft;
                 }
             }
@@ -1393,8 +1391,7 @@ class JsonCodecContext
     {
         if (impl.use_b64)
             return true;
-        return impl.b64_array_length_threshold >= 0 &&
-               count > static_cast<size_t>(impl.b64_array_length_threshold);
+        return impl.b64_array_length_threshold >= 0 && count > static_cast<size_t>(impl.b64_array_length_threshold);
     }
 
     // True if this value is written as $b64value at its top level
@@ -1558,7 +1555,7 @@ class JsonCodecContext
             if (a->size() != 1)
                 Fail("enum must be a single int32");
             // An enum is written as its number. Names of enum values are not written
-            int32_t v;
+            int32_t v = 0;
             std::memcpy(&v, a->void_ptr(), sizeof(v));
             w.value_number_text(FormatSigned(v));
             return;
@@ -1659,7 +1656,7 @@ class JsonCodecContext
     }
 
     // Reads and checks "dims" of a multidimarray element; returns the element count
-    RR_INTRUSIVE_PTR<RRArray<uint32_t> > GetDims(const NestedPtr& n, const TypeDefinition& t, uint64_t& count)
+    RR_INTRUSIVE_PTR<RRArray<uint32_t> > GetDims(const NestedPtr& n, const TypeDefinition& t, uint64_t& count) const
     {
         RR_INTRUSIVE_PTR<RRArray<uint32_t> > dims =
             rr_cast<RRArray<uint32_t> >(GetArray(FindChild(n, "dims", 0), DataTypes_uint32_t));
@@ -1739,7 +1736,7 @@ class JsonCodecContext
         w.end_object();
     }
 
-    void CheckTypeName(const NestedPtr& n, const RR_SHARED_PTR<ServiceEntryDefinition>& e)
+    void CheckTypeName(const NestedPtr& n, const RR_SHARED_PTR<ServiceEntryDefinition>& e) const
     {
         std::string tn = n->TypeName.str().to_string();
         if (!tn.empty() && tn != e->ResolveQualifiedName())
@@ -2114,8 +2111,7 @@ class JsonCodecContext
             }
             if (t.Type == DataTypes_namedtype_t)
             {
-                RR_SHARED_PTR<ServiceEntryDefinition> e =
-                    RR_DYNAMIC_POINTER_CAST<ServiceEntryDefinition>(Resolve(t));
+                RR_SHARED_PTR<ServiceEntryDefinition> e = RR_DYNAMIC_POINTER_CAST<ServiceEntryDefinition>(Resolve(t));
                 if (e && e->EntryType == DataTypes_namedarray_t)
                 {
                     boost::tuple<DataTypes, size_t> info = NamedArrayInfo(e);
@@ -2139,7 +2135,7 @@ class JsonCodecContext
         return CreateMessageElementNestedElementList(DataTypes_namedarray_array_t, e->ResolveQualifiedName(), v);
     }
 
-    void RequireNotNull(const JsonValue& v, const TypeDefinition& t)
+    void RequireNotNull(const JsonValue& v, const TypeDefinition& t) const
     {
         if (v.is_null())
             Fail("value of type \"" + TypeToString(t) + "\" must not be null");
@@ -2255,7 +2251,7 @@ class JsonCodecContext
 
     // Reads {dims, array} for a multidimarray value. Returns dims, and the array JSON value
     RR_INTRUSIVE_PTR<RRArray<uint32_t> > ReadDims(const JsonValue& v, const TypeDefinition& t,
-                                                   const JsonValue*& array_v, uint64_t& count)
+                                                  const JsonValue*& array_v, uint64_t& count)
     {
         if (!v.is_object() || IsEnvelope(v))
             Fail(std::string("multidimarray must be an object with \"dims\" and \"array\", found ") +
@@ -2333,7 +2329,7 @@ class JsonCodecContext
         return ScalarToRRArray<int32_t>(ReadSigned<int32_t>(v, false));
     }
 
-    void CheckFieldNames(const JsonValue& v)
+    void CheckFieldNames(const JsonValue& v) const
     {
         for (size_t i = 0; i < v.members.size(); i++)
         {
@@ -2342,7 +2338,8 @@ class JsonCodecContext
         }
     }
 
-    const JsonValue& RequireField(const JsonValue& v, const std::string& name, const RR_SHARED_PTR<ServiceEntryDefinition>& e)
+    const JsonValue& RequireField(const JsonValue& v, const std::string& name,
+                                  const RR_SHARED_PTR<ServiceEntryDefinition>& e) const
     {
         const JsonValue* f = v.find(name);
         if (!f)
@@ -2594,7 +2591,7 @@ class JsonCodecContext
 
     // Documents
 
-    void CheckSchema(const JsonValue& root)
+    void CheckSchema(const JsonValue& root) const
     {
         const JsonValue* s = root.find("$schema");
         if (!s)
@@ -2665,7 +2662,7 @@ class JsonCodecContext
     }
 
     // Root defs to embed: the definitions used, and the definitions they import
-    std::vector<std::string> EmbeddedDefStrings()
+    std::vector<std::string> EmbeddedDefStrings() const
     {
         std::vector<RR_SHARED_PTR<ServiceDefinition> > out;
         std::vector<std::string> names = used_defs;
@@ -2706,9 +2703,8 @@ class JsonCodecContext
 
 // Header flags that have properties. UNRELIABLE has none, and MULTIPLE_ENTRIES is derived from the
 // number of entries.
-const uint8_t HeaderFlagsWithProperty = MessageFlags_ROUTING_INFO | MessageFlags_ENDPOINT_INFO |
-                                        MessageFlags_PRIORITY | MessageFlags_META_INFO | MessageFlags_STRING_TABLE |
-                                        MessageFlags_EXTENDED;
+const uint8_t HeaderFlagsWithProperty = MessageFlags_ROUTING_INFO | MessageFlags_ENDPOINT_INFO | MessageFlags_PRIORITY |
+                                        MessageFlags_META_INFO | MessageFlags_STRING_TABLE | MessageFlags_EXTENDED;
 // Element flags that have properties: all but the unused 0x40
 const uint8_t ElementFlagsWithProperty =
     MessageElementFlags_ELEMENT_NAME_STR | MessageElementFlags_ELEMENT_NAME_CODE | MessageElementFlags_ELEMENT_NUMBER |
@@ -2739,12 +2735,14 @@ uint8_t EntryReaderFlags(uint8_t present)
 // ELEMENT_NAME_STR for a numbered element
 uint8_t ElementReaderFlags(uint8_t present)
 {
-    uint8_t d = static_cast<uint8_t>(present | MessageElementFlags_ELEMENT_TYPE_NAME_STR | MessageElementFlags_META_INFO);
+    uint8_t d =
+        static_cast<uint8_t>(present | MessageElementFlags_ELEMENT_TYPE_NAME_STR | MessageElementFlags_META_INFO);
     bool name_code_only =
         (present & MessageElementFlags_ELEMENT_NAME_CODE) && !(present & MessageElementFlags_ELEMENT_NAME_STR);
     if (!(present & MessageElementFlags_ELEMENT_NUMBER) && !name_code_only)
         d |= MessageElementFlags_ELEMENT_NAME_STR;
-    if ((present & MessageElementFlags_ELEMENT_TYPE_NAME_CODE) && !(present & MessageElementFlags_ELEMENT_TYPE_NAME_STR))
+    if ((present & MessageElementFlags_ELEMENT_TYPE_NAME_CODE) &&
+        !(present & MessageElementFlags_ELEMENT_TYPE_NAME_STR))
         d &= static_cast<uint8_t>(~MessageElementFlags_ELEMENT_TYPE_NAME_STR);
     return d;
 }
@@ -2770,7 +2768,7 @@ class JsonMessageCodec
         return Base64Encode(&e[0], e.size());
     }
 
-    void WriteString(JsonWriter& w, const char* key, const MessageStringPtr& s)
+    void WriteString(JsonWriter& w, const char* key, const MessageStringPtr& s) const
     {
         w.key(key);
         boost::string_ref r = s.str();
@@ -3014,7 +3012,7 @@ class JsonMessageCodec
 
     // Reading
 
-    void CheckKeys(const JsonValue& v, const char* const* allowed)
+    void CheckKeys(const JsonValue& v, const char* const* allowed) const
     {
         if (!v.is_object())
             ctx.Fail(std::string("expected object, found ") + JsonKindName(v.kind));
@@ -3106,6 +3104,7 @@ class JsonMessageCodec
 
     RR_INTRUSIVE_PTR<Message> ReadMessage(const JsonValue& v)
     {
+        // NOLINTNEXTLINE(cppcoreguidelines-avoid-c-arrays)
         static const char* const keys[] = {"Header", "Entries", NULL};
         CheckKeys(v, keys);
         const JsonValue* hv = v.find("Header");
@@ -3130,9 +3129,13 @@ class JsonMessageCodec
 
     RR_INTRUSIVE_PTR<MessageHeader> ReadHeader(const JsonValue& v, size_t entry_count)
     {
-        static const char* const keys[] = {"MessageFlags",     "SenderNodeID", "ReceiverNodeID", "SenderNodeName",
-                                           "ReceiverNodeName", "SenderEndpoint", "ReceiverEndpoint", "Priority",
-                                           "MetaData",         "MessageID",    "MessageResID",   "StringTable",
+        // NOLINTNEXTLINE(cppcoreguidelines-avoid-c-arrays)
+        static const char* const keys[] = {"MessageFlags",     "SenderNodeID",
+                                           "ReceiverNodeID",   "SenderNodeName",
+                                           "ReceiverNodeName", "SenderEndpoint",
+                                           "ReceiverEndpoint", "Priority",
+                                           "MetaData",         "MessageID",
+                                           "MessageResID",     "StringTable",
                                            "Extended",         NULL};
         CheckKeys(v, keys);
         RR_INTRUSIVE_PTR<MessageHeader> h = CreateMessageHeader();
@@ -3172,6 +3175,7 @@ class JsonMessageCodec
             for (size_t i = 0; i < p->items.size(); i++)
             {
                 PathGuard g2(ctx.path, i);
+                // NOLINTNEXTLINE(cppcoreguidelines-avoid-c-arrays)
                 static const char* const st_keys[] = {"Code", "Value", NULL};
                 const JsonValue& sv = *p->items[i];
                 CheckKeys(sv, st_keys);
@@ -3206,6 +3210,7 @@ class JsonMessageCodec
 
     RR_INTRUSIVE_PTR<MessageEntry> ReadEntry(const JsonValue& v)
     {
+        // NOLINTNEXTLINE(cppcoreguidelines-avoid-c-arrays)
         static const char* const keys[] = {"EntryFlags", "EntryType",      "ServicePath", "ServicePathCode",
                                            "MemberName", "MemberNameCode", "RequestID",   "Error",
                                            "MetaData",   "Extended",       "Elements",    NULL};
@@ -3266,10 +3271,10 @@ class JsonMessageCodec
 
     ElementPtr ReadElement(const JsonValue& v)
     {
-        static const char* const keys[] = {"ElementFlags",        "ElementName", "ElementNameCode", "ElementNumber",
-                                           "ElementType",         "ElementTypeName",
-                                           "ElementTypeNameCode", "MetaData",    "Extended",        "Data",
-                                           NULL};
+        // NOLINTNEXTLINE(cppcoreguidelines-avoid-c-arrays)
+        static const char* const keys[] = {
+            "ElementFlags",        "ElementName", "ElementNameCode", "ElementNumber", "ElementType", "ElementTypeName",
+            "ElementTypeNameCode", "MetaData",    "Extended",        "Data",          NULL};
         CheckKeys(v, keys);
         ElementPtr el = CreateMessageElement();
         uint8_t present = 0;

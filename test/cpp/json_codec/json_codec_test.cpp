@@ -25,90 +25,89 @@ namespace json = RobotRaconteur::detail::json;
 namespace
 {
 
-const char* const TEST_ROBDEF =
-    "service experimental.json_test\n"
-    "\n"
-    "stdver 0.10\n"
-    "\n"
-    "enum color\n"
-    "    red = 1,\n"
-    "    green,\n"
-    "    blue = 10\n"
-    "end\n"
-    "\n"
-    "namedarray vec3\n"
-    "    field double x\n"
-    "    field double y\n"
-    "    field double z\n"
-    "end\n"
-    "\n"
-    "namedarray pose\n"
-    "    field vec3 position\n"
-    "    field double[4] orientation\n"
-    "end\n"
-    "\n"
-    "pod pp\n"
-    "    field int32 a\n"
-    "    field double[3] b\n"
-    "    field double[2-] c\n"
-    "    field double[2,2] d\n"
-    "    field vec3 e\n"
-    "    field vec3[2] f\n"
-    "end\n"
-    "\n"
-    "struct substruct\n"
-    "    field string name\n"
-    "end\n"
-    "\n"
-    "struct allkinds\n"
-    "    field double d\n"
-    "    field single s\n"
-    "    field int8 i8\n"
-    "    field uint8 u8\n"
-    "    field int16 i16\n"
-    "    field uint16 u16\n"
-    "    field int32 i32\n"
-    "    field uint32 u32\n"
-    "    field int64 i64\n"
-    "    field uint64 u64\n"
-    "    field cdouble cd\n"
-    "    field csingle cs\n"
-    "    field bool b\n"
-    "    field string str\n"
-    "    field double[] da\n"
-    "    field double[3] df\n"
-    "    field uint8[4-] ub\n"
-    "    field double[*] md\n"
-    "    field int32[2,2] mdf\n"
-    "    field color c\n"
-    "    field substruct sub\n"
-    "    field substruct nullsub\n"
-    "    field pp p\n"
-    "    field pp[] pa\n"
-    "    field pp[*] pm\n"
-    "    field vec3 v\n"
-    "    field vec3[] va\n"
-    "    field vec3[*] vm\n"
-    "    field pose ps\n"
-    "    field string{list} sl\n"
-    "    field double{int32} dm\n"
-    "    field substruct{string} sm\n"
-    "    field varvalue vv1\n"
-    "    field varvalue vv2\n"
-    "    field varvalue vv3\n"
-    "    field varvalue vv4\n"
-    "    field varvalue vv5\n"
-    "    field varvalue vvnull\n"
-    "    field varvalue{list} vl\n"
-    "    field double[]{list} dal\n"
-    "    field color{list} cl\n"
-    "end\n";
+const char* const TEST_ROBDEF = "service experimental.json_test\n"
+                                "\n"
+                                "stdver 0.10\n"
+                                "\n"
+                                "enum color\n"
+                                "    red = 1,\n"
+                                "    green,\n"
+                                "    blue = 10\n"
+                                "end\n"
+                                "\n"
+                                "namedarray vec3\n"
+                                "    field double x\n"
+                                "    field double y\n"
+                                "    field double z\n"
+                                "end\n"
+                                "\n"
+                                "namedarray pose\n"
+                                "    field vec3 position\n"
+                                "    field double[4] orientation\n"
+                                "end\n"
+                                "\n"
+                                "pod pp\n"
+                                "    field int32 a\n"
+                                "    field double[3] b\n"
+                                "    field double[2-] c\n"
+                                "    field double[2,2] d\n"
+                                "    field vec3 e\n"
+                                "    field vec3[2] f\n"
+                                "end\n"
+                                "\n"
+                                "struct substruct\n"
+                                "    field string name\n"
+                                "end\n"
+                                "\n"
+                                "struct allkinds\n"
+                                "    field double d\n"
+                                "    field single s\n"
+                                "    field int8 i8\n"
+                                "    field uint8 u8\n"
+                                "    field int16 i16\n"
+                                "    field uint16 u16\n"
+                                "    field int32 i32\n"
+                                "    field uint32 u32\n"
+                                "    field int64 i64\n"
+                                "    field uint64 u64\n"
+                                "    field cdouble cd\n"
+                                "    field csingle cs\n"
+                                "    field bool b\n"
+                                "    field string str\n"
+                                "    field double[] da\n"
+                                "    field double[3] df\n"
+                                "    field uint8[4-] ub\n"
+                                "    field double[*] md\n"
+                                "    field int32[2,2] mdf\n"
+                                "    field color c\n"
+                                "    field substruct sub\n"
+                                "    field substruct nullsub\n"
+                                "    field pp p\n"
+                                "    field pp[] pa\n"
+                                "    field pp[*] pm\n"
+                                "    field vec3 v\n"
+                                "    field vec3[] va\n"
+                                "    field vec3[*] vm\n"
+                                "    field pose ps\n"
+                                "    field string{list} sl\n"
+                                "    field double{int32} dm\n"
+                                "    field substruct{string} sm\n"
+                                "    field varvalue vv1\n"
+                                "    field varvalue vv2\n"
+                                "    field varvalue vv3\n"
+                                "    field varvalue vv4\n"
+                                "    field varvalue vv5\n"
+                                "    field varvalue vvnull\n"
+                                "    field varvalue{list} vl\n"
+                                "    field double[]{list} dal\n"
+                                "    field color{list} cl\n"
+                                "end\n";
 
 const std::string ALLKINDS_TYPE = "experimental.json_test.allkinds";
 
 #define PP_JSON                                                                                                        \
-    "{\"a\":1,\"b\":[1.0,2.0,3.0],\"c\":[4.0],\"d\":{\"dims\":[2,2],\"array\":[1.0,2.0,3.0,4.0]},"                         \
-    "\"e\":{\"x\":1.0,\"y\":2.0,\"z\":3.0},"                                                                         \
+    "{\"a\":1,\"b\":[1.0,2.0,3.0],\"c\":[4.0],\"d\":{\"dims\":[2,2],\"array\":[1.0,2.0,3.0,4.0]},"                     \
+    "\"e\":{\"x\":1.0,\"y\":2.0,\"z\":3.0},"                                                                           \
     "\"f\":[{\"x\":1.0,\"y\":2.0,\"z\":3.0},{\"x\":4.0,\"y\":5.0,\"z\":6.0}]}"
 
 // Canonical compact JSON for allkinds, as the writer writes it
@@ -199,8 +198,7 @@ void CompareValue(const RR_INTRUSIVE_PTR<MessageElement>& a, const RR_INTRUSIVE_
     if (!da)
         return;
     ASSERT_EQ(da->GetTypeID(), db->GetTypeID()) << path;
-    RR_INTRUSIVE_PTR<MessageElementNestedElementList> la =
-        RR_DYNAMIC_POINTER_CAST<MessageElementNestedElementList>(da);
+    RR_INTRUSIVE_PTR<MessageElementNestedElementList> la = RR_DYNAMIC_POINTER_CAST<MessageElementNestedElementList>(da);
     if (la)
     {
         RR_INTRUSIVE_PTR<MessageElementNestedElementList> lb = rr_cast<MessageElementNestedElementList>(db);
@@ -257,18 +255,45 @@ RR_INTRUSIVE_PTR<Message> Deserialize4(std::vector<uint8_t>& buf)
 
 TEST(JsonParser, StrictSyntax)
 {
-    const char* valid[] = {"{}", "[]", "0", "-0", "1.5e-3", "\"\\u00e9\\ud83d\\ude00\"", "null", " [true,false] ",
+    const char* valid[] = {"{}",
+                           "[]",
+                           "0",
+                           "-0",
+                           "1.5e-3",
+                           "\"\\u00e9\\ud83d\\ude00\"",
+                           "null",
+                           " [true,false] ",
                            "{\"a\":{\"b\":[1,{\"c\":null}]}}"};
     for (size_t i = 0; i < sizeof(valid) / sizeof(valid[0]); i++)
     {
         json::JsonDocument d;
         EXPECT_NO_THROW(d.parse(valid[i], std::strlen(valid[i]))) << valid[i];
     }
-    const char* invalid[] = {"",           "// c\n1",      "/* c */ 1",     "[1,]",        "{\"a\":1,}",
-                             "01",         "1.",           ".5",            "+1",          "NaN",
-                             "Infinity",   "[1 2]",        "{\"a\" 1}",     "{a:1}",       "'a'",
-                             "\"\\ud800\"", "\"\\udc00\"", "\"\\u12\"",     "\"\\x\"",     "\"a\nb\"",
-                             "\"\xff\"",   "\"\xc0\xaf\"", "\"\xed\xa0\x80\"", "1 2",       "{\"a\":1,\"a\":2}",
+    const char* invalid[] = {"",
+                             "// c\n1",
+                             "/* c */ 1",
+                             "[1,]",
+                             "{\"a\":1,}",
+                             "01",
+                             "1.",
+                             ".5",
+                             "+1",
+                             "NaN",
+                             "Infinity",
+                             "[1 2]",
+                             "{\"a\" 1}",
+                             "{a:1}",
+                             "'a'",
+                             "\"\\ud800\"",
+                             "\"\\udc00\"",
+                             "\"\\u12\"",
+                             "\"\\x\"",
+                             "\"a\nb\"",
+                             "\"\xff\"",
+                             "\"\xc0\xaf\"",
+                             "\"\xed\xa0\x80\"",
+                             "1 2",
+                             "{\"a\":1,\"a\":2}",
                              "\xef\xbb\xbf{}"};
     for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++)
     {
@@ -525,17 +550,17 @@ TEST(JsonCodec, AcceptedAlternatives)
                           "\"f\":[{\"x\":1,\"y\":2,\"z\":3},{\"x\":4,\"y\":5,\"z\":6}]}";
     EXPECT_EQ(PP_JSON, c.EncodeValue(c.DecodeValue(pp_flat, "experimental.json_test.pp"), "experimental.json_test.pp"));
     // Unknown structure fields with valid names are ignored
-    EXPECT_EQ("{\"name\":\"a\"}", c.EncodeValue(c.DecodeValue("{\"name\":\"a\",\"extra_1\":[1]}",
-                                                              "experimental.json_test.substruct"),
-                                                "experimental.json_test.substruct"));
+    EXPECT_EQ("{\"name\":\"a\"}",
+              c.EncodeValue(c.DecodeValue("{\"name\":\"a\",\"extra_1\":[1]}", "experimental.json_test.substruct"),
+                            "experimental.json_test.substruct"));
     // Envelopes deeper inside values
     EXPECT_EQ("[1.0,2.0]", c.EncodeValue(c.DecodeValue("{\"$value\":[1,2]}", "double[]"), "double[]"));
-    EXPECT_EQ("[\"a\"]", c.EncodeValue(c.DecodeValue("[{\"$value\":\"a\",\"$note\":1}]", "string{list}"),
-                                       "string{list}"));
+    EXPECT_EQ("[\"a\"]",
+              c.EncodeValue(c.DecodeValue("[{\"$value\":\"a\",\"$note\":1}]", "string{list}"), "string{list}"));
     // Concrete types in varvalue other than the canonical ones
-    EXPECT_EQ("[{\"$type\":\"double[]\",\"$value\":[2.0]}]",
-              c.EncodeValue(c.DecodeValue("[{\"$type\":\"double\",\"$value\":2}]", "varvalue{list}"),
-                            "varvalue{list}"));
+    EXPECT_EQ(
+        "[{\"$type\":\"double[]\",\"$value\":[2.0]}]",
+        c.EncodeValue(c.DecodeValue("[{\"$type\":\"double\",\"$value\":2}]", "varvalue{list}"), "varvalue{list}"));
 }
 
 TEST(JsonCodec, Errors)
@@ -635,10 +660,10 @@ TEST(JsonCodec, Documents)
     EXPECT_EQ("double", type);
 
     // Minor version newer is accepted, other major versions are rejected
-    EXPECT_NO_THROW(c.DecodeDocument(
-        "{\"$schema\":\"https://robotraconteur.com/schemas/json/1.7/robotraconteur.schema.json\","
-        "\"$type\":\"int32\",\"$value\":1}",
-        type));
+    EXPECT_NO_THROW(
+        c.DecodeDocument("{\"$schema\":\"https://robotraconteur.com/schemas/json/1.7/robotraconteur.schema.json\","
+                         "\"$type\":\"int32\",\"$value\":1}",
+                         type));
     EXPECT_THROW(c.DecodeDocument("{\"$schema\":\"https://robotraconteur.com/schemas/json/2.0/"
                                   "robotraconteur.schema.json\",\"$type\":\"int32\",\"$value\":1}",
                                   type),
@@ -841,7 +866,8 @@ TEST(JsonCodec, MessageHandWritten)
         "{\"$type\":\"$messageelement\",\"$value\":{\"ElementType\":1e0,\"Data\":[1]}}",
         "{\"$type\":\"$messageelement\",\"$value\":{\"ElementNumber\":-0,\"ElementType\":0,\"Data\":null}}",
         "{\"$type\":\"$messageelement\",\"$value\":{\"ElementType\":3,\"Data\":[1.0]}}",
-        "{\"$type\":\"$messageentry\",\"$value\":{\"EntryType\":-0,\"ServicePath\":\"\",\"MemberName\":\"\",\"Elements\":[]}}",
+        "{\"$type\":\"$messageentry\",\"$value\":{\"EntryType\":-0,\"ServicePath\":\"\",\"MemberName\":\"\","
+        "\"Elements\":[]}}",
         "{\"$type\":\"$message\",\"$value\":{\"Header\":{\"MessageFlags\":1.0},\"Entries\":[]}}",
         // Strings must not be null, and flags must fit in a byte
         "{\"$type\":\"$messageelement\",\"$value\":{\"ElementName\":null,\"ElementType\":0,\"Data\":null}}",
@@ -849,9 +875,11 @@ TEST(JsonCodec, MessageHandWritten)
         // The Data envelope holds only $b64value and metadata
         "{\"$type\":\"$messageelement\",\"$value\":{\"ElementType\":1,\"Data\":{\"$type\":\"double[]\","
         "\"$b64value\":\"\"}}}",
-        "{\"$type\":\"$messageelement\",\"$value\":{\"ElementType\":1,\"Data\":{\"$schema\":\"x\",\"$b64value\":\"\"}}}",
+        "{\"$type\":\"$messageelement\",\"$value\":{\"ElementType\":1,\"Data\":{\"$schema\":\"x\",\"$b64value\":\"\"}}"
+        "}",
         "{\"$type\":\"$messageelement\",\"$value\":{\"ElementType\":1,\"Data\":{\"$b64value\":\"AAAAAAAA8D9=\"}}}",
-        "{\"$type\":\"$messageentry\",\"$value\":{\"EntryType\":1,\"ServicePath\":\"\",\"MemberName\":\"\",\"Extended\":\"AB==\","
+        "{\"$type\":\"$messageentry\",\"$value\":{\"EntryType\":1,\"ServicePath\":\"\",\"MemberName\":\"\","
+        "\"Extended\":\"AB==\","
         "\"Elements\":[]}}",
         // An entry must have a service path and a member name, as the string or its code
         "{\"$type\":\"$messageentry\",\"$value\":{\"EntryType\":1,\"Elements\":[]}}",
@@ -965,8 +993,7 @@ TEST(JsonCodec, Base64ArrayLengthThreshold)
 
     // Namedarray length counts namedarray elements, not scalars
     std::string ts3 = "com.robotraconteur.testing.TestService3.vector3[]";
-    RR_INTRUSIVE_PTR<MessageElement> v =
-        c.DecodeValue("[{\"x\":1,\"y\":2,\"z\":3},{\"x\":4,\"y\":5,\"z\":6}]", ts3);
+    RR_INTRUSIVE_PTR<MessageElement> v = c.DecodeValue("[{\"x\":1,\"y\":2,\"z\":3},{\"x\":4,\"y\":5,\"z\":6}]", ts3);
     EXPECT_EQ('[', c.EncodeValue(v, ts3)[0]);
     c.SetBase64ArrayLengthThreshold(1);
     std::string vj = c.EncodeValue(v, ts3);
@@ -1131,7 +1158,8 @@ TEST(JsonCodecRevised, Enums)
     ExpectDecodeFails(c, COLOR_TYPE, "2147483648");
     ExpectDecodeFails(c, COLOR_TYPE, "null");
     ExpectDecodeFails(c, COLOR_TYPE + "{list}", "[\"red\"]");
-    EXPECT_EQ("[1,2]", c.EncodeValue(c.DecodeValue("[1,{\"$value\":2}]", COLOR_TYPE + "{list}"), COLOR_TYPE + "{list}"));
+    EXPECT_EQ("[1,2]",
+              c.EncodeValue(c.DecodeValue("[1,{\"$value\":2}]", COLOR_TYPE + "{list}"), COLOR_TYPE + "{list}"));
 }
 
 TEST(JsonCodecRevised, BoolBase64)
@@ -1186,21 +1214,25 @@ TEST(JsonCodecRevised, TypeOfArrays)
     ExpectDecodeFails(c, "double[]{list}", "[{\"$type\":\"double[2]\",\"$value\":[1]}]");
     // Namedarray and pod arrays
     ExpectDecodes(c, VEC3_TYPE + "[]", "{\"$type\":\"" + VEC3_TYPE + "[1]\",\"$value\":[{\"x\":1,\"y\":2,\"z\":3}]}");
-    ExpectDecodeFails(c, VEC3_TYPE + "[]", "{\"$type\":\"" + VEC3_TYPE + "[2]\",\"$value\":[{\"x\":1,\"y\":2,\"z\":3}]}");
-    ExpectDecodeFails(c, VEC3_TYPE + "[]", "{\"$type\":\"" + VEC3_TYPE + "[2]\",\"$b64value\":\"" + std::string(32, 'A') +
-                                               "\"}");
+    ExpectDecodeFails(c, VEC3_TYPE + "[]",
+                      "{\"$type\":\"" + VEC3_TYPE + "[2]\",\"$value\":[{\"x\":1,\"y\":2,\"z\":3}]}");
+    ExpectDecodeFails(c, VEC3_TYPE + "[]",
+                      "{\"$type\":\"" + VEC3_TYPE + "[2]\",\"$b64value\":\"" + std::string(32, 'A') + "\"}");
     // Fields of pods and namedarrays
-    std::string pp = "{\"a\":1,\"b\":{\"$type\":\"double[]\",\"$value\":[1,2,3]},\"c\":{\"$type\":\"double[1]\",\"$value\":[4]},"
-                     "\"d\":[1,2,3,4],\"e\":{\"x\":1,\"y\":2,\"z\":3},\"f\":{\"$type\":\"" +
-                     VEC3_TYPE + "[]\",\"$value\":[{\"x\":1,\"y\":2,\"z\":3},{\"x\":4,\"y\":5,\"z\":6}]}}";
+    std::string pp =
+        "{\"a\":1,\"b\":{\"$type\":\"double[]\",\"$value\":[1,2,3]},\"c\":{\"$type\":\"double[1]\",\"$value\":[4]},"
+        "\"d\":[1,2,3,4],\"e\":{\"x\":1,\"y\":2,\"z\":3},\"f\":{\"$type\":\"" +
+        VEC3_TYPE + "[]\",\"$value\":[{\"x\":1,\"y\":2,\"z\":3},{\"x\":4,\"y\":5,\"z\":6}]}}";
     ExpectDecodes(c, PP_TYPE, pp);
     std::string pp_bad = "{\"a\":1,\"b\":[1,2,3],\"c\":{\"$type\":\"double[2]\",\"$value\":[4]},\"d\":[1,2,3,4],"
                          "\"e\":{\"x\":1,\"y\":2,\"z\":3},\"f\":[{\"x\":1,\"y\":2,\"z\":3},{\"x\":4,\"y\":5,\"z\":6}]}";
     ExpectDecodeFails(c, PP_TYPE, pp_bad);
-    ExpectDecodes(c, POSE_TYPE,
-                  "{\"position\":{\"x\":1,\"y\":2,\"z\":3},\"orientation\":{\"$type\":\"double[]\",\"$value\":[1,0,0,0]}}");
-    ExpectDecodeFails(c, POSE_TYPE, "{\"position\":{\"x\":1,\"y\":2,\"z\":3},\"orientation\":{\"$type\":\"double[3-]\","
-                                    "\"$value\":[1,0,0,0]}}");
+    ExpectDecodes(
+        c, POSE_TYPE,
+        "{\"position\":{\"x\":1,\"y\":2,\"z\":3},\"orientation\":{\"$type\":\"double[]\",\"$value\":[1,0,0,0]}}");
+    ExpectDecodeFails(c, POSE_TYPE,
+                      "{\"position\":{\"x\":1,\"y\":2,\"z\":3},\"orientation\":{\"$type\":\"double[3-]\","
+                      "\"$value\":[1,0,0,0]}}");
     ExpectDecodeFails(c, POSE_TYPE, "{\"position\":{\"$type\":\"single\",\"$value\":1},\"orientation\":[1,0,0,0]}");
 }
 
@@ -1217,16 +1249,18 @@ TEST(JsonCodecRevised, MultiDimArrayEnvelopes)
     ExpectDecodeFails(c, "double[*]", "{\"dims\":[2],\"array\":{\"$schema\":\"x\",\"$value\":[1,2]}}");
     // Pods and namedarrays
     std::string vec = "{\"x\":1,\"y\":2,\"z\":3}";
-    ExpectDecodes(c, VEC3_TYPE + "[*]", "{\"dims\":[1],\"array\":{\"$type\":\"" + VEC3_TYPE + "[]\",\"$value\":[" + vec + "]}}");
+    ExpectDecodes(c, VEC3_TYPE + "[*]",
+                  "{\"dims\":[1],\"array\":{\"$type\":\"" + VEC3_TYPE + "[]\",\"$value\":[" + vec + "]}}");
     ExpectDecodes(c, VEC3_TYPE + "[*]", "{\"dims\":[1],\"array\":{\"$b64value\":\"" + std::string(32, 'A') + "\"}}");
-    ExpectDecodeFails(c, VEC3_TYPE + "[*]", "{\"dims\":[1],\"array\":{\"$type\":\"" + VEC3_TYPE + "[1]\",\"$value\":[" + vec +
-                                                "]}}");
-    ExpectDecodes(c, PP_TYPE + "[*]", "{\"dims\":[1],\"array\":{\"$type\":\"" + PP_TYPE + "[]\",\"$value\":[" PP_JSON "]}}");
+    ExpectDecodeFails(c, VEC3_TYPE + "[*]",
+                      "{\"dims\":[1],\"array\":{\"$type\":\"" + VEC3_TYPE + "[1]\",\"$value\":[" + vec + "]}}");
+    ExpectDecodes(c, PP_TYPE + "[*]",
+                  "{\"dims\":[1],\"array\":{\"$type\":\"" + PP_TYPE + "[]\",\"$value\":[" PP_JSON "]}}");
     ExpectDecodes(c, PP_TYPE + "[*]", "{\"dims\":[1],\"array\":{\"$value\":[" PP_JSON "],\"$note\":1}}");
-    ExpectDecodeFails(c, PP_TYPE + "[*]", "{\"dims\":[1],\"array\":{\"$type\":\"" + PP_TYPE + "[1]\",\"$value\":[" PP_JSON
-                                              "]}}");
-    ExpectDecodeFails(c, PP_TYPE + "[*]", "{\"dims\":[1],\"array\":{\"$type\":\"" + VEC3_TYPE + "[]\",\"$value\":[" PP_JSON
-                                              "]}}");
+    ExpectDecodeFails(c, PP_TYPE + "[*]",
+                      "{\"dims\":[1],\"array\":{\"$type\":\"" + PP_TYPE + "[1]\",\"$value\":[" PP_JSON "]}}");
+    ExpectDecodeFails(c, PP_TYPE + "[*]",
+                      "{\"dims\":[1],\"array\":{\"$type\":\"" + VEC3_TYPE + "[]\",\"$value\":[" PP_JSON "]}}");
     ExpectDecodeFails(c, PP_TYPE + "[*]", "{\"dims\":[1],\"array\":{\"$b64value\":\"AAAA\"}}");
     // Not base64 for a whole multidimensional array
     ExpectDecodeFails(c, "double[*]", "{\"$b64value\":\"\"}");
@@ -1243,11 +1277,14 @@ TEST(JsonCodecRevised, PodMultiDimFields)
     // The flattened array, or an envelope holding it, which may state the $type of the field
     ExpectDecodes(c, PP_TYPE, head + "[1,2,3,4]" + tail);
     ExpectDecodes(c, PP_TYPE, head + "{\"$type\":\"double[2,2]\",\"$value\":[1,2,3,4]}" + tail);
-    ExpectDecodes(c, PP_TYPE, head + "{\"$type\":\"double[2,2]\",\"$b64value\":\"" + std::string(43, 'A') + "=\"}" + tail);
-    ExpectDecodes(c, PP_TYPE, head + "{\"$value\":{\"dims\":[2,2],\"array\":{\"$type\":\"double[]\",\"$value\":[1,2,3,4]}}}" +
-                                  tail);
+    ExpectDecodes(c, PP_TYPE,
+                  head + "{\"$type\":\"double[2,2]\",\"$b64value\":\"" + std::string(43, 'A') + "=\"}" + tail);
+    ExpectDecodes(c, PP_TYPE,
+                  head + "{\"$value\":{\"dims\":[2,2],\"array\":{\"$type\":\"double[]\",\"$value\":[1,2,3,4]}}}" +
+                      tail);
     ExpectDecodeFails(c, PP_TYPE, head + "{\"$type\":\"double[4]\",\"$value\":[1,2,3,4]}" + tail);
-    ExpectDecodeFails(c, PP_TYPE, head + "{\"dims\":[2,2],\"array\":{\"$type\":\"double[4]\",\"$value\":[1,2,3,4]}}" + tail);
+    ExpectDecodeFails(c, PP_TYPE,
+                      head + "{\"dims\":[2,2],\"array\":{\"$type\":\"double[4]\",\"$value\":[1,2,3,4]}}" + tail);
     ExpectDecodeFails(c, PP_TYPE, head + "[1,2,3]" + tail);
     ExpectDecodeFails(c, PP_TYPE, head + "[1,2,3,{\"$value\":4}]" + tail);
 }
@@ -1268,17 +1305,20 @@ TEST(JsonCodecRevised, EnvelopePlacement)
     ExpectDecodes(c, VEC3_TYPE + "[]", "[{\"x\":{\"$value\":0,\"$units\":\"m\"},\"y\":0,\"z\":0}]");
     ExpectDecodes(c, POSE_TYPE,
                   "{\"position\":{\"$value\":" + vec + ",\"$note\":1},\"orientation\":{\"$value\":[1,0,0,0]}}");
-    ExpectDecodes(c, PP_TYPE + "[]", "[{\"a\":{\"$value\":1},\"b\":[1,2,3],\"c\":[4],\"d\":[1,2,3,4],\"e\":{\"$value\":" + vec +
-                                         "},\"f\":[" + vec + "," + vec + "]}]");
+    ExpectDecodes(c, PP_TYPE + "[]",
+                  "[{\"a\":{\"$value\":1},\"b\":[1,2,3],\"c\":[4],\"d\":[1,2,3,4],\"e\":{\"$value\":" + vec +
+                      "},\"f\":[" + vec + "," + vec + "]}]");
     // A namedarray field cannot be base64
-    ExpectDecodeFails(c, POSE_TYPE, "{\"position\":{\"$b64value\":\"" + std::string(32, 'A') + "\"},\"orientation\":[1,0,0,0]}");
+    ExpectDecodeFails(c, POSE_TYPE,
+                      "{\"position\":{\"$b64value\":\"" + std::string(32, 'A') + "\"},\"orientation\":[1,0,0,0]}");
     // $schema and $robotraconteur-robdef only at the root
     ExpectDecodeFails(c, "double{list}", "[{\"$schema\":\"x\",\"$value\":1}]");
     ExpectDecodeFails(c, SUB_TYPE, "{\"name\":{\"$robotraconteur-robdef\":[],\"$value\":\"a\"}}");
     ExpectDecodeFails(c, "varvalue{list}", "[{\"$schema\":\"x\",\"$type\":\"string\",\"$value\":\"a\"}]");
     EXPECT_NE("", DocumentError(c, "{\"$type\":\"double{list}\",\"$value\":[{\"$schema\":\"x\",\"$value\":1}]}"));
     // Reserved and unknown $robotraconteur- metadata is ignored
-    ExpectDecodes(c, SUB_TYPE, "{\"name\":{\"$value\":\"a\",\"$ref\":\"#\",\"$id\":1,\"$defs\":{},\"$robotraconteur-x\":1}}");
+    ExpectDecodes(c, SUB_TYPE,
+                  "{\"name\":{\"$value\":\"a\",\"$ref\":\"#\",\"$id\":1,\"$defs\":{},\"$robotraconteur-x\":1}}");
     EXPECT_EQ("", DocumentError(c, "{\"$type\":\"double\",\"$value\":1,\"$ref\":\"#\",\"$vocabulary\":{},"
                                    "\"$dynamicAnchor\":\"a\",\"$robotraconteur-units\":\"s\"}"));
 }
@@ -1290,9 +1330,9 @@ TEST(JsonCodecRevised, FieldNames)
     ExpectDecodes(c, SUB_TYPE, "{\"name\":\"a\",\"ending\":{\"$schema\":1,\"x\":2},\"Double\":[{\"$value\":1}]}");
     // Names that only start like a reserved name are allowed
     ExpectDecodes(c, SUB_TYPE, "{\"name\":\"a\",\"robot\":1,\"rate\":1,\"getx\":1,\"me\":1,\"This\":1,\"selfie\":1}");
-    const char* bad[] = {"end",  "double", "struct", "stdver", "namedarray",      "x_",    "_x",    "1x",
-                         "a-b",  "a\\n",   "",       "this",   "self",            "Me",    "rrx",   "RRx",
-                         "rR",   "RobotRaconteurX", "get_x",  "GET_x", "set_x", "async_x", "Async_x"};
+    const char* bad[] = {"end",   "double", "struct", "stdver",  "namedarray", "x_",  "_x",  "1x", "a-b",
+                         "a\\n",  "",       "this",   "self",    "Me",         "rrx", "RRx", "rR", "RobotRaconteurX",
+                         "get_x", "GET_x",  "set_x",  "async_x", "Async_x"};
     for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
     {
         ExpectDecodeFails(c, SUB_TYPE, std::string("{\"name\":\"a\",\"") + bad[i] + "\":1}");
@@ -1309,10 +1349,10 @@ TEST(JsonCodecRevised, TypeStrings)
         std::string err = DocumentError(c, std::string("{\"$type\":\"") + good[i] + "\",\"$value\":null}");
         EXPECT_EQ(std::string::npos, err.find("at /$type")) << good[i] << " " << err;
     }
-    const char* bad[] = {"double[0]",   "double[0-]", "double[01]", "double[2,3,]", "double[2,0]", "double[3-,]",
-                         "double[,]",   "double[**]", "string[]",   "varvalue[]",   "varvalue",    "void",
-                         "double{}",    "Pose",       "a._b",       "a.b_",         "double ",     "double{list}[]",
-                         "varobject",   "a..b",       "double[2147483648]"};
+    const char* bad[] = {
+        "double[0]",  "double[0-]", "double[01]", "double[2,3,]",   "double[2,0]", "double[3-,]", "double[,]",
+        "double[**]", "string[]",   "varvalue[]", "varvalue",       "void",        "double{}",    "Pose",
+        "a._b",       "a.b_",       "double ",    "double{list}[]", "varobject",   "a..b",        "double[2147483648]"};
     for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
     {
         std::string err = DocumentError(c, std::string("{\"$type\":\"") + bad[i] + "\",\"$value\":null}");
@@ -1362,11 +1402,13 @@ TEST(JsonCodecRevised, SchemaVersion)
                          "https://robotraconteur.com/schemas/json/"};
     for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
     {
-        EXPECT_NE("", DocumentError(c, std::string("{\"$schema\":\"") + bad[i] + "\",\"$type\":\"int32\",\"$value\":1}"))
+        EXPECT_NE("",
+                  DocumentError(c, std::string("{\"$schema\":\"") + bad[i] + "\",\"$type\":\"int32\",\"$value\":1}"))
             << bad[i];
-        EXPECT_THROW(c.DecodeMessageElement(std::string("{\"$schema\":\"") + bad[i] +
-                                            "\",\"$type\":\"$messageelement\",\"$value\":{\"ElementType\":0,\"Data\":null}}"),
-                     InvalidArgumentException)
+        EXPECT_THROW(
+            c.DecodeMessageElement(std::string("{\"$schema\":\"") + bad[i] +
+                                   "\",\"$type\":\"$messageelement\",\"$value\":{\"ElementType\":0,\"Data\":null}}"),
+            InvalidArgumentException)
             << bad[i];
     }
     EXPECT_NE("", DocumentError(c, "{\"$schema\":1,\"$type\":\"int32\",\"$value\":1}"));
@@ -1405,7 +1447,8 @@ TEST(JsonCodecRevised, MessageFlags)
     // A message of a library that supports only version 2 states no flags, and may leave out empty
     // properties. It is read with the version 2 flags, and serializes as either version.
     std::string v2 = "{\"$type\":\"$message\",\"$value\":{\"Header\":{\"SenderEndpoint\":1},\"Entries\":["
-                     "{\"EntryType\":1101,\"ServicePath\":\"\",\"MemberName\":\"m\",\"Elements\":[{\"ElementName\":\"a\",\"ElementType\":1,"
+                     "{\"EntryType\":1101,\"ServicePath\":\"\",\"MemberName\":\"m\",\"Elements\":[{\"ElementName\":"
+                     "\"a\",\"ElementType\":1,"
                      "\"Data\":[1.5]},{\"ElementNumber\":2,\"ElementType\":11,\"Data\":\"s\"}]}]}}";
     RR_INTRUSIVE_PTR<Message> mv2 = c.DecodeMessage(v2);
     EXPECT_EQ(MessageFlags_Version2Compat, mv2->header->MessageFlags);
@@ -1462,8 +1505,9 @@ TEST(JsonCodecRevised, MessageFlags)
     j = c.EncodeMessage(m3);
     EXPECT_NE(std::string::npos, j.find("\"Header\":{\"MessageFlags\":8}")) << j;
     EXPECT_EQ(MessageFlags_UNRELIABLE, c.DecodeMessage(j)->header->MessageFlags);
-    EXPECT_NE(std::string::npos, j.find("\"Entries\":[{\"EntryFlags\":5,\"EntryType\":0,\"ServicePath\":\"\",\"MemberName\":\"\","
-                                        "\"Elements\":[]}]"))
+    EXPECT_NE(std::string::npos,
+              j.find("\"Entries\":[{\"EntryFlags\":5,\"EntryType\":0,\"ServicePath\":\"\",\"MemberName\":\"\","
+                     "\"Elements\":[]}]"))
         << j;
     EXPECT_EQ(MessageEntryFlags_SERVICE_PATH_STR | MessageEntryFlags_MEMBER_NAME_STR,
               c.DecodeMessage(j)->entries.at(0)->EntryFlags);
@@ -1552,8 +1596,9 @@ std::string JsonText(const json::JsonValue& v)
 
 bool HasReservedName(const json::JsonValue& v)
 {
-    static const char* const reserved[] = {"$ref",          "$id",          "$anchor",          "$defs",      "$dynamicRef",
-                                           "$dynamicAnchor", "$recursiveRef", "$recursiveAnchor", "$vocabulary", NULL};
+    static const char* const reserved[] = {
+        "$ref",           "$id",           "$anchor",          "$defs",       "$dynamicRef",
+        "$dynamicAnchor", "$recursiveRef", "$recursiveAnchor", "$vocabulary", NULL};
     for (size_t i = 0; i < v.items.size(); i++)
     {
         if (HasReservedName(*v.items[i]))
@@ -1582,7 +1627,7 @@ enum CaseResult
 // The document for a case of a definition of the JSON Message Profile, or empty for a value type
 std::string MessageCaseDocument(const std::string& def, const std::string& data, std::string& type)
 {
-    const char* element_types[] = {"double", "single", "int8",  "uint8",   "int16",   "uint16", "int32",
+    const char* element_types[] = {"double", "single", "int8",   "uint8",  "int16",   "uint16",  "int32",
                                    "uint32", "int64",  "uint64", "string", "cdouble", "csingle", "bool"};
     if (def == "message")
     {
@@ -1825,8 +1870,8 @@ TEST(JsonCodecStandardCases, Values)
         GTEST_SKIP() << "set ROBOTRACONTEUR_JSON_STANDARD_TESTS_DIR to run the cases of the standard";
     }
     // The groups for primitive types, and enums with an enum of the test service definition
-    const char* names[] = {"double", "single", "int8",  "uint8",   "int16",   "uint16",   "int32",
-                           "uint32", "int64",  "uint64", "bool",   "cdouble", "csingle", "enumValue"};
+    const char* names[] = {"double", "single", "int8",   "uint8", "int16",   "uint16",  "int32",
+                           "uint32", "int64",  "uint64", "bool",  "cdouble", "csingle", "enumValue"};
     std::set<std::string> defs(names, names + sizeof(names) / sizeof(names[0]));
     CaseCounts counts;
     RunCaseFile("values.json", defs, counts);

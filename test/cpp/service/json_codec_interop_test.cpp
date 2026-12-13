@@ -88,8 +88,7 @@ TEST(JsonCodecInterop, Pods)
         testpod1 p;
         ServiceTest2_fill_testpod1(p, 563921043);
         RR_INTRUSIVE_PTR<MessageElement> el = CreateMessageElement("value", PodStub_PackPodToArray(p));
-        RR_INTRUSIVE_PTR<MessageElement> el2 =
-            RoundTrip(c, el, "com.robotraconteur.testing.TestService3.testpod1", j);
+        RR_INTRUSIVE_PTR<MessageElement> el2 = RoundTrip(c, el, "com.robotraconteur.testing.TestService3.testpod1", j);
         testpod1 p2;
         PodStub_UnpackPodFromArray(p2, el2->CastDataToNestedList(DataTypes_pod_array_t));
         ServiceTest2_verify_testpod1(p2, 563921043);
@@ -120,11 +119,10 @@ TEST(JsonCodecInterop, NamedArrays)
         transform t;
         ServiceTest2_fill_transform(t, 74);
         RR_INTRUSIVE_PTR<MessageElement> el = CreateMessageElement("value", NamedArrayStub_PackNamedArrayToArray(t));
-        RR_INTRUSIVE_PTR<MessageElement> el2 =
-            RoundTrip(c, el, "com.robotraconteur.testing.TestService3.transform", j);
-        ServiceTest2_verify_transform(
-            NamedArrayStub_UnpackNamedArrayFromArray<transform>(el2->CastDataToNestedList(DataTypes_namedarray_array_t)),
-            74);
+        RR_INTRUSIVE_PTR<MessageElement> el2 = RoundTrip(c, el, "com.robotraconteur.testing.TestService3.transform", j);
+        ServiceTest2_verify_transform(NamedArrayStub_UnpackNamedArrayFromArray<transform>(
+                                          el2->CastDataToNestedList(DataTypes_namedarray_array_t)),
+                                      74);
         if (!b64)
         {
             EXPECT_NE(std::string::npos, j.find("\"rotation\":{\"q0\":")) << j;
