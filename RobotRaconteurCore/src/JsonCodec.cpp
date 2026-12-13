@@ -3613,6 +3613,15 @@ RR_INTRUSIVE_PTR<MessageElement> JsonCodec::DecodeValue(std::istream& in, boost:
     return DecodeValue(boost::string_ref(s), type, element_name);
 }
 
+// Unpacked values
+
+RR_SHARED_PTR<RobotRaconteurNode> JsonCodec::GetPackingNode() const
+{
+    if (impl->node)
+        return impl->node;
+    return RobotRaconteurNode::sp();
+}
+
 // Messages
 
 namespace

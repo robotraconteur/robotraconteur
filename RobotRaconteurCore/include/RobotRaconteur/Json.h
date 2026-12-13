@@ -24,6 +24,7 @@
 #pragma once
 
 #include "RobotRaconteur/Message.h"
+#include "RobotRaconteur/DataTypesPacking.h"
 #include "RobotRaconteur/ServiceDefinition.h"
 #include <iosfwd>
 
@@ -46,7 +47,9 @@ class JsonCodec_impl;
  * Robot Raconteur Core, the generated code, and the language bindings lay them out. A value
  * decoded from JSON can be unpacked with RobotRaconteurNode::UnpackStructure(),
  * RobotRaconteurNode::UnpackVarType(), or a language binding, and a value packed by any of
- * these can be encoded to JSON. The codec uses service definitions instead of generated code
+ * these can be encoded to JSON. The template overloads that take or return RR_INTRUSIVE_PTR<T> pack and
+ * unpack with the node as generated code does, so that unpacked values, such as generated
+ * structures, can be used directly. The codec uses service definitions instead of generated code
  * to find the types of values. Service definitions are taken from, in order of precedence:
  * the `$robotraconteur-robdef` of the document being decoded, the definitions added with
  * AddServiceDefinition(), and the service types registered with the node, if a node is given.
@@ -200,6 +203,101 @@ class ROBOTRACONTEUR_CORE_API JsonCodec
     RR_INTRUSIVE_PTR<MessageElement> DecodeValue(std::istream& in, boost::string_ref type,
                                                  boost::string_ref element_name = "value");
 
+    /**
+     * @brief Encode an unpacked value as a JSON document
+     *
+     * The value is packed with RobotRaconteurNode::PackAnyType(), as generated code packs it,
+     * and encoded as type. T may be RRValue, a generated structure, or a container such as
+     * RRList<RRArray<double> >. Structures, pods, and namedarrays need their service type
+     * registered with the node: the node given to the constructor, or the singleton node
+     * RobotRaconteurNode::s() if none was given. Scalars of numbers are passed as arrays of
+     * length 1, scalars of pods and namedarrays as RRPodArray and RRNamedArray of length 1, and
+     * strings as RRArray<char>. A null value is encoded as null.
+     *
+     * @param value The value
+     * @param type The type of the value as a type string, with named types fully qualified
+     * @return std::string The JSON document
+     */
+    template <typename T>
+    std::string EncodeDocument(const RR_INTRUSIVE_PTR<T>& value, boost::string_ref type)
+    {
+        return EncodeDocument(PackValue(value), type);
+    }
+    /** @brief Encode an unpacked value as a JSON document, writing to a stream */
+    template <typename T>
+    void EncodeDocument(std::ostream& out, const RR_INTRUSIVE_PTR<T>& value, boost::string_ref type)
+    {
+        EncodeDocument(out, PackValue(value), type);
+    }
+
+    /**
+     * @brief Encode an unpacked value as JSON, without the document root
+     *
+     * The value is packed as described for EncodeDocument(const RR_INTRUSIVE_PTR<T>&, boost::string_ref).
+     *
+     * @param value The value
+     * @param type The type of the value
+     * @return std::string The JSON value
+     */
+    template <typename T>
+    std::string EncodeValue(const RR_INTRUSIVE_PTR<T>& value, boost::string_ref type)
+    {
+        return EncodeValue(PackValue(value), type);
+    }
+    /** @brief Encode an unpacked value as JSON without the document root, writing to a stream */
+    template <typename T>
+    void EncodeValue(std::ostream& out, const RR_INTRUSIVE_PTR<T>& value, boost::string_ref type)
+    {
+        EncodeValue(out, PackValue(value), type);
+    }
+
+    /**
+     * @brief Decode a JSON document to an unpacked value
+     *
+     * The value is unpacked with RobotRaconteurNode::UnpackAnyType(), using the node described for
+     * EncodeDocument(const RR_INTRUSIVE_PTR<T>&, boost::string_ref). Scalars are returned as arrays
+     * of length 1, as they are passed to EncodeDocument(). Use RRValue for T to get the value
+     * without a cast to a specific type.
+     *
+     * @tparam T The type of the returned value, such as RRArray<double> or a generated structure
+     * @param json The JSON document
+     * @param type_out The type of the value, from the document root `$type`
+     * @return RR_INTRUSIVE_PTR<T> The value, or null for a null value
+     */
+    template <typename T>
+    RR_INTRUSIVE_PTR<T> DecodeDocument(boost::string_ref json, std::string& type_out)
+    {
+        return UnpackValue<T>(DecodeDocument(json, type_out, "value"));
+    }
+    /** @brief Decode a JSON document to an unpacked value, reading from a stream */
+    template <typename T>
+    RR_INTRUSIVE_PTR<T> DecodeDocument(std::istream& in, std::string& type_out)
+    {
+        return UnpackValue<T>(DecodeDocument(in, type_out, "value"));
+    }
+
+    /**
+     * @brief Decode a JSON value of a known type to an unpacked value, without the document root
+     *
+     * The value is unpacked as described for DecodeDocument<T>().
+     *
+     * @tparam T The type of the returned value
+     * @param json The value in plain form or as an envelope
+     * @param type The type of the value
+     * @return RR_INTRUSIVE_PTR<T> The value, or null for a null value
+     */
+    template <typename T>
+    RR_INTRUSIVE_PTR<T> DecodeValue(boost::string_ref json, boost::string_ref type)
+    {
+        return UnpackValue<T>(DecodeValue(json, type, "value"));
+    }
+    /** @brief Decode a JSON value of a known type to an unpacked value, reading from a stream */
+    template <typename T>
+    RR_INTRUSIVE_PTR<T> DecodeValue(std::istream& in, boost::string_ref type)
+    {
+        return UnpackValue<T>(DecodeValue(in, type, "value"));
+    }
+
     /** @brief Encode a message as a JSON document with `$type` `$message` */
     std::string EncodeMessage(const RR_INTRUSIVE_PTR<Message>& m);
     /** @brief Encode a message as a JSON document, writing to a stream */
@@ -227,6 +325,23 @@ class ROBOTRACONTEUR_CORE_API JsonCodec
     RR_INTRUSIVE_PTR<MessageElement> DecodeMessageElement(std::istream& in);
 
   private:
+    // The node used to pack and unpack values: the node given to the constructor, or the singleton node
+    RR_SHARED_PTR<RobotRaconteurNode> GetPackingNode() const;
+
+    template <typename T>
+    RR_INTRUSIVE_PTR<MessageElement> PackValue(const RR_INTRUSIVE_PTR<T>& value)
+    {
+        RR_SHARED_PTR<RobotRaconteurNode> node = GetPackingNode();
+        return CreateMessageElement("value", detail::packing::PackAnyType<RR_INTRUSIVE_PTR<T> >(value, node.get()));
+    }
+
+    template <typename T>
+    RR_INTRUSIVE_PTR<T> UnpackValue(const RR_INTRUSIVE_PTR<MessageElement>& el)
+    {
+        RR_SHARED_PTR<RobotRaconteurNode> node = GetPackingNode();
+        return detail::packing::UnpackAnyType<RR_INTRUSIVE_PTR<T> >(el, node.get());
+    }
+
     RR_SHARED_PTR<detail::JsonCodec_impl> impl;
 };
 
