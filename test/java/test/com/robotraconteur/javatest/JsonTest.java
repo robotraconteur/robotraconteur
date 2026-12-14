@@ -24,7 +24,9 @@ public class JsonTest
             RRAssert.areEqual(j, "[1.0,2.5]");
             RRAssert.isTrue(Arrays.equals(d, codec.<double[]>decodeValue(j, "double[]")));
 
-            String s = "hello é";
+            // BMP only: Java packs strings with GetStringUTFChars (modified UTF-8), which cannot carry characters
+            // outside the BMP
+            String s = "hello \u00e9 \u65e5\u672c";
             RRAssert.areEqual(codec.<String>decodeValue(codec.encodeValue(s, "string"), "string"), s);
 
             List<String> l = new ArrayList<String>(Arrays.asList("a", "b"));

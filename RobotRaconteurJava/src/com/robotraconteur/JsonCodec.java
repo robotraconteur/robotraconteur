@@ -228,8 +228,7 @@ public class JsonCodec
      * @param type the type of the value as a type string, with named types fully qualified
      * @return the value
      */
-    @SuppressWarnings("unchecked")
-    public <T> T decodeValue(String json, String type)
+    @SuppressWarnings("unchecked") public <T> T decodeValue(String json, String type)
     {
         return (T)node.unpackVarTypeDispose(innercodec.decodeValue(json, type));
     }
@@ -261,8 +260,7 @@ public class JsonCodec
      * @param json the JSON document
      * @return the value and its type
      */
-    @SuppressWarnings("unchecked")
-    public <T> Document<T> decodeDocument(String json)
+    @SuppressWarnings("unchecked") public <T> Document<T> decodeDocument(String json)
     {
         WrappedJsonDecodedDocument doc = innercodec.decodeDocument(json);
         try

@@ -46,12 +46,13 @@ _ns = "experimental.json_py_test"
 
 
 @pytest.fixture
-def node():
+def node(request):
+    # addfinalizer, not yield: the pytest of older platforms does not support yield fixtures
     n = RR.RobotRaconteurNode()
     n.Init()
     n.RegisterServiceType(_robdef)
-    yield n
-    n.Shutdown()
+    request.addfinalizer(n.Shutdown)
+    return n
 
 
 def _roundtrip(node, value, type1):
@@ -98,8 +99,10 @@ def test_json_numbers(node):
 
 
 def test_json_strings_containers(node):
-    j, v2, _ = _roundtrip(node, "hello é", "string")
-    assert v2 == "hello é"
+    # Non-ASCII text, as UTF-8 JSON
+    s = u"hello \u00e9 \u65e5\u672c"
+    j, v2, _ = _roundtrip(node, s, "string")
+    assert v2 == s
 
     _, v2, _ = _roundtrip(node, ["a", "b"], "string{list}")
     assert v2 == ["a", "b"]

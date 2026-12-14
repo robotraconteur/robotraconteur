@@ -32,6 +32,81 @@
 
 // The language wrappers provide JsonCodec, which wraps WrappedJsonCodec and packs and unpacks
 // values, as Pipe wraps WrappedPipeClient
+// JsonText: the JSON text returned by the codec, a std::string of UTF-8. Python and Go use the
+// std::string typemaps. C# and Java take it as UTF-8 bytes: their default string typemaps use the
+// ANSI code page (C# on Windows) or modified UTF-8 (Java).
+%{
+namespace RobotRaconteur
+{
+typedef std::string JsonText;
+}
+%}
+namespace RobotRaconteur
+{
+typedef std::string JsonText;
+}
+
+#if defined(SWIGCSHARP)
+
+%{
+extern "C" SWIGEXPORT int SWIGSTDCALL RobotRaconteur_JsonTextSize(void* p)
+{
+    return static_cast<int>(static_cast<std::string*>(p)->size());
+}
+extern "C" SWIGEXPORT void SWIGSTDCALL RobotRaconteur_JsonTextCopy(void* p, unsigned char* buf)
+{
+    std::string* s = static_cast<std::string*>(p);
+    if (!s->empty())
+        memcpy(buf, s->data(), s->size());
+}
+extern "C" SWIGEXPORT void SWIGSTDCALL RobotRaconteur_JsonTextDelete(void* p) { delete static_cast<std::string*>(p); }
+%}
+
+%pragma(csharp) imclasscode=%{
+  [global::System.Runtime.InteropServices.DllImport("$dllimport", EntryPoint="RobotRaconteur_JsonTextSize")]
+  private static extern int JsonTextSize(global::System.IntPtr p);
+  [global::System.Runtime.InteropServices.DllImport("$dllimport", EntryPoint="RobotRaconteur_JsonTextCopy")]
+  private static extern void JsonTextCopy(global::System.IntPtr p, byte[] buf);
+  [global::System.Runtime.InteropServices.DllImport("$dllimport", EntryPoint="RobotRaconteur_JsonTextDelete")]
+  private static extern void JsonTextDelete(global::System.IntPtr p);
+
+  // Takes the std::string returned as JsonText, and frees it
+  public static string JsonTextToString(global::System.IntPtr p) {
+    if (p == global::System.IntPtr.Zero) return null;
+    try {
+      byte[] buf = new byte[JsonTextSize(p)];
+      if (buf.Length > 0) JsonTextCopy(p, buf);
+      return global::System.Text.Encoding.UTF8.GetString(buf);
+    } finally {
+      JsonTextDelete(p);
+    }
+  }
+%}
+
+%typemap(ctype) RobotRaconteur::JsonText "void *"
+%typemap(imtype) RobotRaconteur::JsonText "global::System.IntPtr"
+%typemap(cstype) RobotRaconteur::JsonText "string"
+%typemap(out) RobotRaconteur::JsonText %{ $result = new std::string($1); %}
+%typemap(csout, excode=SWIGEXCODE) RobotRaconteur::JsonText {
+    string ret = $imclassname.JsonTextToString($imcall);$excode
+    return ret;
+  }
+
+#elif defined(SWIGJAVA)
+
+%typemap(jni) RobotRaconteur::JsonText "jbyteArray"
+%typemap(jtype) RobotRaconteur::JsonText "byte[]"
+%typemap(jstype) RobotRaconteur::JsonText "String"
+%typemap(out) RobotRaconteur::JsonText
+%{ $result = jenv->NewByteArray(static_cast<jsize>($1.size()));
+   if ($result && !$1.empty())
+     jenv->SetByteArrayRegion($result, 0, static_cast<jsize>($1.size()), reinterpret_cast<const jbyte*>($1.data())); %}
+%typemap(javaout) RobotRaconteur::JsonText {
+    return new String($jnicall, java.nio.charset.StandardCharsets.UTF_8);
+  }
+
+#endif
+
 %rename(WrappedJsonCodec) RobotRaconteur::JsonCodec;
 %rename(WrappedJsonDecodedDocument) RobotRaconteur::JsonDecodedDocument;
 
@@ -70,14 +145,14 @@ class JsonCodec
     void SetEmbedServiceDefinitions(bool embed);
     bool GetEmbedServiceDefinitions() const;
 
-    std::string EncodeDocument(const boost::intrusive_ptr<RobotRaconteur::MessageElement>& el, boost::string_ref type);
-    std::string EncodeValue(const boost::intrusive_ptr<RobotRaconteur::MessageElement>& el, boost::string_ref type);
+    RobotRaconteur::JsonText EncodeDocument(const boost::intrusive_ptr<RobotRaconteur::MessageElement>& el, boost::string_ref type);
+    RobotRaconteur::JsonText EncodeValue(const boost::intrusive_ptr<RobotRaconteur::MessageElement>& el, boost::string_ref type);
     boost::intrusive_ptr<RobotRaconteur::MessageElement> DecodeValue(boost::string_ref json, boost::string_ref type,
                                                                      boost::string_ref element_name = "value");
 
-    std::string EncodeMessage(const boost::intrusive_ptr<RobotRaconteur::Message>& m);
-    std::string EncodeMessageEntry(const boost::intrusive_ptr<RobotRaconteur::MessageEntry>& m);
-    std::string EncodeMessageElement(const boost::intrusive_ptr<RobotRaconteur::MessageElement>& m);
+    RobotRaconteur::JsonText EncodeMessage(const boost::intrusive_ptr<RobotRaconteur::Message>& m);
+    RobotRaconteur::JsonText EncodeMessageEntry(const boost::intrusive_ptr<RobotRaconteur::MessageEntry>& m);
+    RobotRaconteur::JsonText EncodeMessageElement(const boost::intrusive_ptr<RobotRaconteur::MessageElement>& m);
     boost::intrusive_ptr<RobotRaconteur::Message> DecodeMessage(boost::string_ref json);
     boost::intrusive_ptr<RobotRaconteur::MessageEntry> DecodeMessageEntry(boost::string_ref json);
     boost::intrusive_ptr<RobotRaconteur::MessageElement> DecodeMessageElement(boost::string_ref json);
