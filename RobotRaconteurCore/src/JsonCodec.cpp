@@ -333,12 +333,16 @@ std::string DataTypeName(DataTypes t)
     }
 }
 
-uint64_t DimsProduct(const std::vector<int32_t>& dims)
+// Largest element count of an array or multidimarray, the range of a uint32 dimension
+const uint64_t MaxElementCount = 0xFFFFFFFFULL;
+
+// Multiplies count by dim, returning false instead if the product would exceed MaxElementCount
+bool MultiplyElementCount(uint64_t& count, uint64_t dim)
 {
-    uint64_t p = 1;
-    for (size_t i = 0; i < dims.size(); i++)
-        p *= static_cast<uint64_t>(dims[i]);
-    return p;
+    if (dim != 0 && count > MaxElementCount / dim)
+        return false;
+    count *= dim;
+    return true;
 }
 
 // Path tracking for error messages
@@ -420,6 +424,19 @@ class JsonCodecContext
     // Errors
 
     void Fail(const std::string& msg) const { throw InvalidArgumentException("JSON " + msg + " at " + path.str()); }
+
+    // Element count of the fixed dimensions declared by a type. Definitions can be embedded in an untrusted document,
+    // so the product is checked rather than left to wrap
+    uint64_t DeclaredCount(const std::vector<int32_t>& dims) const
+    {
+        uint64_t count = 1;
+        for (size_t i = 0; i < dims.size(); i++)
+        {
+            if (dims[i] < 0 || !MultiplyElementCount(count, static_cast<uint64_t>(dims[i])))
+                Fail("array dimensions product exceeds 4294967295");
+        }
+        return count;
+    }
 
     // Service definitions and types
 
@@ -710,7 +727,10 @@ class JsonCodecContext
         else
         {
             t2->ArrayVarLength = false;
-            t2->ArrayLength.push_back(static_cast<int32_t>(DimsProduct(t.ArrayLength)));
+            const uint64_t count = DeclaredCount(t.ArrayLength);
+            if (count > static_cast<uint64_t>(std::numeric_limits<int32_t>::max()))
+                Fail("flattened array length exceeds 2147483647");
+            t2->ArrayLength.push_back(static_cast<int32_t>(count));
         }
         return t2;
     }
@@ -1664,7 +1684,10 @@ class JsonCodecContext
             Fail("multidimarray dims must not be empty");
         count = 1;
         for (size_t i = 0; i < dims->size(); i++)
-            count *= (*dims)[i];
+        {
+            if (!MultiplyElementCount(count, (*dims)[i]))
+                Fail("multidimarray dims product exceeds 4294967295");
+        }
         if (!t.ArrayVarLength)
         {
             if (dims->size() != t.ArrayLength.size())
@@ -1823,7 +1846,7 @@ class JsonCodecContext
                 }
                 else
                 {
-                    if (a->size() != DimsProduct(ft.ArrayLength))
+                    if (a->size() != DeclaredCount(ft.ArrayLength))
                         Fail("pod multidimarray field length does not match dimensions");
                     w.begin_object();
                     w.key("dims");
@@ -1858,7 +1881,7 @@ class JsonCodecContext
                 }
                 else
                 {
-                    if (fa->Elements.size() != DimsProduct(ft.ArrayLength))
+                    if (fa->Elements.size() != DeclaredCount(ft.ArrayLength))
                         Fail("pod multidimarray field length does not match dimensions");
                     w.begin_object();
                     w.key("dims");
@@ -1892,7 +1915,7 @@ class JsonCodecContext
                 }
                 else
                 {
-                    if (count != DimsProduct(ft.ArrayLength))
+                    if (count != DeclaredCount(ft.ArrayLength))
                         Fail("pod multidimarray field length does not match dimensions");
                     w.begin_object();
                     w.key("dims");
@@ -1990,7 +2013,7 @@ class JsonCodecContext
             RR_SHARED_PTR<PropertyDefinition> pd = rr_cast<PropertyDefinition>(m);
             const TypeDefinition& ft = *pd->Type;
             w.key(pd->Name);
-            size_t count = ft.ArrayType == DataTypes_ArrayTypes_none ? 1 : DimsProduct(ft.ArrayLength);
+            size_t count = ft.ArrayType == DataTypes_ArrayTypes_none ? 1 : DeclaredCount(ft.ArrayLength);
             RR_SHARED_PTR<ServiceEntryDefinition> fe;
             if (ft.Type == DataTypes_namedtype_t)
                 fe = rr_cast<ServiceEntryDefinition>(Resolve(ft));
@@ -2270,8 +2293,7 @@ class JsonCodecContext
         count = 1;
         for (size_t i = 0; i < dims->size(); i++)
         {
-            count *= (*dims)[i];
-            if (count > 0xFFFFFFFFULL)
+            if (!MultiplyElementCount(count, (*dims)[i]))
                 Fail("multidimarray dims product exceeds 4294967295");
         }
         if (!t.ArrayVarLength)
@@ -2418,7 +2440,7 @@ class JsonCodecContext
     // flattened array alone. v is the plain value of the field. Returns the packed flat array.
     DataPtr ReadFixedMultiDimField(const JsonValue& v, const TypeDefinition& ft)
     {
-        uint64_t count = DimsProduct(ft.ArrayLength);
+        uint64_t count = DeclaredCount(ft.ArrayLength);
         if (v.is_object() && !IsEnvelope(v))
         {
             const JsonValue* av = NULL;
@@ -2564,7 +2586,7 @@ class JsonCodecContext
             }
             if (ft.ArrayType != DataTypes_ArrayTypes_array || ft.ArrayVarLength)
                 Fail("invalid namedarray field type");
-            size_t count = DimsProduct(ft.ArrayLength);
+            size_t count = DeclaredCount(ft.ArrayLength);
             if (!f->is_array())
                 Fail(std::string("expected array, found ") + JsonKindName(f->kind));
             if (f->items.size() != count)
