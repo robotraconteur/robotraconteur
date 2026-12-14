@@ -341,3 +341,9 @@ LIBGL
 ascontiguousarray
 wxyz
 cpython
+defv
+foob
+fooba
+getx
+vvnull
+xcodec
