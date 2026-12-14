@@ -1,11 +1,13 @@
 # List of sources to use as dependencies for SWIG generation
 set(RobotRaconteur_SWIG_sources
     ${CMAKE_CURRENT_LIST_DIR}/AsyncHandlerDirector.i
+    ${CMAKE_CURRENT_LIST_DIR}/boost_string_ref.i
     ${CMAKE_CURRENT_LIST_DIR}/Client.i
     ${CMAKE_CURRENT_LIST_DIR}/CommonInclude.i
     ${CMAKE_CURRENT_LIST_DIR}/DataTypes.i
     ${CMAKE_CURRENT_LIST_DIR}/Discovery.i
     ${CMAKE_CURRENT_LIST_DIR}/HardwareTransport.i
+    ${CMAKE_CURRENT_LIST_DIR}/Json.i
     ${CMAKE_CURRENT_LIST_DIR}/LocalTransport.i
     ${CMAKE_CURRENT_LIST_DIR}/MemoryMember.i
     ${CMAKE_CURRENT_LIST_DIR}/Message.i

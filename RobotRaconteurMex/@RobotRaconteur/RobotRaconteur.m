@@ -77,6 +77,8 @@ classdef RobotRaconteur
                'SubscribeServiceByType', 'SubscribeServiceInfo2', ...
                'SubscribeService', 'GetServiceType', ...
                'GetRegisteredServiceTypes', 'RegisterServiceType', ...
+               'JsonEncodeValue', 'JsonDecodeValue', 'JsonEncodeDocument', ...
+               'JsonDecodeDocument', ...
                'StartLocalClient', 'StartLocalServer', 'StartTcpServer', ...
                'StartTcpServerPortSharer', 'GetTcpListenPort', ...
                'IsTcpPortSharerRunning', 'LoadTlsNodeCertificate', ...
@@ -1010,6 +1012,124 @@ classdef RobotRaconteur
         %   See also RobotRaconteur.RegisterService
         %   RobotRaconteur.GetRegisteredServiceTypes RobotRaconteur.GetServiceType
 			RobotRaconteurMex('RegisterServiceType',typestring);
+		end
+
+		function json=JsonEncodeValue(value,type,options)
+        % RobotRaconteur.JsonEncodeValue Encode a value as JSON, without the
+        % document root
+        %   json = RobotRaconteur.JsonEncodeValue(value, type) encodes value as
+        %   JSON. type is the Robot Raconteur type of the value as a type string,
+        %   with named types fully qualified, for example 'double[]' or
+        %   'experimental.my_service.MyStructure{list}'. The value is converted as
+        %   it is for a property of that type. Use for values whose type is known
+        %   to the reader.
+        %
+        %   json = RobotRaconteur.JsonEncodeValue(value, type, options) also sets
+        %   the options. options is a struct with any of the fields:
+        %
+        %     client                         a client object reference. The
+        %                                    service types it pulled are used
+        %                                    to find named types
+        %     indent                         -1 (default) for one line, 0 or more
+        %                                    for one element per line, indented
+        %                                    by that many spaces
+        %     use_base64                     true to write numeric arrays as
+        %                                    $b64value
+        %     base64_array_length_threshold  write arrays longer than this as
+        %                                    $b64value. -1 (default) disables
+        %     embed_service_definitions      ignored by JsonEncodeValue
+        %
+        %   Named types must be registered with RobotRaconteur.RegisterServiceType,
+        %   or pulled by options.client.
+        %
+        %   Example:
+        %
+        %       json = RobotRaconteur.JsonEncodeValue([1;2;3], 'double[]');
+        %       c = RobotRaconteur.ConnectService('rr+tcp://localhost:2354?service=Create');
+        %       json = RobotRaconteur.JsonEncodeValue(s, 'experimental.create3.CreateState', struct('client', c));
+        %
+        %   See also RobotRaconteur.JsonDecodeValue RobotRaconteur.JsonEncodeDocument
+			if (nargin < 3)
+				json=RobotRaconteurMex('JsonEncodeValue',value,type);
+			else
+				json=RobotRaconteurMex('JsonEncodeValue',value,type,RobotRaconteur.JsonOptions(options));
+			end
+		end
+
+		function value=JsonDecodeValue(json,type,options)
+        % RobotRaconteur.JsonDecodeValue Decode a JSON value of a known type,
+        % without the document root
+        %   value = RobotRaconteur.JsonDecodeValue(json, type) decodes json to a
+        %   value of type. type is the Robot Raconteur type of the value as a type
+        %   string, with named types fully qualified. The value is returned as it
+        %   is for a property of that type.
+        %
+        %   value = RobotRaconteur.JsonDecodeValue(json, type, options) also sets
+        %   the options, as for RobotRaconteur.JsonEncodeValue. Use options.client
+        %   to find named types pulled by a client.
+        %
+        %   See also RobotRaconteur.JsonEncodeValue RobotRaconteur.JsonDecodeDocument
+			if (nargin < 3)
+				value=RobotRaconteurMex('JsonDecodeValue',json,type);
+			else
+				value=RobotRaconteurMex('JsonDecodeValue',json,type,RobotRaconteur.JsonOptions(options));
+			end
+		end
+
+		function json=JsonEncodeDocument(value,type,options)
+        % RobotRaconteur.JsonEncodeDocument Encode a value as a JSON document
+        %   json = RobotRaconteur.JsonEncodeDocument(value, type) encodes value as
+        %   a JSON document. The document root states the type, so
+        %   RobotRaconteur.JsonDecodeDocument does not need it.
+        %
+        %   json = RobotRaconteur.JsonEncodeDocument(value, type, options) also
+        %   sets the options, as for RobotRaconteur.JsonEncodeValue. With
+        %   options.embed_service_definitions true, the document includes the
+        %   service definitions it uses.
+        %
+        %   See also RobotRaconteur.JsonDecodeDocument RobotRaconteur.JsonEncodeValue
+			if (nargin < 3)
+				json=RobotRaconteurMex('JsonEncodeDocument',value,type);
+			else
+				json=RobotRaconteurMex('JsonEncodeDocument',value,type,RobotRaconteur.JsonOptions(options));
+			end
+		end
+
+		function [value,type]=JsonDecodeDocument(json,options)
+        % RobotRaconteur.JsonDecodeDocument Decode a JSON document
+        %   [value, type] = RobotRaconteur.JsonDecodeDocument(json) decodes a JSON
+        %   document to its value, and returns the type stated by the document.
+        %   Named types must be registered with RobotRaconteur.RegisterServiceType.
+        %
+        %   [value, type] = RobotRaconteur.JsonDecodeDocument(json, options) also
+        %   sets the options, as for RobotRaconteur.JsonEncodeValue. Use
+        %   options.client to find named types pulled by a client.
+        %
+        %   See also RobotRaconteur.JsonEncodeDocument RobotRaconteur.JsonDecodeValue
+			if (nargin < 2)
+				[value,type]=RobotRaconteurMex('JsonDecodeDocument',json);
+			else
+				[value,type]=RobotRaconteurMex('JsonDecodeDocument',json,RobotRaconteur.JsonOptions(options));
+			end
+		end
+
+		function options=JsonOptions(options)
+        % RobotRaconteur.JsonOptions Convert JSON options for the native module
+        %   Used by the Json functions: replaces options.client, a client
+        %   object reference, with its stub reference.
+			if (~isstruct(options) || numel(options) ~= 1)
+				error('RobotRaconteur:InvalidArgument','JSON options must be a struct');
+			end
+			if (isfield(options,'client'))
+				c=options.client;
+				options=rmfield(options,'client');
+				if (~isempty(c))
+					if (~isa(c,'RobotRaconteurObject'))
+						error('RobotRaconteur:InvalidArgument','JSON option client must be a Robot Raconteur client object');
+					end
+					options.client_stub=rrclientid(c);
+				end
+			end
 		end
 
 		function StartLocalClient(nodeid)

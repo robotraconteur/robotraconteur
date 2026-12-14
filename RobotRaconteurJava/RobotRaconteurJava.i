@@ -196,6 +196,7 @@ class RRNativeObjectHeapSupport
 %include "NodeDirectories.i";
 
 %include "RobotRaconteurJavaNode.i";
+%include "Json.i"
 
 
 //%include "Android.i"

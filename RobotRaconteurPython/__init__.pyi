@@ -12,6 +12,7 @@ from .RobotRaconteurPythonError import *
 from .RobotRaconteurPythonUtil import (
     BroadcastDownsamplerStep as BroadcastDownsamplerStep,
     ClientNodeSetup as ClientNodeSetup,
+    JsonCodec as JsonCodec,
     NodeInfo2 as NodeInfo2,
     Pipe as Pipe,
     PipeBroadcaster as PipeBroadcaster,

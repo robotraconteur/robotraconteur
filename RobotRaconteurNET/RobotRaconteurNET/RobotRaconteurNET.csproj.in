@@ -62,6 +62,9 @@
     <Compile Include="$(RRSourceDir)\Util.cs" >
 		<Link>Util.cs</Link>
 	</Compile>
+    <Compile Include="$(RRSourceDir)\Json.cs" >
+		<Link>Json.cs</Link>
+	</Compile>
     <Compile Include="$(RRSourceDir)\Service.cs" >
 		<Link>Service.cs</Link>
 	</Compile>
