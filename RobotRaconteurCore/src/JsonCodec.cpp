@@ -712,7 +712,7 @@ class JsonCodecContext
         return t2;
     }
 
-    RR_SHARED_PTR<TypeDefinition> FlatArrayType(const TypeDefinition& t, bool var_length)
+    RR_SHARED_PTR<TypeDefinition> FlatArrayType(const TypeDefinition& t, bool var_length) const
     {
         RR_SHARED_PTR<TypeDefinition> t2 = t.Clone();
         t2->member = t.member;
