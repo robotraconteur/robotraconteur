@@ -555,6 +555,66 @@ class Program
             return;
         }
 
+        if (command == "managed")
+        {
+            // ManagedTransport wrapper test. With no further arguments, checks argument validation
+            // and CreateFromEnvironment. With "<broker socket> <scheme> <server nodename>", runs the
+            // full service test against a test server attached to an external broker.
+            RobotRaconteurNode.s.SetLogLevelFromEnvVariable();
+            string[][] bad_schemes = { new string[] {}, new string[] { "Bad Scheme" }, new string[] { "rr+tcp" },
+                                       new string[] { "rr+a", "rr+a" } };
+            foreach (var s in bad_schemes)
+            {
+                try
+                {
+                    var t = new ManagedTransport(RobotRaconteurNode.s, "/nonexistent/broker.sock", new vectorstring(s));
+                    t.Start();
+                    throw new Exception("ManagedTransport accepted invalid schemes");
+                }
+                catch (ArgumentException)
+                {}
+            }
+            if (Environment.GetEnvironmentVariable("ROBOTRACONTEUR_MANAGED_BROKERS") == null &&
+                ManagedTransport.CreateFromEnvironment(RobotRaconteurNode.s).Count != 0)
+            {
+                throw new Exception("CreateFromEnvironment returned transports");
+            }
+
+            if (args.Length >= 4)
+            {
+                RobotRaconteurNode.s.RegisterServiceType(
+                    new com.robotraconteur.testing.TestService1.com__robotraconteur__testing__TestService1Factory());
+                RobotRaconteurNode.s.RegisterServiceType(
+                    new com.robotraconteur.testing.TestService2.com__robotraconteur__testing__TestService2Factory());
+                RobotRaconteurNode.s.RegisterServiceType(
+                    new com.robotraconteur.testing.TestService3.com__robotraconteur__testing__TestService3Factory());
+                RobotRaconteurNode.s.RegisterServiceType(
+                    new com.robotraconteur.testing.TestService5.com__robotraconteur__testing__TestService5Factory());
+                var opts = new map_strstr();
+                opts["role"] = "client";
+                var t = new ManagedTransport(RobotRaconteurNode.s, args[1], new vectorstring(new string[] { args[2] }),
+                                             opts);
+                RobotRaconteurNode.s.RegisterTransport(t);
+                t.Start();
+                if (!t.IsBrokerConnected())
+                    throw new Exception("ManagedTransport not connected to broker");
+                string url = args[2] + ":///?nodename=" + args[3] + "&service=RobotRaconteurTestService";
+                var stest = new ServiceTestClient();
+                stest.RunFullTest(url, url + "_auth");
+
+                object o = RobotRaconteurNode.s.ConnectService(url);
+                if (!t.IsSecurePeerIdentityVerified(o))
+                    throw new Exception("Managed peer identity not verified");
+                Console.WriteLine("Managed peer: " + t.GetSecurePeerIdentity(o) + " " +
+                                  t.GetConnectionAttributes(o)["mode"]);
+                RobotRaconteurNode.s.DisconnectService(o);
+                t.Close();
+            }
+            RobotRaconteurNode.s.Shutdown();
+            Console.WriteLine("Managed test completed");
+            return;
+        }
+
         if (command == "loopback2")
         {
 
