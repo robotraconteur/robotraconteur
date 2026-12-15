@@ -477,22 +477,6 @@ TEST(ManagedTransport, DirectTickets)
     EXPECT_TRUE(WaitFor([&] { return !FileExists(addr4); }, 15000));
 }
 
-TEST(ManagedTransport, SingleRoundTripRace)
-{
-    TestBrokerPolicy policy;
-    policy.single_round_trip_delay_ms = 150;
-    BrokerFixture b(policy);
-    ManagedServer server(b.broker->control_path, "rr+workers", "managed_server");
-    ManagedClient client;
-    RR_SHARED_PTR<ManagedTransport> ct = client.Attach(b.broker->control_path, "rr+workers");
-
-    // The broker answers before the server listens. The client retries until the listener appears.
-    RR_SHARED_PTR<testroot> obj =
-        client.Connect("rr+workers:///?nodename=managed_server&service=RobotRaconteurTestService");
-    EXPECT_DOUBLE_EQ(obj->func3(1, 2), 3);
-    EXPECT_EQ(ct->GetConnectionAttributes(obj)["mode"], "direct");
-}
-
 TEST(ManagedTransport, FallbackWhenNoListener)
 {
     TestBrokerPolicy policy;

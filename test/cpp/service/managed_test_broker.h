@@ -40,9 +40,6 @@ struct TestBrokerPolicy
     bool close_direct_on_broker_loss = false;
     bool exclusive = false;
     bool attest_verified = true;
-    // >= 0: pick the direct listen name and answer the client before telling the server, delaying the
-    // server by this many ms
-    int32_t single_round_trip_delay_ms = -1;
     // Direct mode answers with an address nobody listens on (fallback test)
     bool bogus_direct_address = false;
     // If not empty, assign NodeNames "<prefix><n>" to members that do not request one
@@ -791,23 +788,6 @@ inline void TestBroker::HandleRequest(const RR_SHARED_PTR<TestBrokerMember>& m,
             {
                 mtu::AddString(ret, "address", listen_dir + "/nobody-listens.sock");
                 m->Send(ret);
-                return;
-            }
-
-            if (policy.single_round_trip_delay_ms >= 0)
-            {
-                // The broker picks the listen name and answers the requester before the target listens
-                std::string name = node->GetRandomString(16) + ".sock";
-                mtu::AddString(inc, "listen_name", name);
-                mtu::AddString(ret, "address", listen_dir + "/" + name);
-                m->Send(ret);
-                RR_SHARED_PTR<boost::asio::deadline_timer> t(
-                    new boost::asio::deadline_timer(node->GetThreadPool()->get_io_context()));
-                t->expires_from_now(boost::posix_time::milliseconds(policy.single_round_trip_delay_ms));
-                t->async_wait([t, target, inc](const boost::system::error_code&) {
-                    target->AsyncTransaction(inc, [](const RR_INTRUSIVE_PTR<MessageEntry>&,
-                                                     const RR_SHARED_PTR<RobotRaconteurException>&) {});
-                });
                 return;
             }
 

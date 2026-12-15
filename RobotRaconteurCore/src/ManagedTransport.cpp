@@ -2321,14 +2321,6 @@ RR_INTRUSIVE_PTR<MessageEntry> ManagedTransportImpl::Inbound_Request(const RR_IN
             return ret;
         }
 
-        // Optional broker-chosen name, used for single round trip setup
-        std::string listen_name = GetString(request, "listen_name");
-        if (!listen_name.empty() &&
-            !boost::regex_match(listen_name, boost::regex("^[A-Za-z0-9_\\-]{1,32}\\.sock$")))
-        {
-            throw ProtocolException("ManagedTransport invalid listen_name");
-        }
-
         std::string path;
         sockaddr_un empty_sockaddr = {};
         for (int tries = 0;; tries++)
@@ -2336,7 +2328,7 @@ RR_INTRUSIVE_PTR<MessageEntry> ManagedTransportImpl::Inbound_Request(const RR_IN
             path = listen_dir;
             if (!boost::ends_with(path, "/") && !boost::ends_with(path, "\\"))
                 path += ROBOTRACONTEUR_PATHSEP;
-            path += listen_name.empty() ? (n->GetRandomString(16) + ".sock") : listen_name;
+            path += n->GetRandomString(16) + ".sock";
             if (path.size() > (sizeof(empty_sockaddr.sun_path) - 1))
                 throw SystemResourceException("ManagedTransport listen path exceeds UNIX_PATH_MAX");
 
