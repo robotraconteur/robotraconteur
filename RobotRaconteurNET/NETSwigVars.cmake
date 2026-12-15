@@ -18,6 +18,7 @@ set(${CMAKE_CURRENT_LIST_DIR}/NET_SWIG_sources
     ${CMAKE_CURRENT_LIST_DIR}/HardwareTransportNET.i
     ${CMAKE_CURRENT_LIST_DIR}/LocalTransportNET.i
     ${CMAKE_CURRENT_LIST_DIR}/NETExceptionTypemaps.i
+    ${CMAKE_CURRENT_LIST_DIR}/NETStringTypemaps.i
     ${CMAKE_CURRENT_LIST_DIR}/NETTypemaps.i
     ${CMAKE_CURRENT_LIST_DIR}/MessageNET.i
     ${CMAKE_CURRENT_LIST_DIR}/NodeIDNET.i

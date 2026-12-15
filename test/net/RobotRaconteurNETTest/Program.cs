@@ -433,8 +433,9 @@ class Program
                 RRAssert.AreEqual(j, "[1.0,2.5]");
                 RRAssert.IsTrue(d.SequenceEqual(codec.DecodeValue<double[]>(j, "double[]")));
 
-                // ASCII only: on Windows the .NET string packer marshals with the ANSI code page
-                string su = "hello world";
+                // Non-ASCII text, including a character outside the BMP: string values cross as UTF-8,
+                // not in the ANSI code page
+                string su = "hello \u00e9 \u65e5\u672c \U0001F600";
                 RRAssert.AreEqual(codec.DecodeValue<string>(codec.EncodeValue(su, "string"), "string"), su);
                 string su_type;
                 RRAssert.AreEqual(codec.DecodeDocument<string>(codec.EncodeDocument(su, "string"), out su_type), su);

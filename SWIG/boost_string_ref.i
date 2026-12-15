@@ -68,71 +68,10 @@ class string_ref;
     $1 = SWIG_CheckState(res);
 }
 
-#elif defined(SWIGCSHARP)
+#elif defined(SWIGCSHARP) || defined(SWIGJAVA)
 
-// The string crosses as UTF-8 bytes with a terminating NUL: the default string marshaling uses the
-// ANSI code page on Windows
-%typemap(ctype) boost::string_ref, const boost::string_ref& "const char *"
-%typemap(imtype) boost::string_ref, const boost::string_ref& "byte[]"
-%typemap(cstype) boost::string_ref, const boost::string_ref& "string"
-%typemap(csin) boost::string_ref, const boost::string_ref&
-    "($csinput == null ? null : global::System.Text.Encoding.UTF8.GetBytes($csinput + \"\\0\"))"
-%typemap(typecheck) boost::string_ref, const boost::string_ref& = char *;
-
-%typemap(in, canthrow=1) boost::string_ref (std::string temp)
-%{ if (!$input) {
-    SWIG_CSharpSetPendingExceptionArgument(SWIG_CSharpArgumentNullException, "null string", 0);
-    return $null;
-   }
-   temp.assign($input);
-   $1 = boost::string_ref(temp); %}
-
-%typemap(in, canthrow=1) const boost::string_ref& (std::string temp, boost::string_ref temp_ref)
-%{ if (!$input) {
-    SWIG_CSharpSetPendingExceptionArgument(SWIG_CSharpArgumentNullException, "null string", 0);
-    return $null;
-   }
-   temp.assign($input);
-   temp_ref = boost::string_ref(temp);
-   $1 = &temp_ref; %}
-
-#elif defined(SWIGJAVA)
-
-// The string crosses as UTF-8 bytes: GetStringUTFChars gives modified UTF-8, which encodes
-// characters outside the BMP as surrogate pairs
-%typemap(jni) boost::string_ref, const boost::string_ref& "jbyteArray"
-%typemap(jtype) boost::string_ref, const boost::string_ref& "byte[]"
-%typemap(jstype) boost::string_ref, const boost::string_ref& "String"
-%typemap(javain) boost::string_ref, const boost::string_ref&
-    "($javainput == null ? null : $javainput.getBytes(java.nio.charset.StandardCharsets.UTF_8))"
-%typemap(typecheck) boost::string_ref, const boost::string_ref& = char *;
-
-%typemap(in) boost::string_ref (std::string temp)
-%{ if(!$input) {
-     SWIG_JavaThrowException(jenv, SWIG_JavaNullPointerException, "null string");
-     return $null;
-   }
-   {
-     jsize $1_n = jenv->GetArrayLength($input);
-     temp.resize($1_n);
-     if ($1_n > 0)
-       jenv->GetByteArrayRegion($input, 0, $1_n, reinterpret_cast<jbyte*>(&temp[0]));
-   }
-   $1 = boost::string_ref(temp); %}
-
-%typemap(in) const boost::string_ref& (std::string temp, boost::string_ref temp_ref)
-%{ if(!$input) {
-     SWIG_JavaThrowException(jenv, SWIG_JavaNullPointerException, "null string");
-     return $null;
-   }
-   {
-     jsize $1_n = jenv->GetArrayLength($input);
-     temp.resize($1_n);
-     if ($1_n > 0)
-       jenv->GetByteArrayRegion($input, 0, $1_n, reinterpret_cast<jbyte*>(&temp[0]));
-   }
-   temp_ref = boost::string_ref(temp);
-   $1 = &temp_ref; %}
+// The C# and Java typemaps are in RobotRaconteurNET/NETStringTypemaps.i and
+// RobotRaconteurJava/JavaStringTypemaps.i
 
 #elif defined(SWIGGO)
 

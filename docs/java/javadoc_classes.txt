@@ -85,6 +85,9 @@ ServiceSubscriptionManager
 ServiceSubscriptionManagerDetails
 ServiceSubscriptionManager_CONNECTION_METHOD
 
+# JSON
+JsonCodec
+
 # Timers and threading
 Timer
 TimerEvent

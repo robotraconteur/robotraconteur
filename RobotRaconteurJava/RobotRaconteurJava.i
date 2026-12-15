@@ -76,6 +76,7 @@
 %include "RobotRaconteurConstants.i"
 
 %include "JavaTypemaps.i"
+%include "JavaStringTypemaps.i"
 %include "JavaExceptionTypemaps.i"
 
 //%rename ToString toString;
