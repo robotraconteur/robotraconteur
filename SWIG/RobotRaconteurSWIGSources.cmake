@@ -22,4 +22,5 @@ set(RobotRaconteur_SWIG_sources
     ${CMAKE_CURRENT_LIST_DIR}/TcpTransport.i
     ${CMAKE_CURRENT_LIST_DIR}/Timer.i
     ${CMAKE_CURRENT_LIST_DIR}/Transport.i
+    ${CMAKE_CURRENT_LIST_DIR}/Utf8String.i
     ${CMAKE_CURRENT_LIST_DIR}/WireMember.i)
