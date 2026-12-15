@@ -53,6 +53,7 @@
 %include "RobotRaconteurConstants.i"
 
 %include "NETTypemaps.i"
+%include "NETStringTypemaps.i"
 %include "NETExceptionTypemaps.i"
 
 
