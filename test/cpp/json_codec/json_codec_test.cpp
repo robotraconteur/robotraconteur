@@ -637,6 +637,37 @@ TEST(JsonCodec, Errors)
                  InvalidArgumentException);
 }
 
+// Dimension products that wrap a 64-bit count must be rejected, not used as a small or zero element count
+TEST(JsonCodec, DimensionsOverflow)
+{
+    JsonCodec c = MakeCodec();
+
+    // 65536^4 = 2^64, which wraps to zero
+    uint32_t wrap_dims_v[] = {65536, 65536, 65536, 65536};
+    std::vector<RR_INTRUSIVE_PTR<MessageElement> > wrap_md;
+    wrap_md.push_back(CreateMessageElement("dims", AttachRRArrayCopy(wrap_dims_v, 4)));
+    wrap_md.push_back(CreateMessageElement("array", AllocateRRArray<double>(0)));
+    RR_INTRUSIVE_PTR<MessageElement> wrap_el =
+        CreateMessageElement("value", CreateMessageElementNestedElementList(DataTypes_multidimarray_t, "", wrap_md));
+    EXPECT_THROW(c.EncodeValue(wrap_el, "double[*]"), InvalidArgumentException);
+    ExpectDecodeFails(c, "double[*]", "{\"dims\":[65536,65536,65536,65536],\"array\":[]}");
+
+    // Declared dimensions of a pod field in a definition that is not verified first, as one embedded in a document
+    // may be
+    RR_SHARED_PTR<ServiceDefinition> d = RR_MAKE_SHARED<ServiceDefinition>();
+    d->FromString("service experimental.json_overflow\n"
+                  "\n"
+                  "stdver 0.10\n"
+                  "\n"
+                  "pod bigpod\n"
+                  "    field double[65536,65536,65536,65536] a\n"
+                  "end\n");
+    JsonCodec c2;
+    c2.AddServiceDefinition(d);
+    ExpectDecodeFails(c2, "experimental.json_overflow.bigpod", "{\"a\":[]}");
+    ExpectDecodeFails(c2, "experimental.json_overflow.bigpod", "{\"a\":{\"$b64value\":\"\"}}");
+}
+
 // ---------------------------------------------------------------- documents
 
 TEST(JsonCodec, Documents)
