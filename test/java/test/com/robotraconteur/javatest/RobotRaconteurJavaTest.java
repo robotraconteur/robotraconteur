@@ -577,6 +577,17 @@ public class RobotRaconteurJavaTest
                 return;
             }
 
+            if (command.equals("json"))
+            {
+                RobotRaconteurNode.s().registerServiceType(new com__robotraconteur__testing__TestService1Factory());
+                RobotRaconteurNode.s().registerServiceType(new com__robotraconteur__testing__TestService2Factory());
+                RobotRaconteurNode.s().registerServiceType(new com__robotraconteur__testing__TestService3Factory());
+                JsonTest.run();
+                System.out.println("Test completed");
+                RobotRaconteurNode.s().shutdown();
+                return;
+            }
+
             if (command.equals("nowutc"))
             {
                 System.out.println(RobotRaconteurNode.s().nowUTC());

@@ -14,6 +14,7 @@ try
     RobotRaconteurMatlabTest(url1)
     RobotRaconteurMatlabTest2(url2)
     RobotRaconteurMatlabRateTest()
+    RobotRaconteurMatlabJsonTest(url2)
     try
     lib.Shutdown()
     catch

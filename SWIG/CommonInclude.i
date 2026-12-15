@@ -24,6 +24,7 @@ using namespace std;
 
 %include <boost_shared_ptr.i>
 %include <std_string.i>
+%include "boost_string_ref.i"
 %include <std_vector.i>
 %include <std_map.i>
 %include <stdint.i>
