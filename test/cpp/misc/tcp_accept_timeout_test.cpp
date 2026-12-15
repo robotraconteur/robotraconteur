@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include <boost/array.hpp>
 #include <boost/asio.hpp>
 #include <boost/bind/bind.hpp>
 #include <boost/lexical_cast.hpp>
@@ -18,15 +19,16 @@ namespace
 struct closed_watch
 {
     tcp::socket& s;
-    uint8_t b;
+    // Read in large chunks: since Boost 1.93 each io_context poll() completes only one read, so reading one byte at
+    // a time could not drain a TLS ClientHello before the time limit and never saw the close
+    boost::array<uint8_t, 4096> buf;
     bool done;
     boost::system::error_code ec;
-    closed_watch(tcp::socket& s) : s(s), b(0), done(false) {}
+    closed_watch(tcp::socket& s) : s(s), done(false) {}
     void start()
     {
-        s.async_read_some(
-            boost::asio::buffer(&b, 1),
-            boost::bind(&closed_watch::handler, this, RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2)));
+        s.async_read_some(boost::asio::buffer(buf), boost::bind(&closed_watch::handler, this, RR_BOOST_PLACEHOLDERS(_1),
+                                                                RR_BOOST_PLACEHOLDERS(_2)));
     }
     void handler(const boost::system::error_code& e, size_t n)
     {
