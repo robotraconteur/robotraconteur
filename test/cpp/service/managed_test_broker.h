@@ -35,7 +35,7 @@ struct TestBrokerPolicy
 {
     std::string token;
     bool require_same_uid = true;
-    // "", "direct" or "broker"
+    // "", "direct" or "relay"
     std::string force_mode;
     bool close_direct_on_broker_loss = false;
     bool exclusive = false;
@@ -764,11 +764,11 @@ inline void TestBroker::HandleRequest(const RR_SHARED_PTR<TestBrokerMember>& m,
             {
                 std::lock_guard<std::mutex> l(target->info_lock);
                 if (!target->can_listen)
-                    mode = "broker";
+                    mode = "relay";
             }
-            if (prefer == "broker" || policy.force_mode == "broker")
-                mode = "broker";
-            if (policy.force_mode == "direct" && prefer != "broker")
+            if (prefer == "relay" || policy.force_mode == "relay")
+                mode = "relay";
+            if (policy.force_mode == "direct" && prefer != "relay")
                 mode = "direct";
 
             uint32_t conn_id;
@@ -809,7 +809,7 @@ inline void TestBroker::HandleRequest(const RR_SHARED_PTR<TestBrokerMember>& m,
             mtu::AddUInt32(ret, "verified", policy.attest_verified ? 1 : 0);
             mtu::AddStringMap(node.get(), ret, "attrs", policy.attrs);
 
-            if (mode == "broker")
+            if (mode == "relay")
             {
                 std::string ta = mtu::NewTicket();
                 std::string tb = mtu::NewTicket();

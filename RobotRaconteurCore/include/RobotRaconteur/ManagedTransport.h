@@ -55,7 +55,7 @@ class ManagedTransportImpl;
  * - `role`: `client`, `server`, or `client,server` (default)
  * - `nodename`: NodeName to request if the node does not already have one
  * - `nodeid`: NodeID to request if the node does not already have one
- * - `can_listen`: `true` (default) or `false`. When false, the broker must use proxied mode
+ * - `can_listen`: `true` (default) or `false`. When false, the broker must use relay mode
  * - `reconnect_period`: milliseconds between broker reconnect attempts (default 5000, 0 disables)
  * - `start_timeout`: milliseconds Start() waits for the broker handshake (default 10000)
  *

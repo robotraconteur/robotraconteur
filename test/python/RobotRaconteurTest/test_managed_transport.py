@@ -108,13 +108,13 @@ def _wait_for_socket(path, proc, timeout=10):
     raise RuntimeError("Timed out waiting for broker socket")
 
 
-@pytest.fixture(scope="module", params=["direct", "broker"])
+@pytest.fixture(scope="module", params=["direct", "relay"])
 def managed_system(request):
     d = tempfile.mkdtemp(prefix="rr-managed-pytest-")
     sock = os.path.join(d, "broker.sock")
     args = [_BROKER_EXE, "--socket", sock, "--scheme", _SCHEME]
-    if request.param == "broker":
-        args.append("--force-broker-mode")
+    if request.param == "relay":
+        args.append("--force-relay")
     proc = subprocess.Popen(args)
     server_node = None
     client_transport = None

@@ -2051,7 +2051,7 @@ void ManagedTransportImpl::Outbound_RequestDone(const RR_INTRUSIVE_PTR<MessageEn
         state->mode = GetString(ret, "mode");
         state->address = GetString(ret, "address");
         std::string ticket_hex = GetString(ret, "ticket");
-        if (state->mode != "direct" && state->mode != "broker")
+        if (state->mode != "direct" && state->mode != "relay")
             throw ProtocolException("ManagedTransport broker returned unknown connection mode \"" + state->mode +
                                     "\"");
         if (state->address.empty())
@@ -2139,12 +2139,12 @@ void ManagedTransportImpl::Outbound_DialDone(const boost::system::error_code& ec
 
             if (!state->fallback_requested)
             {
-                // The direct listener never appeared. Ask once for a proxied connection.
+                // The direct listener never appeared. Ask once for a relayed connection.
                 state->fallback_requested = true;
                 ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(node, Transport, state->ep->GetLocalEndpoint(),
                                                    "ManagedTransport direct connection to \""
                                                        << state->address
-                                                       << "\" failed, requesting broker mode fallback");
+                                                       << "\" failed, requesting relay mode fallback");
                 try
                 {
                     RR_SHARED_PTR<ManagedTransportControl> c = GetControl();
@@ -2153,7 +2153,7 @@ void ManagedTransportImpl::Outbound_DialDone(const boost::system::error_code& ec
                     RR_INTRUSIVE_PTR<MessageEntry> req =
                         CreateMessageEntry(MessageEntryType_FunctionCallReq, "RequestTransportConnection");
                     AddString(req, "url", state->url);
-                    AddString(req, "prefer", "broker");
+                    AddString(req, "prefer", "relay");
                     c->AsyncTransaction(req, 15000,
                                         boost::bind(&ManagedTransportImpl::Outbound_RequestDone, shared_from_this(),
                                                     RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2), state));
@@ -2429,7 +2429,7 @@ RR_INTRUSIVE_PTR<MessageEntry> ManagedTransportImpl::Inbound_Request(const RR_IN
         return ret;
     }
 
-    if (state->mode == "broker")
+    if (state->mode == "relay")
     {
         if (data_address.empty())
         {

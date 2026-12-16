@@ -316,10 +316,10 @@ TEST(ManagedTransport, FullTestDirect)
     ct->Close();
 }
 
-TEST(ManagedTransport, BrokerMode)
+TEST(ManagedTransport, RelayMode)
 {
     TestBrokerPolicy policy;
-    policy.force_mode = "broker";
+    policy.force_mode = "relay";
     BrokerFixture b(policy);
     ManagedServer server(b.broker->control_path, "rr+workers", "managed_server");
     ManagedClient client;
@@ -337,11 +337,11 @@ TEST(ManagedTransport, BrokerMode)
     // Every byte goes through the broker in proxied mode
     EXPECT_GT(payload, 0u);
     EXPECT_GE(b.broker->data_bytes.load() - before, payload);
-    EXPECT_EQ(ct->GetConnectionAttributes(obj)["mode"], "broker");
+    EXPECT_EQ(ct->GetConnectionAttributes(obj)["mode"], "relay");
     EXPECT_TRUE(ct->IsSecurePeerIdentityVerified(obj));
 }
 
-TEST(ManagedTransport, CannotListenUsesBrokerMode)
+TEST(ManagedTransport, CannotListenUsesRelayMode)
 {
     BrokerFixture b;
     std::map<std::string, std::string> sopts = {{"can_listen", "false"}};
@@ -351,7 +351,7 @@ TEST(ManagedTransport, CannotListenUsesBrokerMode)
     RR_SHARED_PTR<testroot> obj =
         client.Connect("rr+workers:///?nodename=managed_server&service=RobotRaconteurTestService");
     EXPECT_DOUBLE_EQ(obj->func3(2.0, 2.0), 4.0);
-    EXPECT_EQ(ct->GetConnectionAttributes(obj)["mode"], "broker");
+    EXPECT_EQ(ct->GetConnectionAttributes(obj)["mode"], "relay");
     EXPECT_GT(b.broker->data_bytes.load(), 0u);
 }
 
@@ -523,7 +523,7 @@ TEST(ManagedTransport, FallbackWhenNoListener)
         client.Connect("rr+workers:///?nodename=managed_server&service=RobotRaconteurTestService");
     auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
     EXPECT_DOUBLE_EQ(obj->func3(1, 2), 3);
-    EXPECT_EQ(ct->GetConnectionAttributes(obj)["mode"], "broker");
+    EXPECT_EQ(ct->GetConnectionAttributes(obj)["mode"], "relay");
     // Retries are capped at about 2 s before the fallback
     EXPECT_LT(elapsed.count(), 5000);
     EXPECT_GT(elapsed.count(), 1000);
