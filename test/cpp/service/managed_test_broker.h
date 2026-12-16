@@ -1,6 +1,6 @@
 // Minimal in-process broker for ManagedTransport tests.
 //
-// This is a test fixture, not the robotraconteur-broker library. It implements the broker side of
+// This is a test fixture, not the robotraconteur-managed-broker library. It implements the broker side of
 // the managed transport protocol (control handshake, RequestTransportConnection, QueryNodes,
 // ServicesChanged, IncomingTransportConnection, GetLocalNodeServices, CloseConnections) and the
 // direct and broker (proxied) data modes, with knobs to exercise the member's edge cases.
@@ -30,6 +30,7 @@ namespace test
 namespace mtu = RobotRaconteur::detail::ManagedTransportUtil;
 typedef RobotRaconteur::detail::ManagedTransport_socket mt_socket;
 typedef RobotRaconteur::detail::ManagedTransport_acceptor mt_acceptor;
+typedef RobotRaconteur::detail::ManagedSocket mt_managed_socket;
 
 struct TestBrokerPolicy
 {
@@ -42,6 +43,8 @@ struct TestBrokerPolicy
     bool attest_verified = true;
     // Direct mode answers with an address nobody listens on (fallback test)
     bool bogus_direct_address = false;
+    // If not empty, direct mode answers with this address without telling the target
+    std::string direct_address_override;
     // If not empty, assign NodeNames "<prefix><n>" to members that do not request one
     std::string assign_nodename_prefix;
     std::map<std::string, std::string> attrs;
@@ -63,7 +66,7 @@ class TestBrokerMember : public RobotRaconteur::detail::ManagedTransportStreamBa
     {
         {
             boost::mutex::scoped_lock lock(socket_lock);
-            socket = s;
+            socket = RR_MAKE_SHARED<mt_managed_socket>(GetNode(), s);
         }
         AsyncAttachStream(true, NodeID::GetAny(), "", [](const RR_SHARED_PTR<RobotRaconteurException>&) {});
     }
@@ -80,9 +83,9 @@ class TestBrokerMember : public RobotRaconteur::detail::ManagedTransportStreamBa
     std::string service_nonce;
 
     typedef std::function<void(const RR_INTRUSIVE_PTR<MessageEntry>&, const RR_SHARED_PTR<RobotRaconteurException>&)>
-        transaction_handler;
+        request_handler;
 
-    void AsyncTransaction(const RR_INTRUSIVE_PTR<MessageEntry>& req, transaction_handler h)
+    void AsyncRequest(const RR_INTRUSIVE_PTR<MessageEntry>& req, request_handler h)
     {
         uint32_t id;
         {
@@ -96,25 +99,25 @@ class TestBrokerMember : public RobotRaconteur::detail::ManagedTransportStreamBa
         Send(req);
     }
 
-    // Blocking transaction for test code
-    RR_INTRUSIVE_PTR<MessageEntry> Transaction(const RR_INTRUSIVE_PTR<MessageEntry>& req)
+    // Blocking request for test code
+    RR_INTRUSIVE_PTR<MessageEntry> Request(const RR_INTRUSIVE_PTR<MessageEntry>& req)
     {
         std::mutex m;
         std::condition_variable cv;
         bool done = false;
         RR_INTRUSIVE_PTR<MessageEntry> ret;
         RR_SHARED_PTR<RobotRaconteurException> err;
-        AsyncTransaction(req, [&](const RR_INTRUSIVE_PTR<MessageEntry>& r,
-                                  const RR_SHARED_PTR<RobotRaconteurException>& e) {
-            std::lock_guard<std::mutex> l(m);
-            ret = r;
-            err = e;
-            done = true;
-            cv.notify_all();
-        });
+        AsyncRequest(req,
+                     [&](const RR_INTRUSIVE_PTR<MessageEntry>& r, const RR_SHARED_PTR<RobotRaconteurException>& e) {
+                         std::lock_guard<std::mutex> l(m);
+                         ret = r;
+                         err = e;
+                         done = true;
+                         cv.notify_all();
+                     });
         std::unique_lock<std::mutex> l(m);
         if (!cv.wait_for(l, std::chrono::seconds(10), [&] { return done; }))
-            throw RequestTimeoutException("Test broker transaction timed out");
+            throw RequestTimeoutException("Test broker request timed out");
         if (err)
             RobotRaconteurExceptionUtil::DownCastAndThrowException(err);
         return ret;
@@ -145,7 +148,7 @@ class TestBrokerMember : public RobotRaconteur::detail::ManagedTransportStreamBa
     int NativeHandle()
     {
         boost::mutex::scoped_lock l(socket_lock);
-        return socket->native_handle();
+        return socket->NativeHandle();
     }
 
     std::string ProtocolURL(const std::string& scheme)
@@ -155,14 +158,13 @@ class TestBrokerMember : public RobotRaconteur::detail::ManagedTransportStreamBa
     }
 
   protected:
-    RR_OVIRTUAL RR_INTRUSIVE_PTR<MessageEntry> ProcessStreamOpRequest(const RR_INTRUSIVE_PTR<MessageEntry>& request,
-                                                                      const RR_INTRUSIVE_PTR<MessageHeader>& header)
-        RR_OVERRIDE;
+    RR_OVIRTUAL RR_INTRUSIVE_PTR<MessageEntry> ProcessStreamOpRequest(
+        const RR_INTRUSIVE_PTR<MessageEntry>& request, const RR_INTRUSIVE_PTR<MessageHeader>& header) RR_OVERRIDE;
 
     std::weak_ptr<TestBroker> broker;
     std::mutex trans_lock;
     uint32_t next_id = 0;
-    std::map<uint32_t, transaction_handler> pending;
+    std::map<uint32_t, request_handler> pending;
     std::atomic<bool> closed{false};
 };
 
@@ -367,9 +369,10 @@ class TestBroker : public std::enable_shared_from_this<TestBroker>
         {
             if (!m)
                 continue;
-            RR_INTRUSIVE_PTR<MessageEntry> req = CreateMessageEntry(MessageEntryType_FunctionCallReq, "CloseConnections");
+            RR_INTRUSIVE_PTR<MessageEntry> req =
+                CreateMessageEntry(MessageEntryType_FunctionCallReq, "CloseConnections");
             mtu::AddUInt32Array(req, "connection_ids", std::vector<uint32_t>{conn_id});
-            m->Transaction(req);
+            m->Request(req);
         }
     }
 
@@ -382,7 +385,7 @@ class TestBroker : public std::enable_shared_from_this<TestBroker>
         mtu::AddString(req, "ticket", ticket);
         mtu::AddUInt32(req, "connection_id", 9999);
         mtu::AddString(req, "listen_dir", listen_dir);
-        RR_INTRUSIVE_PTR<MessageEntry> ret = m->Transaction(req);
+        RR_INTRUSIVE_PTR<MessageEntry> ret = m->Request(req);
         return mtu::GetString(ret, "address");
     }
 
@@ -421,10 +424,12 @@ class TestBroker : public std::enable_shared_from_this<TestBroker>
             if (ec)
                 return;
             self->AcceptData();
+            // The preface runs on a ManagedSocket; the pumps use the raw socket after it finishes
+            auto ms = RR_MAKE_SHARED<mt_managed_socket>(self->node, s);
             mtu::AsyncServerReadPreface(
-                self->node, s, 5000,
-                [self, s](const std::vector<uint8_t>& ticket, uint16_t status,
-                          const RR_SHARED_PTR<RobotRaconteurException>& err) {
+                self->node, ms, 5000,
+                [self, s, ms](const std::vector<uint8_t>& ticket, uint16_t status,
+                              const RR_SHARED_PTR<RobotRaconteurException>& err) {
                     if (err)
                         return;
                     std::shared_ptr<TestBrokerProxy> p;
@@ -446,11 +451,11 @@ class TestBroker : public std::enable_shared_from_this<TestBroker>
                         }
                     }
                     mtu::AsyncServerWritePrefaceReply(
-                        self->node, s, status, [self, s, p, side_a](const RR_SHARED_PTR<RobotRaconteurException>& err2) {
+                        self->node, ms, status,
+                        [self, s, ms, p, side_a](const RR_SHARED_PTR<RobotRaconteurException>& err2) {
                             if (err2 || !p)
                             {
-                                boost::system::error_code ec2;
-                                s->close(ec2);
+                                ms->Close();
                                 return;
                             }
                             RR_SHARED_PTR<mt_socket> a, b;
@@ -499,7 +504,7 @@ inline void TestBrokerMember::MessageReceived(const RR_INTRUSIVE_PTR<Message>& m
         return;
     if (e->EntryType == MessageEntryType_FunctionCallRes)
     {
-        transaction_handler h;
+        request_handler h;
         {
             std::lock_guard<std::mutex> l(trans_lock);
             auto t = pending.find(e->RequestID);
@@ -519,9 +524,7 @@ inline void TestBrokerMember::MessageReceived(const RR_INTRUSIVE_PTR<Message>& m
         auto b = broker.lock();
         if (!b)
             return;
-        b->HandleRequest(
-            RR_STATIC_POINTER_CAST<TestBrokerMember>(shared_from_this()),
-            e);
+        b->HandleRequest(RR_STATIC_POINTER_CAST<TestBrokerMember>(shared_from_this()), e);
     }
 }
 
@@ -536,7 +539,7 @@ inline void TestBrokerMember::Close()
     }
     catch (std::exception&)
     {}
-    std::map<uint32_t, transaction_handler> p;
+    std::map<uint32_t, request_handler> p;
     {
         std::lock_guard<std::mutex> l(trans_lock);
         p.swap(pending);
@@ -823,8 +826,8 @@ inline void TestBroker::HandleRequest(const RR_SHARED_PTR<TestBrokerMember>& m,
                 mtu::AddString(inc, "address", data_path);
                 mtu::AddString(ret, "ticket", ta);
                 mtu::AddString(ret, "address", data_path);
-                target->AsyncTransaction(inc, [](const RR_INTRUSIVE_PTR<MessageEntry>&,
-                                                 const RR_SHARED_PTR<RobotRaconteurException>&) {});
+                target->AsyncRequest(
+                    inc, [](const RR_INTRUSIVE_PTR<MessageEntry>&, const RR_SHARED_PTR<RobotRaconteurException>&) {});
                 m->Send(ret);
                 return;
             }
@@ -834,15 +837,17 @@ inline void TestBroker::HandleRequest(const RR_SHARED_PTR<TestBrokerMember>& m,
             mtu::AddString(ret, "ticket", ticket);
             mtu::AddString(inc, "listen_dir", listen_dir);
 
-            if (policy.bogus_direct_address)
+            if (policy.bogus_direct_address || !policy.direct_address_override.empty())
             {
-                mtu::AddString(ret, "address", listen_dir + "/nobody-listens.sock");
+                mtu::AddString(ret, "address",
+                               policy.bogus_direct_address ? listen_dir + "/nobody-listens.sock"
+                                                           : policy.direct_address_override);
                 m->Send(ret);
                 return;
             }
 
-            target->AsyncTransaction(inc, [m, ret](const RR_INTRUSIVE_PTR<MessageEntry>& r,
-                                                   const RR_SHARED_PTR<RobotRaconteurException>& err) {
+            target->AsyncRequest(inc, [m, ret](const RR_INTRUSIVE_PTR<MessageEntry>& r,
+                                               const RR_SHARED_PTR<RobotRaconteurException>& err) {
                 if (err)
                 {
                     mtu::SetEntryError(ret, MessageErrorType_ConnectionError, "RobotRaconteur.ConnectionError",

@@ -15,7 +15,7 @@ from .ServiceTestClient import ServiceTestClient
 # Tests of the ManagedTransport Python wrapper.
 #
 # The argument and environment tests always run. The service tests need an external broker,
-# e.g. the Rust robotraconteur-broker, and are skipped unless ROBOTRACONTEUR_TEST_MANAGED_BROKER
+# e.g. the Rust robotraconteur-managed-broker, and are skipped unless ROBOTRACONTEUR_TEST_MANAGED_BROKER
 # is set to the broker executable.
 
 _BROKER_EXE = os.environ.get("ROBOTRACONTEUR_TEST_MANAGED_BROKER", None)

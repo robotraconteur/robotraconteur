@@ -19,6 +19,7 @@
 #include "managed_test_broker.h"
 
 #include <chrono>
+#include <future>
 #include <cstdlib>
 #include <thread>
 #include <sys/socket.h>
@@ -227,6 +228,194 @@ TEST(ManagedTransport, CapabilityNegotiation)
     EXPECT_EQ(r[4] | (r[5] << 8), mtu::PREFACE_V1);
 }
 
+TEST(ManagedTransport, PrefaceAbortsOnNodeShutdown)
+{
+    // A preface waiting on a silent peer must not hold its socket open past node shutdown
+    RR_SHARED_PTR<RobotRaconteurNode> n = NewNode();
+    boost::asio::io_context io;
+    std::vector<RR_SHARED_PTR<boost::asio::local::stream_protocol::socket> > peers;
+    for (int i = 0; i < 2; i++)
+    {
+        int fds[2];
+        ASSERT_EQ(::socketpair(AF_UNIX, SOCK_STREAM, 0, fds), 0);
+        RR_SHARED_PTR<RobotRaconteur::detail::ManagedSocket> s =
+            RR_MAKE_SHARED<RobotRaconteur::detail::ManagedSocket>(n);
+        s->Assign(fds[0]);
+        RR_SHARED_PTR<boost::asio::local::stream_protocol::socket> peer(
+            new boost::asio::local::stream_protocol::socket(io));
+        peer->assign(boost::asio::local::stream_protocol(), fds[1]);
+        if (i == 0)
+        {
+            // Dial side, waiting for the reply
+            mtu::AsyncClientPreface(n, s, std::vector<uint8_t>(16, 1), 60000,
+                                    [](const RR_SHARED_PTR<RobotRaconteurException>&) {});
+        }
+        else
+        {
+            // Accept side, waiting for the preface
+            mtu::AsyncServerReadPreface(
+                n, s, 60000,
+                [](const std::vector<uint8_t>&, uint16_t, const RR_SHARED_PTR<RobotRaconteurException>&) {});
+        }
+        peers.push_back(peer);
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    n->Shutdown();
+
+    // Each peer reads to end of file well before the 60 s preface timeout
+    for (size_t i = 0; i < peers.size(); i++)
+    {
+        int fd = peers[i]->native_handle();
+        struct timeval tv;
+        tv.tv_sec = 5;
+        tv.tv_usec = 0;
+        ASSERT_EQ(setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)), 0);
+        uint8_t buf[64];
+        ssize_t r;
+        while ((r = ::read(fd, buf, sizeof(buf))) > 0)
+        {}
+        EXPECT_EQ(r, 0) << "preface socket " << i << " still open after node shutdown";
+    }
+}
+
+namespace
+{
+// Read until end of file; false if the peer kept the socket open past the 3 s receive timeout
+bool ReadsToEof(int fd)
+{
+    struct timeval tv;
+    tv.tv_sec = 3;
+    tv.tv_usec = 0;
+    if (setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) != 0)
+        return false;
+    uint8_t buf[256];
+    ssize_t r;
+    while ((r = ::read(fd, buf, sizeof(buf))) > 0)
+    {}
+    return r == 0;
+}
+} // namespace
+
+TEST(ManagedTransport, CloseAbortsBrokerHandshake)
+{
+    // A broker that accepts but never answers the handshake. Close() must close the member's
+    // socket at once instead of leaving the handshake to time out.
+    std::string dir = MakeTempDir();
+    std::string path = dir + "/silent.sock";
+    boost::asio::io_context io;
+    boost::asio::local::stream_protocol::acceptor acceptor(io, boost::asio::local::stream_protocol::endpoint(path));
+
+    RR_SHARED_PTR<RobotRaconteurNode> n = NewNode();
+    std::vector<std::string> schemes(1, "rr+silent");
+    RR_SHARED_PTR<ManagedTransport> t =
+        RR_MAKE_SHARED<ManagedTransport>(n, path, schemes, std::map<std::string, std::string>());
+    n->RegisterTransport(t);
+    std::promise<std::string> started;
+    t->AsyncStart(
+        [&started](const RR_SHARED_PTR<RobotRaconteurException>& err) { started.set_value(err ? err->what() : ""); });
+
+    boost::asio::local::stream_protocol::socket peer(io);
+    acceptor.accept(peer);
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    t->Close();
+
+    std::future<std::string> f = started.get_future();
+    ASSERT_EQ(f.wait_for(std::chrono::seconds(3)), std::future_status::ready);
+    EXPECT_NE(f.get(), "");
+    EXPECT_TRUE(ReadsToEof(peer.native_handle())) << "member kept the broker socket open after Close()";
+    n->Shutdown();
+}
+
+TEST(ManagedTransport, CloseAbortsOutgoingConnection)
+{
+    // The client reaches a listener that accepts the preface and then never answers the Robot
+    // Raconteur CreateConnection. Closing the transport fails the connect at once and closes the
+    // connection's socket.
+    std::string dir = MakeTempDir();
+    TestBrokerPolicy policy;
+    policy.force_mode = "direct";
+    policy.direct_address_override = dir + "/silent-target.sock";
+    BrokerFixture b(policy);
+    ManagedServer server(b.broker->control_path, "rr+workers", "managed_server");
+
+    boost::asio::io_context io;
+    boost::asio::local::stream_protocol::acceptor acceptor(
+        io, boost::asio::local::stream_protocol::endpoint(policy.direct_address_override));
+
+    ManagedClient client;
+    RR_SHARED_PTR<ManagedTransport> ct = client.Attach(b.broker->control_path, "rr+workers");
+    RR_SHARED_PTR<RobotRaconteurNode> cn = client.node;
+    std::future<void> connect = std::async(std::launch::async, [cn]() {
+        cn->ConnectService("rr+workers:///?nodename=managed_server&service=RobotRaconteurTestService");
+    });
+
+    boost::asio::local::stream_protocol::socket peer(io);
+    acceptor.accept(peer);
+    uint8_t header[8];
+    boost::asio::read(peer, boost::asio::buffer(header));
+    std::vector<uint8_t> ticket(header[6] | (header[7] << 8));
+    boost::asio::read(peer, boost::asio::buffer(ticket));
+    std::vector<uint8_t> reply = mtu::EncodePrefaceReply(mtu::PrefaceStatus_OK);
+    boost::asio::write(peer, boost::asio::buffer(reply));
+    // The client now waits for the CreateConnection answer
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    ct->Close();
+
+    ASSERT_EQ(connect.wait_for(std::chrono::seconds(3)), std::future_status::ready);
+    EXPECT_ANY_THROW(connect.get());
+    EXPECT_TRUE(ReadsToEof(peer.native_handle())) << "connection socket still open after Close()";
+}
+
+TEST(ManagedTransport, SocketReadsWholeBuffer)
+{
+    // AsyncRead assembles a buffer from several small writes
+    RR_SHARED_PTR<RobotRaconteurNode> n = NewNode();
+    int fds[2];
+    ASSERT_EQ(::socketpair(AF_UNIX, SOCK_STREAM, 0, fds), 0);
+    RR_SHARED_PTR<RobotRaconteur::detail::ManagedSocket> s = RR_MAKE_SHARED<RobotRaconteur::detail::ManagedSocket>(n);
+    s->Assign(fds[0]);
+
+    std::vector<uint8_t> buf(1000);
+    std::promise<std::pair<boost::system::error_code, size_t> > done;
+    ASSERT_TRUE(s->AsyncRead(&buf[0], buf.size(), [&done](const boost::system::error_code& ec, size_t len) {
+        done.set_value(std::make_pair(ec, len));
+    }));
+    std::vector<uint8_t> src(1000);
+    for (size_t i = 0; i < src.size(); i++)
+        src[i] = static_cast<uint8_t>(i * 7);
+    for (size_t i = 0; i < src.size(); i += 100)
+    {
+        ASSERT_EQ(::write(fds[1], &src[i], 100), 100);
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    std::future<std::pair<boost::system::error_code, size_t> > f = done.get_future();
+    ASSERT_EQ(f.wait_for(std::chrono::seconds(3)), std::future_status::ready);
+    std::pair<boost::system::error_code, size_t> r = f.get();
+    EXPECT_FALSE(r.first) << r.first.message();
+    EXPECT_EQ(r.second, src.size());
+    EXPECT_EQ(buf, src);
+
+    // A write back of the whole buffer arrives intact
+    std::promise<boost::system::error_code> wdone;
+    ASSERT_TRUE(s->AsyncWrite(&src[0], src.size(),
+                              [&wdone](const boost::system::error_code& ec, size_t) { wdone.set_value(ec); }));
+    std::vector<uint8_t> back(src.size());
+    size_t got = 0;
+    while (got < back.size())
+    {
+        ssize_t r2 = ::read(fds[1], &back[got], back.size() - got);
+        ASSERT_GT(r2, 0);
+        got += static_cast<size_t>(r2);
+    }
+    EXPECT_EQ(back, src);
+    EXPECT_FALSE(wdone.get_future().get());
+
+    EXPECT_TRUE(s->Close());
+    EXPECT_FALSE(s->Close());
+    ::close(fds[1]);
+    n->Shutdown();
+}
+
 TEST(ManagedTransport, SchemeRegistry)
 {
     RR_SHARED_PTR<RobotRaconteurNode> n1 = NewNode();
@@ -396,7 +585,7 @@ TEST(ManagedTransport, DiscoveryPrivacyAndServices)
     RR_SHARED_PTR<TestBrokerMember> m = b.broker->FindMember("managed_server");
     ASSERT_TRUE(m);
     RR_INTRUSIVE_PTR<MessageEntry> req = CreateMessageEntry(MessageEntryType_FunctionCallReq, "GetLocalNodeServices");
-    RR_INTRUSIVE_PTR<MessageEntry> ret = m->Transaction(req);
+    RR_INTRUSIVE_PTR<MessageEntry> ret = m->Request(req);
     RR_INTRUSIVE_PTR<RRMap<int32_t, RobotRaconteurServiceIndex::ServiceInfo> > services =
         b.node->UnpackMapType<int32_t, RobotRaconteurServiceIndex::ServiceInfo>(
             ret->FindElement("services")->CastDataToNestedList());
@@ -843,7 +1032,7 @@ TEST(ManagedTransport, BrokerIdentity)
     ct->Close();
 }
 
-// Interop with an external broker, e.g. the Rust robotraconteur-broker. Skipped unless
+// Interop with an external broker, e.g. the Rust robotraconteur-managed-broker. Skipped unless
 // RR_MANAGED_INTEROP_BROKER names its control socket. Optional:
 //   RR_MANAGED_INTEROP_SCHEME       scheme (default rr+workers)
 //   RR_MANAGED_INTEROP_MODE         expected data mode (direct or broker)
