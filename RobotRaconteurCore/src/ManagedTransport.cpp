@@ -909,8 +909,8 @@ ManagedTransportControl::ManagedTransportControl(const RR_SHARED_PTR<ManagedTran
     // The broker closes the socket if the member exits. Heartbeats detect a hung broker.
     this->HeartbeatPeriod = 5000;
     this->ReceiveTimeout = 30000;
-    // The control link carries small messages only
-    this->max_message_size = 4 * 1024 * 1024;
+    // GetLocalNodeServices responses can be large
+    this->max_message_size = 12 * 1024 * 1024;
     this->disable_message4 = true;
     this->disable_string_table = true;
 }
@@ -1393,6 +1393,27 @@ void ManagedTransportConnection::AsyncAttachSocket(
     ASIOStreamBaseTransport::AsyncAttachStream(server, target_nodeid, target_nodename, callback);
 }
 
+bool ManagedTransportConnection::CheckClientNodeID(const NodeID& id)
+{
+    return !server || info.attested_nodeid.IsAnyNode() || id == info.attested_nodeid;
+}
+
+RR_INTRUSIVE_PTR<MessageEntry> ManagedTransportConnection::ProcessStreamOpRequest(
+    const RR_INTRUSIVE_PTR<MessageEntry>& request, const RR_INTRUSIVE_PTR<MessageHeader>& header)
+{
+    if (request->MemberName == "CreateConnection" && !CheckClientNodeID(header->SenderNodeID))
+    {
+        ROBOTRACONTEUR_LOG_WARNING_COMPONENT(node, Transport, m_LocalEndpoint,
+                                             "ManagedTransport client NodeID "
+                                                 << header->SenderNodeID.ToString()
+                                                 << " does not match broker attestation "
+                                                 << info.attested_nodeid.ToString() << ", closing");
+        Close();
+        return RR_INTRUSIVE_PTR<MessageEntry>();
+    }
+    return ASIOStreamBaseTransport::ProcessStreamOpRequest(request, header);
+}
+
 void ManagedTransportConnection::MessageReceived(const RR_INTRUSIVE_PTR<Message>& m)
 {
     RR_SHARED_PTR<ManagedTransportImpl> i = impl.lock();
@@ -1401,6 +1422,18 @@ void ManagedTransportConnection::MessageReceived(const RR_INTRUSIVE_PTR<Message>
     RR_SHARED_PTR<ManagedTransport> p = i->GetParent();
     if (!p)
         return;
+
+    // The service takes the client's NodeID from the message header, so the header must carry the
+    // attested one too. GetRemoteNodeID() is any until CreateConnection succeeds.
+    if (!CheckClientNodeID(GetRemoteNodeID()) || !CheckClientNodeID(m->header->SenderNodeID))
+    {
+        ROBOTRACONTEUR_LOG_WARNING_COMPONENT(node, Transport, m_LocalEndpoint,
+                                             "ManagedTransport message from a NodeID that does not match broker "
+                                             "attestation "
+                                                 << info.attested_nodeid.ToString() << ", closing");
+        Close();
+        return;
+    }
 
     // A connection carries one client/service endpoint pair
     if (m->entries.size() == 1 && (m->entries[0]->EntryType == MessageEntryType_ConnectClient ||
@@ -1621,8 +1654,9 @@ ManagedTransportImpl::ManagedTransportImpl(const RR_SHARED_PTR<RobotRaconteurNod
     reconnect_period = 5000;
     start_timeout = 10000;
     closed = false;
-    started = false;
     connecting = false;
+    started = false;
+    handshake_retries = 0;
 
     if (schemes.empty())
         throw InvalidArgumentException("ManagedTransport requires at least one scheme");
@@ -1887,6 +1921,18 @@ void ManagedTransportImpl::StartConnect3(const RR_SHARED_PTR<ManagedConnectResul
     {
         ROBOTRACONTEUR_LOG_INFO_COMPONENT(node, Transport, -1,
                                           "ManagedTransport broker handshake failed: " << err->what());
+        // When the handshake is repeated, the broker may not have removed the first registration yet
+        bool repeated = false;
+        {
+            boost::mutex::scoped_lock lock(this_lock);
+            repeated = handshake_retries > 0;
+        }
+        bool in_use = err->Error == "RobotRaconteur.NodeIDAlreadyInUse" ||
+                      err->Error == "RobotRaconteur.NodeNameAlreadyInUse";
+        if (repeated && in_use && RetryHandshake(c))
+        {
+            return;
+        }
         RobotRaconteurNode::TryPostToThreadPool(node, boost::bind(&ManagedTransportControl::Close, c));
         ConnectFailed(err);
         return;
@@ -1897,36 +1943,60 @@ void ManagedTransportImpl::StartConnect3(const RR_SHARED_PTR<ManagedConnectResul
         RR_SHARED_PTR<RobotRaconteurNode> n = GetNode();
 
         // A broker-assigned identity applies only if the node has none yet
+        bool identity_changed = false;
         if (!res->nodeid.empty())
         {
             NodeID assigned(res->nodeid);
             NodeID current;
             if (!n->TryGetNodeID(current))
             {
-                n->SetNodeID(assigned);
+                try
+                {
+                    n->SetNodeID(assigned);
+                }
+                catch (InvalidOperationException&)
+                {
+                    // Set by another thread just now
+                }
+                n->TryGetNodeID(current);
             }
-            else if (current != assigned)
-            {
-                ROBOTRACONTEUR_LOG_WARNING_COMPONENT(node, Transport, -1,
-                                                     "ManagedTransport ignoring broker assigned NodeID "
-                                                         << assigned.ToString() << ", node already has NodeID "
-                                                         << current.ToString());
-            }
+            identity_changed = current != assigned;
         }
-        if (!res->nodename.empty())
+        if (!res->nodename.empty() && !identity_changed)
         {
             std::string current;
             if (!n->TryGetNodeName(current))
             {
-                n->SetNodeName(res->nodename);
+                try
+                {
+                    n->SetNodeName(res->nodename);
+                }
+                catch (InvalidOperationException&)
+                {}
+                n->TryGetNodeName(current);
             }
-            else if (current != res->nodename)
+            if (current.empty())
             {
+                // The name was set to empty and can't be changed. Repeating the handshake would not help
                 ROBOTRACONTEUR_LOG_WARNING_COMPONENT(node, Transport, -1,
-                                                     "ManagedTransport ignoring broker assigned NodeName \""
-                                                         << res->nodename << "\", node already has NodeName \""
-                                                         << current << "\"");
+                                                     "ManagedTransport can't apply broker assigned NodeName \""
+                                                         << res->nodename << "\", NodeName was already set to empty");
             }
+            else
+            {
+                identity_changed = current != res->nodename;
+            }
+        }
+        if (identity_changed)
+        {
+            // The node gained another identity during the handshake, for example from another broker
+            ROBOTRACONTEUR_LOG_INFO_COMPONENT(
+                node, Transport, -1,
+                "ManagedTransport broker registered an identity that is not the node's, repeating the handshake");
+            if (RetryHandshake(c))
+                return;
+            throw ConnectionException(
+                "ManagedTransport broker registered this node with an identity that is not the node's");
         }
 
         BOOST_FOREACH (const std::string& s, res->schemes)
@@ -1958,6 +2028,7 @@ void ManagedTransportImpl::StartConnect3(const RR_SHARED_PTR<ManagedConnectResul
         control = c;
         connect_result = res;
         connecting = false;
+        handshake_retries = 0;
         connect_socket.reset();
         handlers.swap(start_handlers);
     }
@@ -1971,6 +2042,9 @@ void ManagedTransportImpl::StartConnect3(const RR_SHARED_PTR<ManagedConnectResul
     {
         SendConnectionsResumed(c);
     }
+
+    // Gives the broker the current service nonce
+    LocalNodeServicesChanged();
 
     BOOST_FOREACH (boost::function<void(const RR_SHARED_PTR<RobotRaconteurException>&)>& h, handlers)
     {
@@ -1992,6 +2066,7 @@ void ManagedTransportImpl::ConnectFailed(const RR_SHARED_PTR<RobotRaconteurExcep
     {
         boost::mutex::scoped_lock lock(this_lock);
         connecting = false;
+        handshake_retries = 0;
         socket.swap(connect_socket);
         handlers.swap(start_handlers);
         // Reconnect only after the first successful start, so Start() reports the failure
@@ -2012,6 +2087,45 @@ void ManagedTransportImpl::ConnectFailed(const RR_SHARED_PTR<RobotRaconteurExcep
     {
         ScheduleReconnect();
     }
+}
+
+bool ManagedTransportImpl::RetryHandshake(const RR_SHARED_PTR<ManagedTransportControl>& c)
+{
+    try
+    {
+        RR_SHARED_PTR<RobotRaconteurNode> n = GetNode();
+        boost::mutex::scoped_lock lock(this_lock);
+        if (closed || use_fd || handshake_retries >= 6)
+            return false;
+        // connecting stays set, so start handlers keep waiting. Close() cancels the timer.
+        // The delay lets the broker notice that the first control link has closed.
+        int32_t delay = 25 << handshake_retries;
+        reconnect_timer.reset(new boost::asio::deadline_timer(n->GetThreadPool()->get_io_context()));
+        reconnect_timer->expires_from_now(boost::posix_time::milliseconds(delay));
+        if (!RobotRaconteurNode::asio_async_wait(node, reconnect_timer,
+                                                 boost::bind(&ManagedTransportImpl::RetryHandshakeTimer,
+                                                             shared_from_this(), boost::asio::placeholders::error)))
+        {
+            return false;
+        }
+        handshake_retries++;
+        connect_socket.reset();
+    }
+    catch (std::exception& exp)
+    {
+        ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(node, Transport, -1,
+                                           "ManagedTransport could not repeat the handshake: " << exp.what());
+        return false;
+    }
+    RobotRaconteurNode::TryPostToThreadPool(node, boost::bind(&ManagedTransportControl::Close, c));
+    return true;
+}
+
+void ManagedTransportImpl::RetryHandshakeTimer(const boost::system::error_code& ec)
+{
+    if (ec == boost::asio::error::operation_aborted)
+        return;
+    StartConnect();
 }
 
 void ManagedTransportImpl::ScheduleReconnect()
@@ -2191,6 +2305,14 @@ std::vector<std::string> ManagedTransportImpl::GetSchemes()
     return requested_schemes;
 }
 
+std::string ManagedTransportImpl::SelectAcceptedScheme(const std::string& scheme)
+{
+    std::vector<std::string> accepted = GetSchemes();
+    if (boost::range::find(accepted, scheme) != accepted.end())
+        return scheme;
+    return accepted.empty() ? requested_schemes.at(0) : accepted.front();
+}
+
 NodeID ManagedTransportImpl::GetBrokerNodeID()
 {
     boost::mutex::scoped_lock lock(this_lock);
@@ -2264,11 +2386,7 @@ RR_INTRUSIVE_PTR<MessageEntry> ManagedTransportImpl::GetLocalNodeServicesRequest
 {
     RR_SHARED_PTR<RobotRaconteurNode> n = GetNode();
     RR_INTRUSIVE_PTR<MessageEntry> ret = CreateMessageEntry(MessageEntryType_FunctionCallRes, request->MemberName);
-    std::string scheme = GetString(request, "scheme");
-    if (scheme.empty() || boost::range::find(requested_schemes, scheme) == requested_schemes.end())
-    {
-        scheme = requested_schemes.at(0);
-    }
+    std::string scheme = SelectAcceptedScheme(GetString(request, "scheme"));
 
     RR_SHARED_PTR<ServiceIndexer> indexer = RR_MAKE_SHARED<ServiceIndexer>(n);
     RR_INTRUSIVE_PTR<RRMap<int32_t, RobotRaconteurServiceIndex::ServiceInfo> > services;
@@ -2740,20 +2858,17 @@ RR_INTRUSIVE_PTR<MessageEntry> ManagedTransportImpl::Inbound_Request(const RR_IN
     std::string url = GetString(request, "url");
     ManagedConnectionInfo& info = state->info;
     info.mode = state->mode;
-    info.scheme.clear();
+    std::string url_scheme;
     if (!url.empty())
     {
         try
         {
-            ParseConnectionURLResult url_res = ParseConnectionURL(url);
-            if (boost::range::find(requested_schemes, url_res.scheme) != requested_schemes.end())
-                info.scheme = url_res.scheme;
+            url_scheme = ParseConnectionURL(url).scheme;
         }
         catch (std::exception&)
         {}
     }
-    if (info.scheme.empty())
-        info.scheme = requested_schemes.at(0);
+    info.scheme = SelectAcceptedScheme(url_scheme);
     info.broker_connection_id = GetUInt32(request, "connection_id", 0);
     info.attested_verified = GetUInt32(request, "verified", 0) != 0;
     std::string peer_nodeid = GetString(request, "peer_nodeid");

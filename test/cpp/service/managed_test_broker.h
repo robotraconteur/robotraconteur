@@ -53,6 +53,10 @@ struct TestBrokerPolicy
     std::string broker_identity_token;
     // false: an older broker without sessions, ConnectionsClosed and ConnectionsResumed
     bool send_session = true;
+    // Not accepted in the handshake if requested
+    std::string refuse_scheme;
+    // Called for each handshake before it is answered
+    std::function<void()> on_handshake;
 };
 
 class TestBroker;
@@ -401,7 +405,7 @@ class TestBroker : public std::enable_shared_from_this<TestBroker>
 
     // Ask a member to open a direct listener with the given ticket. Returns the address.
     std::string SendIncomingDirect(const RR_SHARED_PTR<TestBrokerMember>& m, const std::string& ticket,
-                                   uint32_t connection_id = 9999)
+                                   uint32_t connection_id = 9999, const std::string& peer_nodeid = "")
     {
         RR_INTRUSIVE_PTR<MessageEntry> req =
             CreateMessageEntry(MessageEntryType_FunctionCallReq, "IncomingTransportConnection");
@@ -409,6 +413,11 @@ class TestBroker : public std::enable_shared_from_this<TestBroker>
         mtu::AddString(req, "ticket", ticket);
         mtu::AddUInt32(req, "connection_id", connection_id);
         mtu::AddString(req, "listen_dir", listen_dir);
+        if (!peer_nodeid.empty())
+        {
+            mtu::AddString(req, "peer_nodeid", peer_nodeid);
+            mtu::AddUInt32(req, "verified", 1);
+        }
         RR_INTRUSIVE_PTR<MessageEntry> ret = m->Request(req);
         return mtu::GetString(ret, "address");
     }
@@ -624,7 +633,11 @@ inline RR_INTRUSIVE_PTR<MessageEntry> TestBroker::Handshake(const RR_SHARED_PTR<
         }
     }
 
+    if (policy.on_handshake)
+        policy.on_handshake();
+
     std::vector<std::string> schemes = mtu::GetStringList(node.get(), req, "schemes");
+    schemes.erase(std::remove(schemes.begin(), schemes.end(), policy.refuse_scheme), schemes.end());
     std::string role = mtu::GetString(req, "role");
     std::string nodeid_s = mtu::GetString(req, "nodeid");
     std::string nodename = mtu::GetString(req, "nodename");
@@ -802,6 +815,7 @@ inline void TestBroker::HandleRequest(const RR_SHARED_PTR<TestBrokerMember>& m,
             ParseConnectionURLResult u = ParseConnectionURL(url);
 
             RR_SHARED_PTR<TestBrokerMember> target;
+            bool ambiguous = false;
             {
                 std::lock_guard<std::mutex> l(lock);
                 for (auto& e : members)
@@ -815,9 +829,17 @@ inline void TestBroker::HandleRequest(const RR_SHARED_PTR<TestBrokerMember>& m,
                         continue;
                     if (!u.nodename.empty() && e->nodename != u.nodename)
                         continue;
+                    if (target)
+                        ambiguous = true;
                     target = e;
-                    break;
                 }
+            }
+            if (ambiguous)
+            {
+                mtu::SetEntryError(ret, MessageErrorType_InvalidArgument, "RobotRaconteur.InvalidArgument",
+                                   "URL matches more than one member");
+                m->Send(ret);
+                return;
             }
             if (!target)
             {

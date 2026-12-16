@@ -379,6 +379,12 @@ class ManagedTransportConnection : public ManagedTransportStreamBase
     std::map<std::string, std::string> GetAttributes();
 
   protected:
+    RR_OVIRTUAL RR_INTRUSIVE_PTR<MessageEntry> ProcessStreamOpRequest(
+        const RR_INTRUSIVE_PTR<MessageEntry>& request, const RR_INTRUSIVE_PTR<MessageHeader>& header) RR_OVERRIDE;
+
+    // Server side: false if the broker attested a client NodeID and id is not it
+    bool CheckClientNodeID(const NodeID& id);
+
     RR_WEAK_PTR<ManagedTransportImpl> impl;
     uint32_t m_RemoteEndpoint;
     uint32_t m_LocalEndpoint;
@@ -463,6 +469,8 @@ class ManagedTransportImpl : public RR_ENABLE_SHARED_FROM_THIS<ManagedTransportI
 
     // Connection url used for incoming messages
     std::string GetConnectionURL(const std::string& scheme);
+    // scheme if the broker accepted it, otherwise the first accepted scheme
+    std::string SelectAcceptedScheme(const std::string& scheme);
 
   protected:
     void StartConnect();
@@ -470,6 +478,10 @@ class ManagedTransportImpl : public RR_ENABLE_SHARED_FROM_THIS<ManagedTransportI
     void StartConnect3(const RR_SHARED_PTR<ManagedConnectResult>& res, const RR_SHARED_PTR<RobotRaconteurException>& err,
                        const RR_SHARED_PTR<ManagedTransportControl>& control);
     void ConnectFailed(const RR_SHARED_PTR<RobotRaconteurException>& err);
+    // Repeat the handshake after a short delay, because the broker registered an identity that the
+    // node does not have. False if it can't be repeated
+    bool RetryHandshake(const RR_SHARED_PTR<ManagedTransportControl>& control);
+    void RetryHandshakeTimer(const boost::system::error_code& ec);
     void ScheduleReconnect();
     void ReconnectTimer(const boost::system::error_code& ec);
     void FireStartHandlers(const RR_SHARED_PTR<RobotRaconteurException>& err);
@@ -538,6 +550,8 @@ class ManagedTransportImpl : public RR_ENABLE_SHARED_FROM_THIS<ManagedTransportI
     bool closed;
     bool started;
     bool connecting;
+    // Handshakes repeated since the last successful or failed connect
+    int32_t handshake_retries;
     RR_SHARED_PTR<ManagedTransportControl> control;
     RR_SHARED_PTR<ManagedConnectResult> connect_result;
     std::list<boost::function<void(const RR_SHARED_PTR<RobotRaconteurException>&)> > start_handlers;

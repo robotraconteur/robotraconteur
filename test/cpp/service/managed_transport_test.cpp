@@ -803,6 +803,220 @@ TEST(ManagedTransport, UnverifiedAttestationRefused)
                  AuthenticationException);
 }
 
+namespace
+{
+// A client that speaks Robot Raconteur stream framing without a node, so it can claim any NodeID
+struct RawStreamClient
+{
+    boost::asio::io_context io;
+    boost::asio::local::stream_protocol::socket s;
+
+    RawStreamClient(const std::string& path, const std::string& ticket) : s(io)
+    {
+        s.connect(boost::asio::local::stream_protocol::endpoint(path));
+        std::vector<uint8_t> p = mtu::EncodePreface(Ticket(ticket));
+        boost::asio::write(s, boost::asio::buffer(p));
+        uint8_t reply[8];
+        boost::asio::read(s, boost::asio::buffer(reply));
+        EXPECT_EQ(reply[6] | (reply[7] << 8), mtu::PrefaceStatus_OK);
+        timeval tv = {5, 0};
+        setsockopt(s.native_handle(), SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    }
+
+    // Send a message with one entry. True if it was answered, false if the server closed the stream
+    bool Request(const NodeID& sender, MessageEntryType type, const std::string& member,
+                 const std::string& service_path = "")
+    {
+        RR_INTRUSIVE_PTR<Message> m = CreateMessage();
+        m->header = CreateMessageHeader();
+        m->header->SenderNodeID = sender;
+        m->header->SenderEndpoint = 1234;
+        RR_INTRUSIVE_PTR<MessageEntry> e = m->AddEntry(type, member);
+        e->ServicePath = service_path;
+        e->RequestID = 1;
+        m->ComputeSize();
+        std::vector<uint8_t> buf(m->header->MessageSize);
+        ArrayBinaryWriter w(buf.data(), 0, buf.size());
+        m->Write(w);
+        boost::system::error_code ec;
+        boost::asio::write(s, boost::asio::buffer(buf), ec);
+
+        uint8_t head[8];
+        if (!Read(head, 8))
+            return false;
+        uint32_t size = 0;
+        std::memcpy(&size, head + 4, 4);
+        std::vector<uint8_t> rest(size - 8);
+        return Read(rest.data(), rest.size());
+    }
+
+  private:
+    bool Read(uint8_t* p, size_t n)
+    {
+        while (n > 0)
+        {
+            ssize_t r = ::recv(s.native_handle(), p, n, 0);
+            // A timeout means that the stream stayed open without an answer
+            if (r < 0)
+                EXPECT_TRUE(errno != EAGAIN && errno != EWOULDBLOCK);
+            if (r <= 0)
+                return false;
+            p += r;
+            n -= static_cast<size_t>(r);
+        }
+        return true;
+    }
+};
+} // namespace
+
+TEST(ManagedTransport, TargetChecksClientNodeID)
+{
+    BrokerFixture b;
+    ManagedServer server(b.broker->control_path, "rr+workers", "managed_server");
+    RR_SHARED_PTR<TestBrokerMember> m = b.broker->FindMember("managed_server");
+    ASSERT_TRUE(m);
+    const NodeID attested = NodeID::NewUniqueID();
+    const NodeID other = NodeID::NewUniqueID();
+    const std::string svc = "RobotRaconteurTestService";
+    uint32_t id = 5000;
+    auto open = [&](const std::string& peer) {
+        std::string ticket = mtu::NewTicket();
+        std::string addr = b.broker->SendIncomingDirect(m, ticket, ++id, peer);
+        return std::make_shared<RawStreamClient>(addr, ticket);
+    };
+
+    // The attested client
+    auto c = open(attested.ToString());
+    EXPECT_TRUE(c->Request(attested, MessageEntryType_StreamOp, "CreateConnection"));
+    EXPECT_TRUE(c->Request(attested, MessageEntryType_ConnectClient, "", svc));
+
+    // CreateConnection with another NodeID, or none
+    EXPECT_FALSE(open(attested.ToString())->Request(other, MessageEntryType_StreamOp, "CreateConnection"));
+    EXPECT_FALSE(open(attested.ToString())->Request(NodeID::GetAny(), MessageEntryType_StreamOp, "CreateConnection"));
+
+    // No CreateConnection
+    EXPECT_FALSE(open(attested.ToString())->Request(attested, MessageEntryType_ConnectClient, "", svc));
+
+    // Another NodeID after CreateConnection
+    c = open(attested.ToString());
+    EXPECT_TRUE(c->Request(attested, MessageEntryType_StreamOp, "CreateConnection"));
+    EXPECT_FALSE(c->Request(other, MessageEntryType_ConnectClient, "", svc));
+
+    // Without an attested NodeID, any client is accepted
+    c = open("");
+    EXPECT_TRUE(c->Request(other, MessageEntryType_StreamOp, "CreateConnection"));
+    EXPECT_TRUE(c->Request(other, MessageEntryType_ConnectClient, "", svc));
+}
+
+TEST(ManagedTransport, IdentityGainedDuringHandshake)
+{
+    RR_SHARED_PTR<RobotRaconteurNode> n = NewNode();
+    const NodeID id = NodeID::NewUniqueID();
+    std::atomic<int> handshakes{0};
+    TestBrokerPolicy policy;
+    policy.assign_nodename_prefix = "worker";
+    // Stands for another broker that answers first
+    policy.on_handshake = [&] {
+        if (handshakes++ == 0)
+            n->SetNodeID(id);
+        else if (handshakes == 2)
+            n->SetNodeName("gained_name");
+    };
+    BrokerFixture b(policy);
+    RR_SHARED_PTR<ManagedTransport> t =
+        RR_MAKE_SHARED<ManagedTransport>(n, b.broker->control_path, std::vector<std::string>{"rr+workers"});
+    n->RegisterTransport(t);
+    t->Start();
+    EXPECT_EQ(handshakes.load(), 3);
+    EXPECT_EQ(n->NodeID(), id);
+    EXPECT_EQ(n->NodeName(), "gained_name");
+    RR_SHARED_PTR<TestBrokerMember> m = b.broker->FindMember("gained_name");
+    ASSERT_TRUE(m);
+    EXPECT_EQ(m->nodeid, id);
+    EXPECT_TRUE(WaitFor([&] { return b.broker->MemberCount() == 1; }));
+    n->Shutdown();
+
+    // A member on an inherited socket can't repeat the handshake
+    RR_SHARED_PTR<RobotRaconteurNode> n2 = NewNode();
+    TestBrokerPolicy policy2;
+    policy2.on_handshake = [&] { n2->SetNodeID(NodeID::NewUniqueID()); };
+    BrokerFixture b2(policy2);
+    int fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
+    ASSERT_GE(fd, 0);
+    sockaddr_un a = {};
+    a.sun_family = AF_UNIX;
+    std::strncpy(a.sun_path, b2.broker->control_path.c_str(), sizeof(a.sun_path) - 1);
+    ASSERT_EQ(::connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof(a)), 0);
+    RR_SHARED_PTR<ManagedTransport> t2 = RR_MAKE_SHARED<ManagedTransport>(
+        n2, "fd:" + boost::lexical_cast<std::string>(fd), std::vector<std::string>{"rr+workers"});
+    n2->RegisterTransport(t2);
+    EXPECT_THROW(t2->Start(), ConnectionException);
+    n2->Shutdown();
+}
+
+TEST(ManagedTransport, ServicesChangedAfterHandshake)
+{
+    std::string dir = MakeTempDir();
+    RR_SHARED_PTR<RobotRaconteurNode> n = NewNode();
+    n->SetNodeName("quiet_server");
+    auto has_nonce = [&](BrokerFixture& b) {
+        RR_SHARED_PTR<TestBrokerMember> m = b.broker->FindMember("quiet_server");
+        if (!m)
+            return false;
+        std::lock_guard<std::mutex> l(m->info_lock);
+        return !m->service_nonce.empty() && m->service_nonce == n->GetServiceStateNonce();
+    };
+    // No service is registered or changed during the test
+    {
+        BrokerFixture b(TestBrokerPolicy(), dir);
+        std::map<std::string, std::string> options = {{"role", "server"}, {"reconnect_period", "100"}};
+        RR_SHARED_PTR<ManagedTransport> t = RR_MAKE_SHARED<ManagedTransport>(
+            n, b.broker->control_path, std::vector<std::string>{"rr+workers"}, options);
+        n->RegisterTransport(t);
+        t->Start();
+        EXPECT_TRUE(WaitFor([&] { return has_nonce(b); }));
+    }
+    BrokerFixture b2(TestBrokerPolicy(), dir);
+    EXPECT_TRUE(WaitFor([&] { return has_nonce(b2); }));
+    n->Shutdown();
+}
+
+TEST(ManagedTransport, LocalNodeServicesSchemeAndSize)
+{
+    TestBrokerPolicy policy;
+    policy.refuse_scheme = "rr+refused";
+    BrokerFixture b(policy);
+    RR_SHARED_PTR<RobotRaconteurNode> n = NewNode();
+    n->SetNodeName("two_schemes");
+    std::map<std::string, std::string> options = {{"role", "server"}};
+    RR_SHARED_PTR<ManagedTransport> t = RR_MAKE_SHARED<ManagedTransport>(
+        n, b.broker->control_path, std::vector<std::string>{"rr+refused", "rr+workers"}, options);
+    n->RegisterTransport(t);
+    t->Start();
+    RobotRaconteurTestServiceSupport s;
+    RR_SHARED_PTR<TcpTransport> unused_tcp = RR_MAKE_SHARED<TcpTransport>(n);
+    s.RegisterServices(unused_tcp, n);
+    RR_SHARED_PTR<TestBrokerMember> m = b.broker->FindMember("two_schemes");
+    ASSERT_TRUE(m);
+
+    for (const std::string scheme : {"", "rr+refused", "rr+workers"})
+    {
+        RR_INTRUSIVE_PTR<MessageEntry> req =
+            CreateMessageEntry(MessageEntryType_FunctionCallReq, "GetLocalNodeServices");
+        if (!scheme.empty())
+            mtu::AddString(req, "scheme", scheme);
+        // Larger than the 4 MiB that the control link used to accept
+        req->AddElement("padding", AllocateRRArray<uint8_t>(6 * 1024 * 1024));
+        RR_INTRUSIVE_PTR<MessageEntry> ret = m->Request(req);
+        auto services = b.node->UnpackMapType<int32_t, RobotRaconteurServiceIndex::ServiceInfo>(
+            ret->FindElement("services")->CastDataToNestedList());
+        ASSERT_FALSE(services->empty());
+        std::string url = RRArrayToString(services->begin()->second->ConnectionURL->at(1));
+        EXPECT_TRUE(boost::starts_with(url, "rr+workers:///?nodeid=")) << url;
+    }
+    n->Shutdown();
+}
+
 TEST(ManagedTransport, Revocation)
 {
     BrokerFixture b;
