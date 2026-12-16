@@ -22,6 +22,7 @@
 #include <future>
 #include <cstdlib>
 #include <thread>
+#include <fcntl.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 
@@ -198,6 +199,9 @@ TEST(ManagedTransport, ParseEnvironment)
     EXPECT_THROW(ManagedTransport::ParseBrokersEnvironment("noschemes"), InvalidArgumentException);
     EXPECT_THROW(ManagedTransport::ParseBrokersEnvironment("rr+x@fd:abc"), InvalidArgumentException);
     EXPECT_THROW(ManagedTransport::ParseBrokersEnvironment("RR X@/p"), InvalidArgumentException);
+    // A scheme may appear only once
+    EXPECT_THROW(ManagedTransport::ParseBrokersEnvironment("rr+a@/x;rr+b,rr+a@/y"), InvalidArgumentException);
+    EXPECT_THROW(ManagedTransport::ParseBrokersEnvironment("rr+a,rr+a@/x"), InvalidArgumentException);
 }
 
 TEST(ManagedTransport, CapabilityNegotiation)
@@ -821,6 +825,194 @@ TEST(ManagedTransport, Revocation)
             return true;
         }
     }));
+}
+
+namespace
+{
+bool IsConnectionClosed(const RR_SHARED_PTR<testroot>& obj)
+{
+    try
+    {
+        obj->func3(1, 2);
+        return false;
+    }
+    catch (std::exception&)
+    {
+        return true;
+    }
+}
+} // namespace
+
+TEST(ManagedTransport, RevocationOfPendingStreams)
+{
+    BrokerFixture b;
+    ManagedServer server(b.broker->control_path, "rr+workers", "managed_server");
+    RR_SHARED_PTR<TestBrokerMember> m = b.broker->FindMember("managed_server");
+    ASSERT_TRUE(m);
+    auto revoke = [&](uint32_t id) {
+        RR_INTRUSIVE_PTR<MessageEntry> req = CreateMessageEntry(MessageEntryType_FunctionCallReq, "CloseConnections");
+        mtu::AddUInt32Array(req, "connection_ids", std::vector<uint32_t>{id});
+        m->Request(req);
+    };
+
+    // While the listener waits: it is gone when the member answers
+    std::string ticket = mtu::NewTicket();
+    std::string addr = b.broker->SendIncomingDirect(m, ticket, 5001);
+    EXPECT_TRUE(FileExists(addr));
+    revoke(5001);
+    EXPECT_FALSE(FileExists(addr));
+    EXPECT_EQ(RawPreface(addr, Ticket(ticket)), 0xFFFF);
+
+    // After the dial, before the preface: no OK reply
+    ticket = mtu::NewTicket();
+    addr = b.broker->SendIncomingDirect(m, ticket, 5002);
+    {
+        boost::asio::io_context io;
+        boost::asio::local::stream_protocol::socket s(io);
+        s.connect(boost::asio::local::stream_protocol::endpoint(addr));
+        EXPECT_TRUE(WaitFor([&] { return !FileExists(addr); }));
+        revoke(5002);
+        boost::system::error_code ec;
+        boost::asio::write(s, boost::asio::buffer(mtu::EncodePreface(Ticket(ticket))), ec);
+        uint8_t reply[8];
+        boost::asio::read(s, boost::asio::buffer(reply), ec);
+        EXPECT_TRUE(ec);
+    }
+
+    // Revoked before the request: refused
+    revoke(5003);
+    EXPECT_THROW(b.broker->SendIncomingDirect(m, mtu::NewTicket(), 5003), ConnectionException);
+    // Other ids still work
+    ticket = mtu::NewTicket();
+    EXPECT_EQ(RawPreface(b.broker->SendIncomingDirect(m, ticket, 5004), Ticket(ticket)), mtu::PrefaceStatus_OK);
+}
+
+TEST(ManagedTransport, RevocationOfPendingOutgoing)
+{
+    TestBrokerPolicy policy;
+    policy.bogus_direct_address = true;
+    BrokerFixture b(policy);
+    ManagedServer server(b.broker->control_path, "rr+workers", "managed_server");
+    ManagedClient client;
+    client.Attach(b.broker->control_path, "rr+workers");
+
+    // The client retries the missing listener for 2 s and then would ask for relay mode
+    std::future<bool> failed = std::async(std::launch::async, [&] {
+        try
+        {
+            client.Connect("rr+workers:///?nodename=managed_server&service=RobotRaconteurTestService");
+            return false;
+        }
+        catch (ConnectionException&)
+        {
+            return true;
+        }
+    });
+    ASSERT_TRUE(WaitFor([&] { return b.broker->ConnectionCount() == 1; }));
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    auto start = std::chrono::steady_clock::now();
+    b.broker->Revoke(1);
+    EXPECT_TRUE(failed.get());
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::milliseconds(1000));
+}
+
+TEST(ManagedTransport, DirectStreamsReportClosed)
+{
+    BrokerFixture b;
+    ManagedServer server(b.broker->control_path, "rr+workers", "managed_server");
+    ManagedClient client;
+    client.Attach(b.broker->control_path, "rr+workers");
+    for (int i = 0; i < 3; i++)
+    {
+        RR_SHARED_PTR<testroot> obj =
+            client.Connect("rr+workers:///?nodename=managed_server&service=RobotRaconteurTestService");
+        EXPECT_EQ(b.broker->ConnectionCount(), 1u);
+        client.node->DisconnectService(obj);
+        EXPECT_TRUE(WaitFor([&] { return b.broker->ConnectionCount() == 0; }));
+    }
+}
+
+TEST(ManagedTransport, RevocationAfterReconnect)
+{
+    std::map<std::string, std::string> fast = {{"reconnect_period", "200"}};
+    for (bool while_down : {false, true})
+    {
+        BrokerFixture b;
+        ManagedServer server(b.broker->control_path, "rr+workers", "managed_server", fast);
+        ManagedClient client;
+        RR_SHARED_PTR<ManagedTransport> ct = client.Attach(b.broker->control_path, "rr+workers", fast);
+        RR_SHARED_PTR<testroot> obj =
+            client.Connect("rr+workers:///?nodename=managed_server&service=RobotRaconteurTestService");
+        uint32_t id = boost::lexical_cast<uint32_t>(ct->GetConnectionAttributes(obj)["connection_id"]);
+
+        // Only the control links drop
+        std::vector<RR_SHARED_PTR<TestBrokerMember> > ms;
+        {
+            std::lock_guard<std::mutex> l(b.broker->lock);
+            ms = b.broker->members;
+        }
+        for (auto& m : ms)
+            m->Close();
+        if (while_down)
+            b.broker->Revoke(id);
+        EXPECT_TRUE(WaitFor([&] { return b.broker->resumed_count == 2; }));
+        if (!while_down)
+        {
+            EXPECT_DOUBLE_EQ(obj->func3(1, 2), 3);
+            b.broker->Revoke(id);
+        }
+        EXPECT_TRUE(WaitFor([&] { return IsConnectionClosed(obj); }));
+    }
+}
+
+TEST(ManagedTransport, RevocationIgnoresEarlierSession)
+{
+    // An older broker sends no session id: then every handshake starts a new session
+    for (bool send_session : {true, false})
+    {
+        std::string dir = MakeTempDir();
+        std::map<std::string, std::string> fast = {{"reconnect_period", "200"}};
+        TestBrokerPolicy policy;
+        policy.send_session = send_session;
+        std::unique_ptr<BrokerFixture> b(new BrokerFixture(policy, dir));
+        ManagedServer server(b->broker->control_path, "rr+workers", "managed_server", fast);
+        ManagedClient client;
+        RR_SHARED_PTR<ManagedTransport> ct = client.Attach(b->broker->control_path, "rr+workers", fast);
+        std::string url = "rr+workers:///?nodename=managed_server&service=RobotRaconteurTestService";
+        RR_SHARED_PTR<testroot> old = client.Connect(url);
+        std::string old_id = ct->GetConnectionAttributes(old)["connection_id"];
+
+        b.reset();
+        EXPECT_TRUE(WaitFor([&] { return !ct->IsBrokerConnected() && !server.transport->IsBrokerConnected(); }));
+        b.reset(new BrokerFixture(policy, dir));
+        EXPECT_TRUE(WaitFor([&] { return b->broker->MemberCount() == 2; }));
+        EXPECT_TRUE(WaitFor([&] { return ct->IsBrokerConnected() && server.transport->IsBrokerConnected(); }));
+        // The new broker numbers its connections from the start again
+        RR_SHARED_PTR<testroot> obj = client.Connect(url);
+        EXPECT_EQ(ct->GetConnectionAttributes(obj)["connection_id"], old_id);
+        b->broker->Revoke(boost::lexical_cast<uint32_t>(old_id));
+        EXPECT_TRUE(WaitFor([&] { return IsConnectionClosed(obj); }));
+        EXPECT_DOUBLE_EQ(old->func3(1, 2), 3);
+    }
+}
+
+TEST(ManagedTransport, InheritedSocketIsCloseOnExec)
+{
+    int fds[2];
+    ASSERT_EQ(::socketpair(AF_UNIX, SOCK_STREAM, 0, fds), 0);
+    ASSERT_EQ(::fcntl(fds[0], F_GETFD) & FD_CLOEXEC, 0);
+    RR_SHARED_PTR<RobotRaconteurNode> n = NewNode();
+    {
+        RR_SHARED_PTR<ManagedTransport> t = RR_MAKE_SHARED<ManagedTransport>(
+            n, static_cast<int64_t>(fds[0]), std::vector<std::string>{"rr+fd"}, std::map<std::string, std::string>());
+        EXPECT_NE(::fcntl(fds[0], F_GETFD) & FD_CLOEXEC, 0);
+    }
+    // A descriptor that is not open
+    EXPECT_THROW(RR_MAKE_SHARED<ManagedTransport>(n, static_cast<int64_t>(1000000), std::vector<std::string>{"rr+fd"},
+                                                  std::map<std::string, std::string>()),
+                 InvalidArgumentException);
+    ::close(fds[1]);
+    n->Shutdown();
 }
 
 TEST(ManagedTransport, BrokerLossKeepsDirect)

@@ -35,6 +35,7 @@
 #include <boost/regex.hpp>
 
 #ifndef ROBOTRACONTEUR_WINDOWS
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -43,6 +44,16 @@ namespace RobotRaconteur
 {
 namespace detail
 {
+
+// Revoked connection ids remembered per broker session
+static const size_t MANAGED_TRANSPORT_MAX_REVOKED_IDS = 4096;
+
+static void ManagedTransport_ignore_response(const RR_INTRUSIVE_PTR<MessageEntry>& ret,
+                                             const RR_SHARED_PTR<RobotRaconteurException>& err)
+{
+    RR_UNUSED(ret);
+    RR_UNUSED(err);
+}
 
 // ---------------------------------------------------------------------------
 // ManagedSocket, ManagedAcceptor
@@ -1079,6 +1090,7 @@ RR_SHARED_PTR<RRObject> ManagedTransportControl::UnpackStreamOpResponse(const RR
     res->listen_dir = GetString(response, "listen_dir");
     std::vector<std::string> flags = GetStringList(n.get(), response, "flags");
     res->flags.insert(flags.begin(), flags.end());
+    res->session = GetString(response, "session");
     res->brokerid = header->SenderNodeID;
 
     {
@@ -1499,7 +1511,10 @@ void ManagedTransportConnection::Close()
         {
             RR_SHARED_PTR<ManagedTransportImpl> i = impl.lock();
             if (i)
+            {
                 i->erase_transport(RR_STATIC_POINTER_CAST<ManagedTransportConnection>(shared_from_this()));
+                i->ReportClosed(info);
+            }
         }
         catch (std::exception&)
         {}
@@ -1929,6 +1944,8 @@ void ManagedTransportImpl::StartConnect3(const RR_SHARED_PTR<ManagedConnectResul
         return;
     }
 
+    bool resumed = BeginSession(res->session);
+
     std::list<boost::function<void(const RR_SHARED_PTR<RobotRaconteurException>&)> > handlers;
     {
         boost::mutex::scoped_lock lock(this_lock);
@@ -1949,6 +1966,11 @@ void ManagedTransportImpl::StartConnect3(const RR_SHARED_PTR<ManagedConnectResul
                                       "ManagedTransport connected to broker " << res->brokerid.ToString()
                                                                               << " with schemes "
                                                                               << JoinSchemes(res->schemes));
+
+    if (resumed)
+    {
+        SendConnectionsResumed(c);
+    }
 
     BOOST_FOREACH (boost::function<void(const RR_SHARED_PTR<RobotRaconteurException>&)>& h, handlers)
     {
@@ -2057,6 +2079,15 @@ void ManagedTransportImpl::ControlClosed(const RR_SHARED_PTR<ManagedTransportCon
 
     if (close_connections)
     {
+        std::list<RR_SHARED_PTR<OutboundState> > outbound;
+        {
+            boost::mutex::scoped_lock lock(outbound_lock);
+            outbound.swap(outbound_pending);
+        }
+        BOOST_FOREACH (RR_SHARED_PTR<OutboundState>& s, outbound)
+        {
+            Outbound_Fail(s, RR_MAKE_SHARED<ConnectionException>("ManagedTransport broker connection lost"), true);
+        }
         CloseAllConnections(false);
     }
 
@@ -2218,7 +2249,7 @@ RR_INTRUSIVE_PTR<MessageEntry> ManagedTransportImpl::HandleControlRequest(
     {
         std::vector<uint32_t> ids = GetUInt32Array(request, "connection_ids");
         std::set<uint32_t> ids1(ids.begin(), ids.end());
-        CloseConnectionsByBrokerId(ids1);
+        CloseConnectionsByBrokerId(GetSession(), ids1);
         return CreateMessageEntry(MessageEntryType_FunctionCallRes, op);
     }
 
@@ -2274,7 +2305,10 @@ struct ManagedTransportImpl::OutboundState
     std::string mode;
     std::string address;
     std::vector<uint8_t> ticket;
+    // Written with lock held. Revocation reads it from other threads
     ManagedConnectionInfo info;
+    // info names a stream that is not reported to the broker by a ManagedTransportConnection
+    bool report_closed;
 
     int32_t retry_delay;
     boost::posix_time::ptime retry_deadline;
@@ -2284,7 +2318,7 @@ struct ManagedTransportImpl::OutboundState
     RR_SHARED_PTR<ManagedSocket> socket;
     boost::mutex lock;
 
-    OutboundState() : retry_delay(10), fallback_requested(false), done(false) {}
+    OutboundState() : report_closed(false), retry_delay(10), fallback_requested(false), done(false) {}
 };
 
 void ManagedTransportImpl::AsyncCreateTransportConnection(
@@ -2353,14 +2387,18 @@ void ManagedTransportImpl::Outbound_Fail(const RR_SHARED_PTR<OutboundState>& sta
                                          const RR_SHARED_PTR<RobotRaconteurException>& err, bool post)
 {
     RR_SHARED_PTR<ManagedSocket> socket;
+    bool report = false;
     {
         boost::mutex::scoped_lock lock(state->lock);
         if (state->done)
             return;
         state->done = true;
         socket.swap(state->socket);
+        std::swap(report, state->report_closed);
     }
     Outbound_Remove(state);
+    if (report)
+        ReportClosed(state->info);
     // Aborts a dial or preface in progress. A connection already attaching sees its socket close.
     if (socket)
         socket->Close();
@@ -2399,9 +2437,10 @@ void ManagedTransportImpl::Outbound_RequestDone(const RR_INTRUSIVE_PTR<MessageEn
         if (!DecodeTicket(ticket_hex, state->ticket))
             throw ProtocolException("ManagedTransport broker returned invalid ticket");
 
-        ManagedConnectionInfo& info = state->info;
+        ManagedConnectionInfo info;
         info.mode = state->mode;
         info.scheme = state->url_res.scheme;
+        info.session = GetSession();
         info.broker_connection_id = GetUInt32(ret, "connection_id", 0);
         info.attested_verified = GetUInt32(ret, "verified", 0) != 0;
         std::string peer_nodeid = GetString(ret, "peer_nodeid");
@@ -2410,6 +2449,13 @@ void ManagedTransportImpl::Outbound_RequestDone(const RR_INTRUSIVE_PTR<MessageEn
         info.attested_nodename = GetString(ret, "peer_nodename");
         info.attested_username = GetString(ret, "peer_username");
         info.attrs = GetStringMap(n.get(), ret, "attrs");
+        {
+            boost::mutex::scoped_lock lock(state->lock);
+            state->info = info;
+            state->report_closed = true;
+        }
+        if (IsRevoked(info))
+            throw ConnectionException("ManagedTransport connection was revoked by the broker");
 
         state->retry_delay = 10;
         state->retry_deadline = boost::posix_time::microsec_clock::universal_time() + boost::posix_time::seconds(2);
@@ -2489,6 +2535,13 @@ void ManagedTransportImpl::Outbound_DialDone(const boost::system::error_code& ec
             {
                 // The direct listener never appeared. Ask once for a relayed connection.
                 state->fallback_requested = true;
+                bool report = false;
+                {
+                    boost::mutex::scoped_lock lock(state->lock);
+                    std::swap(report, state->report_closed);
+                }
+                if (report)
+                    ReportClosed(state->info);
                 ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(node, Transport, state->ep->GetLocalEndpoint(),
                                                    "ManagedTransport direct connection to \""
                                                        << state->address
@@ -2562,13 +2615,22 @@ void ManagedTransportImpl::Outbound_PrefaceDone(const RR_SHARED_PTR<RobotRaconte
         RR_SHARED_PTR<RobotRaconteurNode> n = GetNode();
         RR_SHARED_PTR<ManagedTransportConnection> conn = RR_MAKE_SHARED<ManagedTransportConnection>(
             shared_from_this(), n, false, state->ep->GetLocalEndpoint(), state->info);
+        {
+            boost::mutex::scoped_lock lock(state->lock);
+            state->report_closed = false;
+        }
         add_connection(conn);
         // Checked after add_connection: a Close() from here on finds the connection in
-        // CloseAllConnections(), and one before it is seen here
+        // CloseAllConnections(), and one before it is seen here. The same goes for revocation.
         if (IsClosed())
         {
             conn->Close();
             throw ConnectionException("ManagedTransport has been closed");
+        }
+        if (IsRevoked(state->info))
+        {
+            conn->Close();
+            throw ConnectionException("ManagedTransport connection was revoked by the broker");
         }
         boost::function<void(const RR_SHARED_PTR<RobotRaconteurException>&)> h = boost::bind(
             &ManagedTransportImpl::Outbound_Attached, shared_from_this(), RR_BOOST_PLACEHOLDERS(_1), state, conn);
@@ -2700,6 +2762,13 @@ RR_INTRUSIVE_PTR<MessageEntry> ManagedTransportImpl::Inbound_Request(const RR_IN
     info.attested_nodename = GetString(request, "peer_nodename");
     info.attested_username = GetString(request, "peer_username");
     info.attrs = GetStringMap(n.get(), request, "attrs");
+    info.session = GetSession();
+    if (IsRevoked(info))
+    {
+        SetEntryError(ret, MessageErrorType_ConnectionError, "RobotRaconteur.ConnectionError",
+                      "ManagedTransport connection was revoked by the broker");
+        return ret;
+    }
 
     std::string listen_dir = GetString(request, "listen_dir");
     std::string data_address = GetString(request, "address");
@@ -2819,8 +2888,9 @@ void ManagedTransportImpl::Inbound_Start(const RR_SHARED_PTR<InboundState>& stat
             }
         }
     }
-    // Close() swaps inbound_pending after setting closed, so a state added late is cleaned up here
-    if (!started || IsClosed())
+    // Close() swaps inbound_pending after setting closed, so a state added late is cleaned up here.
+    // Likewise one added after its id was revoked.
+    if (!started || IsClosed() || IsRevoked(state->info))
     {
         Inbound_Cleanup(state);
         throw ConnectionException("ManagedTransport incoming connection cancelled");
@@ -2843,9 +2913,10 @@ void ManagedTransportImpl::Inbound_Timeout(const boost::system::error_code& ec,
 
 void ManagedTransportImpl::Inbound_Cleanup(const RR_SHARED_PTR<InboundState>& state)
 {
+    bool was_done = false;
     {
         boost::mutex::scoped_lock lock(state->lock);
-        bool was_done = state->done;
+        was_done = state->done;
         // A pending accept may still write to the socket: closing the listener aborts it, and the
         // accept handler closes the socket
         bool accept_pending = state->acceptor && !state->accepted;
@@ -2861,8 +2932,12 @@ void ManagedTransportImpl::Inbound_Cleanup(const RR_SHARED_PTR<InboundState>& st
             state->socket->Close();
         }
     }
-    boost::mutex::scoped_lock lock(inbound_lock);
-    inbound_pending.remove(state);
+    {
+        boost::mutex::scoped_lock lock(inbound_lock);
+        inbound_pending.remove(state);
+    }
+    if (!was_done)
+        ReportClosed(state->info);
 }
 
 void ManagedTransportImpl::Inbound_Accepted(const boost::system::error_code& ec,
@@ -3021,10 +3096,6 @@ void ManagedTransportImpl::Inbound_Attach(const RR_SHARED_PTR<InboundState>& sta
             state->timer->cancel(ec);
         }
     }
-    {
-        boost::mutex::scoped_lock lock(inbound_lock);
-        inbound_pending.remove(state);
-    }
 
     try
     {
@@ -3032,12 +3103,22 @@ void ManagedTransportImpl::Inbound_Attach(const RR_SHARED_PTR<InboundState>& sta
         RR_SHARED_PTR<ManagedTransportConnection> conn =
             RR_MAKE_SHARED<ManagedTransportConnection>(shared_from_this(), n, true, 0, state->info);
         add_connection(conn);
+        {
+            // Not before add_connection, so SendConnectionsResumed() always finds the stream
+            boost::mutex::scoped_lock lock(inbound_lock);
+            inbound_pending.remove(state);
+        }
         // Checked after add_connection: a Close() from here on finds the connection in
-        // CloseAllConnections(), and one before it is seen here
+        // CloseAllConnections(), and one before it is seen here. The same goes for revocation.
         if (IsClosed())
         {
             conn->Close();
             throw ConnectionException("ManagedTransport has been closed");
+        }
+        if (IsRevoked(state->info))
+        {
+            conn->Close();
+            throw ConnectionException("ManagedTransport connection was revoked by the broker");
         }
         boost::function<void(const RR_SHARED_PTR<RobotRaconteurException>&)> h =
             boost::bind(&ManagedTransport_inbound_attached, node, conn, RR_BOOST_PLACEHOLDERS(_1));
@@ -3050,6 +3131,10 @@ void ManagedTransportImpl::Inbound_Attach(const RR_SHARED_PTR<InboundState>& sta
         ROBOTRACONTEUR_LOG_INFO_COMPONENT(node, Transport, 0,
                                           "ManagedTransport could not attach incoming connection: " << exp.what());
         socket->Close();
+        {
+            boost::mutex::scoped_lock lock(inbound_lock);
+            inbound_pending.remove(state);
+        }
     }
 }
 
@@ -3124,15 +3209,179 @@ RR_SHARED_PTR<ManagedTransportConnection> ManagedTransportImpl::GetManagedConnec
     return rr_cast<ManagedTransportConnection>(GetConnection(endpoint));
 }
 
-void ManagedTransportImpl::CloseConnectionsByBrokerId(const std::set<uint32_t>& ids)
+bool ManagedTransportImpl::BeginSession(const std::string& session)
 {
+    // Without a session id every handshake starts a new one
+    std::string s = session.empty() ? "local:" + ManagedTransportUtil::NewTicket() : session;
+    boost::mutex::scoped_lock lock(session_lock);
+    if (broker_session == s)
+        return true;
+    broker_session = s;
+    revoked_ids.clear();
+    revoked_order.clear();
+    return false;
+}
+
+std::string ManagedTransportImpl::GetSession()
+{
+    boost::mutex::scoped_lock lock(session_lock);
+    return broker_session;
+}
+
+bool ManagedTransportImpl::IsRevoked(const ManagedConnectionInfo& info)
+{
+    boost::mutex::scoped_lock lock(session_lock);
+    return info.session == broker_session && revoked_ids.count(info.broker_connection_id) != 0;
+}
+
+void ManagedTransportImpl::ReportClosed(const ManagedConnectionInfo& info)
+{
+    if (info.mode != "direct")
+        return;
+    // Posted because the caller may hold connection locks
+    RobotRaconteurNode::TryPostToThreadPool(node,
+                                            boost::bind(&ManagedTransportImpl::ReportClosed2, shared_from_this(), info));
+}
+
+void ManagedTransportImpl::ReportClosed2(const ManagedConnectionInfo& info)
+{
+    RR_SHARED_PTR<ManagedTransportControl> c = GetControl();
+    if (!c || !c->IsHandshakeComplete() || info.session != GetSession())
+        return;
+    try
+    {
+        RR_INTRUSIVE_PTR<MessageEntry> req = CreateMessageEntry(MessageEntryType_FunctionCallReq, "ConnectionsClosed");
+        AddUInt32Array(req, "connection_ids", std::vector<uint32_t>(1, info.broker_connection_id));
+        c->AsyncRequest(req, 10000, &ManagedTransport_ignore_response);
+    }
+    catch (std::exception& exp)
+    {
+        ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(node, Transport, -1,
+                                           "ManagedTransport could not send ConnectionsClosed: " << exp.what());
+    }
+}
+
+void ManagedTransportImpl::SendConnectionsResumed(const RR_SHARED_PTR<ManagedTransportControl>& c)
+{
+    std::string session = GetSession();
+    std::set<uint32_t> ids;
+    // Pending streams first: one that attaches meanwhile is in all_connections by the time it
+    // leaves the pending lists
+    {
+        boost::mutex::scoped_lock lock(outbound_lock);
+        BOOST_FOREACH (RR_SHARED_PTR<OutboundState>& s, outbound_pending)
+        {
+            boost::mutex::scoped_lock lock2(s->lock);
+            if (s->info.mode == "direct" && s->info.session == session)
+                ids.insert(s->info.broker_connection_id);
+        }
+    }
+    {
+        boost::mutex::scoped_lock lock(inbound_lock);
+        BOOST_FOREACH (RR_SHARED_PTR<InboundState>& s, inbound_pending)
+        {
+            if (s->info.mode == "direct" && s->info.session == session)
+                ids.insert(s->info.broker_connection_id);
+        }
+    }
+    {
+        boost::mutex::scoped_lock lock(connections_lock);
+        BOOST_FOREACH (RR_WEAK_PTR<ManagedTransportConnection>& e, all_connections)
+        {
+            RR_SHARED_PTR<ManagedTransportConnection> s = e.lock();
+            if (s && s->GetInfo().mode == "direct" && s->GetInfo().session == session)
+                ids.insert(s->GetInfo().broker_connection_id);
+        }
+    }
+
+    try
+    {
+        RR_INTRUSIVE_PTR<MessageEntry> req =
+            CreateMessageEntry(MessageEntryType_FunctionCallReq, "ConnectionsResumed");
+        AddUInt32Array(req, "connection_ids", std::vector<uint32_t>(ids.begin(), ids.end()));
+        c->AsyncRequest(req, 10000,
+                        boost::bind(&ManagedTransportImpl::ConnectionsResumedDone, shared_from_this(),
+                                    RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2), session));
+    }
+    catch (std::exception& exp)
+    {
+        ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(node, Transport, -1,
+                                           "ManagedTransport could not send ConnectionsResumed: " << exp.what());
+    }
+}
+
+void ManagedTransportImpl::ConnectionsResumedDone(const RR_INTRUSIVE_PTR<MessageEntry>& ret,
+                                                  const RR_SHARED_PTR<RobotRaconteurException>& err,
+                                                  const std::string& session)
+{
+    if (err)
+    {
+        // An older broker: keep the streams
+        ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(node, Transport, -1,
+                                           "ManagedTransport could not resume connections: " << err->what());
+        return;
+    }
+    std::vector<uint32_t> ids = GetUInt32Array(ret, "close_ids");
+    CloseConnectionsByBrokerId(session, std::set<uint32_t>(ids.begin(), ids.end()));
+}
+
+void ManagedTransportImpl::CloseConnectionsByBrokerId(const std::string& session, const std::set<uint32_t>& ids)
+{
+    {
+        boost::mutex::scoped_lock lock(session_lock);
+        if (session != broker_session)
+            return;
+        BOOST_FOREACH (uint32_t id, ids)
+        {
+            if (revoked_ids.insert(id).second)
+                revoked_order.push_back(id);
+        }
+        while (revoked_order.size() > MANAGED_TRANSPORT_MAX_REVOKED_IDS)
+        {
+            revoked_ids.erase(revoked_order.front());
+            revoked_order.pop_front();
+        }
+    }
+
+    // Streams still being set up
+    std::vector<RR_SHARED_PTR<OutboundState> > outbound;
+    {
+        boost::mutex::scoped_lock lock(outbound_lock);
+        BOOST_FOREACH (RR_SHARED_PTR<OutboundState>& s, outbound_pending)
+        {
+            boost::mutex::scoped_lock lock2(s->lock);
+            if (s->info.session == session && ids.count(s->info.broker_connection_id) != 0)
+                outbound.push_back(s);
+        }
+    }
+    BOOST_FOREACH (RR_SHARED_PTR<OutboundState>& s, outbound)
+    {
+        Outbound_Fail(s,
+                      RR_MAKE_SHARED<ConnectionException>("ManagedTransport connection was revoked by the broker"),
+                      true);
+    }
+
+    std::vector<RR_SHARED_PTR<InboundState> > inbound;
+    {
+        boost::mutex::scoped_lock lock(inbound_lock);
+        BOOST_FOREACH (RR_SHARED_PTR<InboundState>& s, inbound_pending)
+        {
+            if (s->info.session == session && ids.count(s->info.broker_connection_id) != 0)
+                inbound.push_back(s);
+        }
+    }
+    BOOST_FOREACH (RR_SHARED_PTR<InboundState>& s, inbound)
+    {
+        Inbound_Cleanup(s);
+    }
+
     std::vector<RR_SHARED_PTR<ManagedTransportConnection> > to_close;
     {
         boost::mutex::scoped_lock lock(connections_lock);
         BOOST_FOREACH (RR_WEAK_PTR<ManagedTransportConnection>& e, all_connections)
         {
             RR_SHARED_PTR<ManagedTransportConnection> c = e.lock();
-            if (c && ids.count(c->GetInfo().broker_connection_id) != 0)
+            if (c && c->GetInfo().session == session && ids.count(c->GetInfo().broker_connection_id) != 0)
             {
                 to_close.push_back(c);
             }
@@ -3374,13 +3623,6 @@ void ManagedTransportImpl::QueryNodesDone(
     detail::InvokeHandler(node, handler, o);
 }
 
-static void ManagedTransport_ignore_response(const RR_INTRUSIVE_PTR<MessageEntry>& ret,
-                                             const RR_SHARED_PTR<RobotRaconteurException>& err)
-{
-    RR_UNUSED(ret);
-    RR_UNUSED(err);
-}
-
 void ManagedTransportImpl::LocalNodeServicesChanged()
 {
     if (!role_server)
@@ -3437,6 +3679,10 @@ ManagedTransport::ManagedTransport(const RR_SHARED_PTR<RobotRaconteurNode>& node
     throw NotImplementedException("ManagedTransport inherited sockets are not supported on Windows");
 #else
     if (fd < 0)
+        throw InvalidArgumentException("Invalid ManagedTransport socket descriptor");
+    // Child processes of this one must not share the control link
+    int fd_flags = ::fcntl(static_cast<int>(fd), F_GETFD);
+    if (fd_flags < 0 || ::fcntl(static_cast<int>(fd), F_SETFD, fd_flags | FD_CLOEXEC) < 0)
         throw InvalidArgumentException("Invalid ManagedTransport socket descriptor");
     impl = RR_MAKE_SHARED<detail::ManagedTransportImpl>(node, schemes, options);
     impl->use_fd = true;
@@ -3612,6 +3858,7 @@ std::string ManagedTransport::GetSecurePeerIdentity(const RR_SHARED_PTR<ITranspo
 std::vector<std::map<std::string, std::string> > ManagedTransport::ParseBrokersEnvironment(const std::string& value)
 {
     std::vector<std::map<std::string, std::string> > o;
+    std::set<std::string> all_schemes;
     std::vector<std::string> entries;
     boost::split(entries, value, boost::is_any_of(";"));
     BOOST_FOREACH (std::string& e, entries)
@@ -3642,6 +3889,9 @@ std::vector<std::map<std::string, std::string> > ManagedTransport::ParseBrokersE
             boost::trim(s);
             if (!detail::ManagedTransportUtil::IsValidScheme(s))
                 throw InvalidArgumentException("Invalid scheme \"" + s + "\" in ROBOTRACONTEUR_MANAGED_BROKERS");
+            if (!all_schemes.insert(s).second)
+                throw InvalidArgumentException("Scheme \"" + s +
+                                               "\" appears more than once in ROBOTRACONTEUR_MANAGED_BROKERS");
             s2.push_back(s);
         }
         m["schemes"] = boost::join(s2, ",");

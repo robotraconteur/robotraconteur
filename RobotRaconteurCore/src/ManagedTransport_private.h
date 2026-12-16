@@ -249,6 +249,8 @@ class ManagedConnectResult : public RRObject
     std::string data_address;
     std::string listen_dir;
     std::set<std::string> flags;
+    // Broker session id, which scopes connection ids. Empty if the broker sent none
+    std::string session;
 
     ManagedConnectResult() : version(0), member_capabilities(0) {}
 
@@ -342,6 +344,8 @@ struct ManagedConnectionInfo
     std::string mode;
     std::string scheme;
     uint32_t broker_connection_id;
+    // Broker session that broker_connection_id belongs to
+    std::string session;
     bool attested_verified;
     NodeID attested_nodeid;
     std::string attested_nodename;
@@ -436,7 +440,12 @@ class ManagedTransportImpl : public RR_ENABLE_SHARED_FROM_THIS<ManagedTransportI
     void add_connection(const RR_SHARED_PTR<ManagedTransportConnection>& connection);
     RR_SHARED_PTR<ITransportConnection> GetConnection(uint32_t endpoint);
     RR_SHARED_PTR<ManagedTransportConnection> GetManagedConnection(uint32_t endpoint);
-    void CloseConnectionsByBrokerId(const std::set<uint32_t>& ids);
+    // Close the live and pending streams with these ids, and refuse them for the rest of the
+    // broker session
+    void CloseConnectionsByBrokerId(const std::string& session, const std::set<uint32_t>& ids);
+    // Tell the broker that a direct stream ended. Does nothing for relay streams, or if the control
+    // link is down: ConnectionsResumed then covers it
+    void ReportClosed(const ManagedConnectionInfo& info);
     void CloseAllConnections(bool direct_only);
     void PeriodicCleanupTask();
 
@@ -513,6 +522,15 @@ class ManagedTransportImpl : public RR_ENABLE_SHARED_FROM_THIS<ManagedTransportI
 
     RR_SHARED_PTR<ManagedTransportControl> GetControl();
 
+    // Broker session. BeginSession returns true if it is the one before
+    bool BeginSession(const std::string& session);
+    std::string GetSession();
+    bool IsRevoked(const ManagedConnectionInfo& info);
+    void ReportClosed2(const ManagedConnectionInfo& info);
+    void SendConnectionsResumed(const RR_SHARED_PTR<ManagedTransportControl>& control);
+    void ConnectionsResumedDone(const RR_INTRUSIVE_PTR<MessageEntry>& ret,
+                                const RR_SHARED_PTR<RobotRaconteurException>& err, const std::string& session);
+
     RR_WEAK_PTR<RobotRaconteurNode> node;
     RR_WEAK_PTR<ManagedTransport> parent;
 
@@ -526,6 +544,13 @@ class ManagedTransportImpl : public RR_ENABLE_SHARED_FROM_THIS<ManagedTransportI
     RR_SHARED_PTR<boost::asio::deadline_timer> reconnect_timer;
     // Broker socket while the control link handshake runs, so Close() can abort it
     RR_SHARED_PTR<ManagedSocket> connect_socket;
+
+    // A stream that attaches adds itself to all_connections and then checks IsRevoked().
+    // Revocation records the ids and then looks for streams, so one of the two finds the other.
+    boost::mutex session_lock;
+    std::string broker_session;
+    std::set<uint32_t> revoked_ids;
+    std::list<uint32_t> revoked_order;
 
     boost::mutex connections_lock;
     std::list<RR_WEAK_PTR<ManagedTransportConnection> > all_connections;

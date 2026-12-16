@@ -51,6 +51,8 @@ struct TestBrokerPolicy
     // A member presenting this token is the broker identity member (spec 4.1): it is registered
     // with the broker's NodeID
     std::string broker_identity_token;
+    // false: an older broker without sessions, ConnectionsClosed and ConnectionsResumed
+    bool send_session = true;
 };
 
 class TestBroker;
@@ -255,6 +257,7 @@ class TestBroker : public std::enable_shared_from_this<TestBroker>
     std::atomic<int> services_changed_count{0};
     std::atomic<int> rejected_count{0};
     std::atomic<int> assigned_count{0};
+    std::atomic<int> resumed_count{0};
 
     std::mutex lock;
     std::vector<RR_SHARED_PTR<TestBrokerMember> > members;
@@ -264,7 +267,19 @@ class TestBroker : public std::enable_shared_from_this<TestBroker>
     {
         RR_WEAK_PTR<TestBrokerMember> a;
         RR_WEAK_PTR<TestBrokerMember> b;
+        bool direct = false;
+        NodeID a_id;
+        NodeID b_id;
+        bool a_closed = false;
+        bool b_closed = false;
     };
+    // Scopes connection ids, new for each broker
+    std::string session = mtu::NewTicket();
+    size_t ConnectionCount()
+    {
+        std::lock_guard<std::mutex> l(lock);
+        return connections.size();
+    }
     std::map<uint32_t, ConnRecord> connections;
     uint32_t next_conn_id = 0;
     bool closed = false;
@@ -361,6 +376,7 @@ class TestBroker : public std::enable_shared_from_this<TestBroker>
             if (e == connections.end())
                 return;
             r = e->second;
+            connections.erase(e);
         }
         std::vector<RR_SHARED_PTR<TestBrokerMember> > ms;
         ms.push_back(r.a.lock());
@@ -372,18 +388,26 @@ class TestBroker : public std::enable_shared_from_this<TestBroker>
             RR_INTRUSIVE_PTR<MessageEntry> req =
                 CreateMessageEntry(MessageEntryType_FunctionCallReq, "CloseConnections");
             mtu::AddUInt32Array(req, "connection_ids", std::vector<uint32_t>{conn_id});
-            m->Request(req);
+            try
+            {
+                m->Request(req);
+            }
+            catch (ConnectionException&)
+            {
+                // The member's link is down. It learns of the revocation when it resumes.
+            }
         }
     }
 
     // Ask a member to open a direct listener with the given ticket. Returns the address.
-    std::string SendIncomingDirect(const RR_SHARED_PTR<TestBrokerMember>& m, const std::string& ticket)
+    std::string SendIncomingDirect(const RR_SHARED_PTR<TestBrokerMember>& m, const std::string& ticket,
+                                   uint32_t connection_id = 9999)
     {
         RR_INTRUSIVE_PTR<MessageEntry> req =
             CreateMessageEntry(MessageEntryType_FunctionCallReq, "IncomingTransportConnection");
         mtu::AddString(req, "mode", "direct");
         mtu::AddString(req, "ticket", ticket);
-        mtu::AddUInt32(req, "connection_id", 9999);
+        mtu::AddUInt32(req, "connection_id", connection_id);
         mtu::AddString(req, "listen_dir", listen_dir);
         RR_INTRUSIVE_PTR<MessageEntry> ret = m->Request(req);
         return mtu::GetString(ret, "address");
@@ -679,6 +703,8 @@ inline RR_INTRUSIVE_PTR<MessageEntry> TestBroker::Handshake(const RR_SHARED_PTR<
     if (policy.close_direct_on_broker_loss)
         flags.push_back("close_direct_on_broker_loss");
     mtu::AddStringList(node.get(), ret, "flags", flags);
+    if (policy.send_session)
+        mtu::AddString(ret, "session", session);
     return ret;
 }
 
@@ -695,6 +721,44 @@ inline void TestBroker::HandleRequest(const RR_SHARED_PTR<TestBrokerMember>& m,
                 m->service_nonce = mtu::GetString(req, "service_nonce");
             }
             services_changed_count++;
+            m->Send(ret);
+            return;
+        }
+
+        if (policy.send_session && (req->MemberName == "ConnectionsClosed" || req->MemberName == "ConnectionsResumed"))
+        {
+            bool resumed = req->MemberName == "ConnectionsResumed";
+            NodeID id;
+            {
+                std::lock_guard<std::mutex> l(m->info_lock);
+                id = m->nodeid;
+            }
+            std::vector<uint32_t> close_ids;
+            for (uint32_t c : mtu::GetUInt32Array(req, "connection_ids"))
+            {
+                std::lock_guard<std::mutex> l(lock);
+                auto e = connections.find(c);
+                bool is_a = e != connections.end() && e->second.direct && e->second.a_id == id;
+                bool is_b = e != connections.end() && e->second.direct && e->second.b_id == id;
+                if (!is_a && !is_b)
+                {
+                    close_ids.push_back(c);
+                    continue;
+                }
+                if (resumed)
+                {
+                    (is_a ? e->second.a : e->second.b) = m;
+                    continue;
+                }
+                (is_a ? e->second.a_closed : e->second.b_closed) = true;
+                if (e->second.a_closed && e->second.b_closed)
+                    connections.erase(e);
+            }
+            if (resumed)
+            {
+                resumed_count++;
+                mtu::AddUInt32Array(ret, "close_ids", close_ids);
+            }
             m->Send(ret);
             return;
         }
@@ -778,7 +842,11 @@ inline void TestBroker::HandleRequest(const RR_SHARED_PTR<TestBrokerMember>& m,
             {
                 std::lock_guard<std::mutex> l(lock);
                 conn_id = ++next_conn_id;
-                connections[conn_id] = ConnRecord{m, target};
+                ConnRecord r;
+                r.a = m;
+                r.b = target;
+                r.direct = mode == "direct";
+                connections[conn_id] = r;
             }
 
             NodeID a_id, b_id;
@@ -792,6 +860,11 @@ inline void TestBroker::HandleRequest(const RR_SHARED_PTR<TestBrokerMember>& m,
                 std::lock_guard<std::mutex> l(target->info_lock);
                 b_id = target->nodeid;
                 b_name = target->nodename;
+            }
+            {
+                std::lock_guard<std::mutex> l(lock);
+                connections[conn_id].a_id = a_id;
+                connections[conn_id].b_id = b_id;
             }
 
             RR_INTRUSIVE_PTR<MessageEntry> inc =
