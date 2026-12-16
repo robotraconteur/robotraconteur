@@ -1836,6 +1836,24 @@ NodeID ManagedTransportImpl::GetBrokerNodeID()
     return connect_result->brokerid;
 }
 
+std::string ManagedTransportImpl::GetBrokerServiceURL(const std::string& service)
+{
+    if (service.empty() || !boost::regex_match(service, boost::regex("^[A-Za-z0-9_\\.\\-]+$")))
+        throw InvalidArgumentException("Invalid service name");
+    NodeID broker_id;
+    std::string scheme;
+    {
+        boost::mutex::scoped_lock lock(this_lock);
+        if (!control || !connect_result || connect_result->schemes.empty())
+            throw InvalidOperationException("ManagedTransport is not connected to a broker");
+        broker_id = connect_result->brokerid;
+        scheme = connect_result->schemes.at(0);
+    }
+    if (broker_id.IsAnyNode())
+        throw InvalidOperationException("ManagedTransport broker did not report a NodeID");
+    return scheme + ":///?nodeid=" + broker_id.ToString("D") + "&service=" + service;
+}
+
 RR_SHARED_PTR<ManagedTransportControl> ManagedTransportImpl::GetControl()
 {
     boost::mutex::scoped_lock lock(this_lock);
@@ -3088,6 +3106,11 @@ bool ManagedTransport::IsExclusiveRequested() { return impl->IsExclusiveRequeste
 std::vector<std::string> ManagedTransport::GetSchemes() { return impl->GetSchemes(); }
 
 NodeID ManagedTransport::GetBrokerNodeID() { return impl->GetBrokerNodeID(); }
+
+std::string ManagedTransport::GetBrokerServiceURL(const std::string& service)
+{
+    return impl->GetBrokerServiceURL(service);
+}
 
 static uint32_t ManagedTransport_obj_endpoint(const RR_SHARED_PTR<RRObject>& obj)
 {

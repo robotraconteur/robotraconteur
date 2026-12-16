@@ -45,6 +45,9 @@ struct TestBrokerPolicy
     // If not empty, assign NodeNames "<prefix><n>" to members that do not request one
     std::string assign_nodename_prefix;
     std::map<std::string, std::string> attrs;
+    // A member presenting this token is the broker identity member (spec 4.1): it is registered
+    // with the broker's NodeID
+    std::string broker_identity_token;
 };
 
 class TestBroker;
@@ -557,7 +560,6 @@ inline RR_INTRUSIVE_PTR<MessageEntry> TestBroker::Handshake(const RR_SHARED_PTR<
                                                             const RR_INTRUSIVE_PTR<MessageEntry>& req,
                                                             const RR_INTRUSIVE_PTR<MessageHeader>& header)
 {
-    RR_UNUSED(header);
     RR_INTRUSIVE_PTR<MessageEntry> ret = CreateMessageEntry(MessageEntryType_StreamOpRet, req->MemberName);
 
     if (mtu::GetUInt32(req, "version") != mtu::CONTROL_VERSION)
@@ -568,7 +570,9 @@ inline RR_INTRUSIVE_PTR<MessageEntry> TestBroker::Handshake(const RR_SHARED_PTR<
         return ret;
     }
 
-    if (!policy.token.empty() && mtu::GetString(req, "token") != policy.token)
+    std::string token = mtu::GetString(req, "token");
+    bool designated = !policy.broker_identity_token.empty() && token == policy.broker_identity_token;
+    if (!policy.token.empty() && !designated && token != policy.token)
     {
         rejected_count++;
         mtu::SetEntryError(ret, MessageErrorType_AuthenticationError, "RobotRaconteur.AuthenticationError",
@@ -596,7 +600,48 @@ inline RR_INTRUSIVE_PTR<MessageEntry> TestBroker::Handshake(const RR_SHARED_PTR<
     std::string nodeid_s = mtu::GetString(req, "nodeid");
     std::string nodename = mtu::GetString(req, "nodename");
 
-    NodeID id = nodeid_s.empty() ? NodeID::NewUniqueID() : NodeID(nodeid_s);
+    // A member keeps its own NodeID; the broker identity member must use the broker's
+    NodeID header_id = header ? header->SenderNodeID : NodeID::GetAny();
+    NodeID broker_id = node->NodeID();
+    NodeID id;
+    if (designated)
+    {
+        if ((!header_id.IsAnyNode() && header_id != broker_id) || (!nodeid_s.empty() && NodeID(nodeid_s) != broker_id))
+        {
+            rejected_count++;
+            mtu::SetEntryError(ret, MessageErrorType_PermissionDenied, "RobotRaconteur.PermissionDenied",
+                               "The broker identity member must use the broker NodeID");
+            return ret;
+        }
+        id = broker_id;
+    }
+    else if (!header_id.IsAnyNode())
+    {
+        id = header_id;
+    }
+    else
+    {
+        id = nodeid_s.empty() ? NodeID::NewUniqueID() : NodeID(nodeid_s);
+    }
+    bool in_use = !designated && id == broker_id;
+    {
+        std::lock_guard<std::mutex> l(lock);
+        for (auto& e : members)
+        {
+            if (e.get() == m.get())
+                continue;
+            std::lock_guard<std::mutex> l2(e->info_lock);
+            if (e->joined && e->nodeid == id)
+                in_use = true;
+        }
+    }
+    if (in_use)
+    {
+        rejected_count++;
+        mtu::SetEntryError(ret, MessageErrorType_InvalidOperation, "RobotRaconteur.NodeIDAlreadyInUse",
+                           "NodeID " + id.ToString() + " already in use");
+        return ret;
+    }
     if (nodename.empty() && !policy.assign_nodename_prefix.empty())
     {
         nodename = policy.assign_nodename_prefix + boost::lexical_cast<std::string>(++assigned_count);

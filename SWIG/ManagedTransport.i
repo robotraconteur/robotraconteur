@@ -41,6 +41,7 @@ public:
 	bool IsExclusiveRequested();
 	std::vector<std::string> GetSchemes();
 	NodeID GetBrokerNodeID();
+	std::string GetBrokerServiceURL(const std::string& service);
 
 	virtual std::string GetUrlSchemeString() const;
 	virtual std::vector<std::string> GetServerListenUrls();

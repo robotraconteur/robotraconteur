@@ -130,6 +130,25 @@ class ROBOTRACONTEUR_CORE_API ManagedTransport : public Transport, public RR_ENA
     NodeID GetBrokerNodeID();
 
     /**
+     * @brief URL of a service on the broker's own node
+     *
+     * Returns `<scheme>:///?nodeid=<broker NodeID>&service=<service>` using the first accepted
+     * scheme of this instance, so the connection is routed to this broker. The broker serves
+     * the URL through its designated broker identity member; no other member may register the
+     * broker's NodeID. To confirm the connection reached the broker, check that
+     * GetSecurePeerIdentity() of the connection equals GetBrokerNodeID().
+     *
+     * The broker's NodeID may change after a control link reconnect, so call this again
+     * rather than storing the URL.
+     *
+     * Throws InvalidOperationException if the control link is not connected.
+     *
+     * @param service The service name
+     * @return std::string The connection URL
+     */
+    std::string GetBrokerServiceURL(const std::string& service);
+
+    /**
      * @brief Get the attributes the broker attested for a connection
      *
      * Contains at least `mode`, `scheme`, `verified`, and when supplied by the broker

@@ -735,6 +735,82 @@ TEST(ManagedTransport, IdentityAssignmentAndExclusive)
     n2->Shutdown();
 }
 
+TEST(ManagedTransport, BrokerIdentity)
+{
+    TestBrokerPolicy policy;
+    policy.broker_identity_token = "broker-node";
+    BrokerFixture b(policy);
+    const NodeID broker_id = b.node->NodeID();
+    const std::vector<std::string> schemes{"rr+workers"};
+
+    {
+        // Not connected yet
+        RR_SHARED_PTR<RobotRaconteurNode> n = NewNode();
+        RR_SHARED_PTR<ManagedTransport> t = RR_MAKE_SHARED<ManagedTransport>(n, b.broker->control_path, schemes);
+        EXPECT_THROW(t->GetBrokerServiceURL("svc"), InvalidOperationException);
+        n->Shutdown();
+    }
+
+    // A member cannot register the broker's NodeID
+    {
+        RR_SHARED_PTR<RobotRaconteurNode> n = NewNode();
+        std::map<std::string, std::string> o = {{"role", "server"}, {"nodeid", broker_id.ToString()}};
+        RR_SHARED_PTR<ManagedTransport> t = RR_MAKE_SHARED<ManagedTransport>(n, b.broker->control_path, schemes, o);
+        n->RegisterTransport(t);
+        EXPECT_ANY_THROW(t->Start());
+        EXPECT_FALSE(t->IsBrokerConnected());
+        n->Shutdown();
+    }
+
+    ManagedClient client;
+    RR_SHARED_PTR<ManagedTransport> ct = client.Attach(b.broker->control_path, "rr+workers");
+    EXPECT_EQ(ct->GetBrokerNodeID(), broker_id);
+    std::string url = ct->GetBrokerServiceURL("RobotRaconteurTestService");
+    EXPECT_EQ(url, "rr+workers:///?nodeid=" + broker_id.ToString("D") + "&service=RobotRaconteurTestService");
+    EXPECT_THROW(ct->GetBrokerServiceURL(""), InvalidArgumentException);
+    EXPECT_THROW(ct->GetBrokerServiceURL("a&b"), InvalidArgumentException);
+
+    // No broker identity member yet
+    EXPECT_ANY_THROW(client.Connect(url));
+
+    {
+        // The designated member is registered with the broker's NodeID and serves as the broker
+        std::map<std::string, std::string> o = {{"token", "broker-node"}};
+        ManagedServer broker_node(b.broker->control_path, "rr+workers", "broker_node", o);
+        EXPECT_EQ(broker_node.node->NodeID(), broker_id);
+
+        RR_SHARED_PTR<testroot> obj = client.Connect(url);
+        EXPECT_DOUBLE_EQ(obj->func3(1, 2), 3);
+        EXPECT_TRUE(ct->IsSecurePeerIdentityVerified(obj));
+        EXPECT_EQ(ct->GetSecurePeerIdentity(obj), ct->GetBrokerNodeID().ToString());
+        client.node->DisconnectService(obj);
+
+        // A second designated member is refused
+        {
+            RR_SHARED_PTR<RobotRaconteurNode> n = NewNode();
+            std::map<std::string, std::string> o2 = {{"role", "server"}, {"token", "broker-node"}};
+            RR_SHARED_PTR<ManagedTransport> t =
+                RR_MAKE_SHARED<ManagedTransport>(n, b.broker->control_path, schemes, o2);
+            n->RegisterTransport(t);
+            EXPECT_ANY_THROW(t->Start());
+            n->Shutdown();
+        }
+    }
+
+    // A designated member that already has another NodeID is refused
+    {
+        RR_SHARED_PTR<RobotRaconteurNode> n = NewNode();
+        n->SetNodeID(NodeID::NewUniqueID());
+        std::map<std::string, std::string> o = {{"role", "server"}, {"token", "broker-node"}};
+        RR_SHARED_PTR<ManagedTransport> t = RR_MAKE_SHARED<ManagedTransport>(n, b.broker->control_path, schemes, o);
+        n->RegisterTransport(t);
+        EXPECT_ANY_THROW(t->Start());
+        n->Shutdown();
+    }
+
+    ct->Close();
+}
+
 // Interop with an external broker, e.g. the Rust robotraconteur-broker. Skipped unless
 // RR_MANAGED_INTEROP_BROKER names its control socket. Optional:
 //   RR_MANAGED_INTEROP_SCHEME       scheme (default rr+workers)

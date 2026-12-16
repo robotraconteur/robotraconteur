@@ -322,6 +322,7 @@ class ManagedTransportImpl : public RR_ENABLE_SHARED_FROM_THIS<ManagedTransportI
     bool IsExclusiveRequested();
     std::vector<std::string> GetSchemes();
     NodeID GetBrokerNodeID();
+    std::string GetBrokerServiceURL(const std::string& service);
     bool IsClosed();
 
     void ControlClosed(const RR_SHARED_PTR<ManagedTransportControl>& control);
