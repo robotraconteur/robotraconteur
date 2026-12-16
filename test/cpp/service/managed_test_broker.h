@@ -562,11 +562,14 @@ inline RR_INTRUSIVE_PTR<MessageEntry> TestBroker::Handshake(const RR_SHARED_PTR<
 {
     RR_INTRUSIVE_PTR<MessageEntry> ret = CreateMessageEntry(MessageEntryType_StreamOpRet, req->MemberName);
 
-    if (mtu::GetUInt32(req, "version") != mtu::CONTROL_VERSION)
+    std::vector<uint32_t> caps = mtu::GetUInt32Array(req, "capabilities");
+    uint32_t version = mtu::SelectHighestVersion(mtu::GetCapabilityPage(caps, mtu::CAPABILITY_CONTROL_PAGE) &
+                                                 mtu::SUPPORTED_CONTROL_VERSIONS);
+    uint32_t member_caps = mtu::GetCapabilityPage(caps, mtu::CAPABILITY_MEMBER_PAGE) & mtu::KNOWN_MEMBER_CAPABILITIES;
+    if (version == 0)
     {
         rejected_count++;
-        mtu::SetEntryError(ret, MessageErrorType_ProtocolError, "RobotRaconteur.ProtocolError",
-                           "Unsupported version");
+        mtu::SetEntryError(ret, MessageErrorType_ProtocolError, "RobotRaconteur.ProtocolError", "Unsupported version");
         return ret;
     }
 
@@ -596,7 +599,6 @@ inline RR_INTRUSIVE_PTR<MessageEntry> TestBroker::Handshake(const RR_SHARED_PTR<
 
     std::vector<std::string> schemes = mtu::GetStringList(node.get(), req, "schemes");
     std::string role = mtu::GetString(req, "role");
-    std::vector<std::string> caps = mtu::GetStringList(node.get(), req, "capabilities");
     std::string nodeid_s = mtu::GetString(req, "nodeid");
     std::string nodename = mtu::GetString(req, "nodename");
 
@@ -654,11 +656,14 @@ inline RR_INTRUSIVE_PTR<MessageEntry> TestBroker::Handshake(const RR_SHARED_PTR<
         m->schemes = schemes;
         m->role_client = role.find("client") != std::string::npos;
         m->role_server = role.find("server") != std::string::npos;
-        m->can_listen = std::find(caps.begin(), caps.end(), "can_listen") != caps.end();
+        m->can_listen = (member_caps & mtu::CAPABILITY_MEMBER_CAN_LISTEN) != 0;
         m->joined = true;
     }
 
-    mtu::AddUInt32(ret, "version", mtu::CONTROL_VERSION);
+    std::vector<uint32_t> ret_caps;
+    ret_caps.push_back(mtu::CAPABILITY_CONTROL_PAGE | version);
+    ret_caps.push_back(mtu::CAPABILITY_MEMBER_PAGE | member_caps);
+    mtu::AddUInt32Array(ret, "capabilities", ret_caps);
     mtu::AddStringList(node.get(), ret, "schemes", schemes);
     mtu::AddString(ret, "nodeid", id.ToString());
     if (!nodename.empty())

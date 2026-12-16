@@ -32,10 +32,22 @@ typedef boost::asio::local::stream_protocol::acceptor ManagedTransport_acceptor;
 
 namespace ManagedTransportUtil
 {
-// Control protocol version
-static const uint32_t CONTROL_VERSION = 1;
-// Data stream preface version
-static const uint16_t PREFACE_VERSION = 1;
+// Handshake capability codes: page (TransportCapabilityCode_PAGE_MASK) | bits, as for CreateConnection
+// Control page: one bit per control protocol version
+static const uint32_t CAPABILITY_CONTROL_PAGE = 0x10000000;
+static const uint32_t CAPABILITY_CONTROL_V1 = 0x00000001;
+// Control protocol versions this implementation supports
+static const uint32_t SUPPORTED_CONTROL_VERSIONS = CAPABILITY_CONTROL_V1;
+// Member page: member features
+static const uint32_t CAPABILITY_MEMBER_PAGE = 0x10100000;
+static const uint32_t CAPABILITY_MEMBER_CAN_LISTEN = 0x00000001;
+static const uint32_t CAPABILITY_MEMBER_FDPASS = 0x00000002;
+// Member features this implementation recognises
+static const uint32_t KNOWN_MEMBER_CAPABILITIES = CAPABILITY_MEMBER_CAN_LISTEN | CAPABILITY_MEMBER_FDPASS;
+// Data stream preface versions, as a bit mask
+static const uint16_t PREFACE_V1 = 0x0001;
+// Preface versions this implementation supports
+static const uint16_t SUPPORTED_PREFACE_VERSIONS = PREFACE_V1;
 // Preface magic, sent by both sides
 static const char PREFACE_MAGIC[4] = {'R', 'R', 'M', 'T'};
 // Pseudo service path for control transactions
@@ -60,9 +72,18 @@ std::string EncodeTicket(const std::vector<uint8_t>& ticket);
 std::string NewTicket(size_t len = MIN_TICKET_LEN);
 bool ConstantTimeEqual(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b);
 
-// Preface: "RRMT" | u16 version | u16 ticket_len | ticket bytes (little endian)
+// Capability helpers
+// The bits of a page in a capability list (repeated pages are ORed), 0 if the page is absent
+uint32_t GetCapabilityPage(const std::vector<uint32_t>& caps, uint32_t page);
+// The highest bit set in a version mask, 0 if none
+uint32_t SelectHighestVersion(uint32_t versions);
+// True if exactly one bit is set
+bool IsSingleBit(uint32_t v);
+
+// Preface: "RRMT" | u16 supported versions mask | u16 ticket_len | ticket bytes (little endian)
 std::vector<uint8_t> EncodePreface(const std::vector<uint8_t>& ticket);
-// Preface reply: "RRMT" | u16 version | u16 status
+// Preface reply: "RRMT" | u16 version | u16 status. The version is the selected version on OK
+// (V1, the only one), otherwise the supported versions mask
 std::vector<uint8_t> EncodePrefaceReply(uint16_t status);
 
 // Dial side: write preface, read reply. Handler receives preface status or an exception.
@@ -146,7 +167,10 @@ class ManagedTransportStreamBase : public ASIOStreamBaseTransport
 class ManagedConnectResult : public RRObject
 {
   public:
+    // Selected control protocol version bit
     uint32_t version;
+    // Member page bits the broker recognised
+    uint32_t member_capabilities;
     std::vector<std::string> schemes;
     std::string nodeid;
     std::string nodename;
@@ -155,7 +179,7 @@ class ManagedConnectResult : public RRObject
     std::string listen_dir;
     std::set<std::string> flags;
 
-    ManagedConnectResult() : version(0) {}
+    ManagedConnectResult() : version(0), member_capabilities(0) {}
 
     RR_OVIRTUAL std::string RRType() RR_OVERRIDE { return "RobotRaconteur::detail::ManagedConnectResult"; }
 };
@@ -168,7 +192,9 @@ class ManagedConnectArgs : public RRObject
     std::string token;
     std::string nodeid;
     std::string nodename;
-    std::vector<std::string> capabilities;
+    // Member page bits to offer
+    uint32_t member_capabilities;
+    ManagedConnectArgs() : member_capabilities(0) {}
 
     RR_OVIRTUAL std::string RRType() RR_OVERRIDE { return "RobotRaconteur::detail::ManagedConnectArgs"; }
 };

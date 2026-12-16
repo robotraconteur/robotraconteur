@@ -199,6 +199,34 @@ TEST(ManagedTransport, ParseEnvironment)
     EXPECT_THROW(ManagedTransport::ParseBrokersEnvironment("RR X@/p"), InvalidArgumentException);
 }
 
+TEST(ManagedTransport, CapabilityNegotiation)
+{
+    std::vector<uint32_t> caps;
+    caps.push_back(mtu::CAPABILITY_CONTROL_PAGE | 0x1);
+    caps.push_back(mtu::CAPABILITY_MEMBER_PAGE | mtu::CAPABILITY_MEMBER_CAN_LISTEN);
+    caps.push_back(mtu::CAPABILITY_CONTROL_PAGE | 0x4);
+    caps.push_back(0x02000000 | 0x1); // a CreateConnection page is not confused with ours
+    EXPECT_EQ(mtu::GetCapabilityPage(caps, mtu::CAPABILITY_CONTROL_PAGE), 0x5u);
+    EXPECT_EQ(mtu::GetCapabilityPage(caps, mtu::CAPABILITY_MEMBER_PAGE), mtu::CAPABILITY_MEMBER_CAN_LISTEN);
+    EXPECT_EQ(mtu::GetCapabilityPage(caps, 0x10200000), 0u);
+
+    EXPECT_EQ(mtu::SelectHighestVersion(0x5), 0x4u);
+    EXPECT_EQ(mtu::SelectHighestVersion(0x5 & mtu::SUPPORTED_CONTROL_VERSIONS), mtu::CAPABILITY_CONTROL_V1);
+    EXPECT_EQ(mtu::SelectHighestVersion(0), 0u);
+
+    EXPECT_TRUE(mtu::IsSingleBit(0x1));
+    EXPECT_TRUE(mtu::IsSingleBit(0x80000));
+    EXPECT_FALSE(mtu::IsSingleBit(0));
+    EXPECT_FALSE(mtu::IsSingleBit(0x3));
+
+    // V1 preface bytes are unchanged by the version mask
+    std::vector<uint8_t> p = mtu::EncodePreface(std::vector<uint8_t>(16, 1));
+    EXPECT_EQ(p[4], 1);
+    EXPECT_EQ(p[5], 0);
+    std::vector<uint8_t> r = mtu::EncodePrefaceReply(mtu::PrefaceStatus_OK);
+    EXPECT_EQ(r[4] | (r[5] << 8), mtu::PREFACE_V1);
+}
+
 TEST(ManagedTransport, SchemeRegistry)
 {
     RR_SHARED_PTR<RobotRaconteurNode> n1 = NewNode();
@@ -464,11 +492,15 @@ TEST(ManagedTransport, DirectTickets)
         boost::asio::local::stream_protocol::socket s(io);
         s.connect(boost::asio::local::stream_protocol::endpoint(addr3));
         std::vector<uint8_t> p = mtu::EncodePreface(Ticket(ticket3));
-        p[4] = 9;
+        // Offer only an unknown version bit
+        p[4] = 0x08;
+        p[5] = 0;
         boost::asio::write(s, boost::asio::buffer(p));
         uint8_t reply[8];
         boost::asio::read(s, boost::asio::buffer(reply));
         EXPECT_EQ(reply[6] | (reply[7] << 8), mtu::PrefaceStatus_UnsupportedVersion);
+        // The reply carries the acceptor's supported versions
+        EXPECT_EQ(reply[4] | (reply[5] << 8), mtu::SUPPORTED_PREFACE_VERSIONS);
     }
 
     // Nobody connects: the listener is removed after the 10 s timeout

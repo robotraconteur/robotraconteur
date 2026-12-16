@@ -120,6 +120,30 @@ bool ConstantTimeEqual(const std::vector<uint8_t>& a, const std::vector<uint8_t>
     return r == 0;
 }
 
+uint32_t GetCapabilityPage(const std::vector<uint32_t>& caps, uint32_t page)
+{
+    uint32_t bits = 0;
+    for (std::vector<uint32_t>::const_iterator e = caps.begin(); e != caps.end(); ++e)
+    {
+        if ((*e & TransportCapabilityCode_PAGE_MASK) == page)
+            bits |= (*e & ~TransportCapabilityCode_PAGE_MASK);
+    }
+    return bits;
+}
+
+uint32_t SelectHighestVersion(uint32_t versions)
+{
+    for (int i = 31; i >= 0; i--)
+    {
+        uint32_t b = static_cast<uint32_t>(1) << i;
+        if (versions & b)
+            return b;
+    }
+    return 0;
+}
+
+bool IsSingleBit(uint32_t v) { return v != 0 && (v & (v - 1)) == 0; }
+
 static void write_u16(std::vector<uint8_t>& b, uint16_t v)
 {
     b.push_back(static_cast<uint8_t>(v & 0xFF));
@@ -132,7 +156,7 @@ std::vector<uint8_t> EncodePreface(const std::vector<uint8_t>& ticket)
 {
     std::vector<uint8_t> o;
     o.insert(o.end(), PREFACE_MAGIC, PREFACE_MAGIC + 4);
-    write_u16(o, PREFACE_VERSION);
+    write_u16(o, SUPPORTED_PREFACE_VERSIONS);
     write_u16(o, static_cast<uint16_t>(ticket.size()));
     o.insert(o.end(), ticket.begin(), ticket.end());
     return o;
@@ -142,7 +166,8 @@ std::vector<uint8_t> EncodePrefaceReply(uint16_t status)
 {
     std::vector<uint8_t> o;
     o.insert(o.end(), PREFACE_MAGIC, PREFACE_MAGIC + 4);
-    write_u16(o, PREFACE_VERSION);
+    // V1 is the only version, so an accepted preface always selected it
+    write_u16(o, status == PrefaceStatus_OK ? PREFACE_V1 : SUPPORTED_PREFACE_VERSIONS);
     write_u16(o, status);
     return o;
 }
@@ -262,6 +287,12 @@ class PrefaceOp : public RR_ENABLE_SHARED_FROM_THIS<PrefaceOp>
             ClientFail(RR_MAKE_SHARED<ConnectionException>("ManagedTransport connection refused: " + reason));
             return;
         }
+        uint16_t version = read_u16(read_header.data() + 4);
+        if (!IsSingleBit(version) || !(version & SUPPORTED_PREFACE_VERSIONS))
+        {
+            ClientFail(RR_MAKE_SHARED<ProtocolException>("ManagedTransport invalid preface reply version"));
+            return;
+        }
         if (!Finish())
             return;
         boost::function<void(const RR_SHARED_PTR<RobotRaconteurException>&)> h;
@@ -293,9 +324,10 @@ class PrefaceOp : public RR_ENABLE_SHARED_FROM_THIS<PrefaceOp>
             ServerDone(PrefaceStatus_Malformed);
             return;
         }
-        uint16_t version = read_u16(read_header.data() + 4);
+        uint16_t versions = read_u16(read_header.data() + 4);
         uint16_t len = read_u16(read_header.data() + 6);
-        if (version != PREFACE_VERSION)
+        // The ticket layout is the same in every version, so only the selected version matters
+        if (SelectHighestVersion(versions & SUPPORTED_PREFACE_VERSIONS) == 0)
         {
             ServerDone(PrefaceStatus_UnsupportedVersion);
             return;
@@ -717,7 +749,6 @@ void ManagedTransportControl::BeginStreamOp(
     }
 
     RR_INTRUSIVE_PTR<MessageEntry> mm = CreateMessageEntry(MessageEntryType_StreamOp, command);
-    AddUInt32(mm, "version", CONTROL_VERSION);
     AddStringList(n.get(), mm, "schemes", a->schemes);
     AddString(mm, "role", a->role);
     if (!a->token.empty())
@@ -726,7 +757,11 @@ void ManagedTransportControl::BeginStreamOp(
         AddString(mm, "nodeid", a->nodeid);
     if (!a->nodename.empty())
         AddString(mm, "nodename", a->nodename);
-    AddStringList(n.get(), mm, "capabilities", a->capabilities);
+    std::vector<uint32_t> caps;
+    caps.push_back(CAPABILITY_CONTROL_PAGE | SUPPORTED_CONTROL_VERSIONS);
+    if (a->member_capabilities != 0)
+        caps.push_back(CAPABILITY_MEMBER_PAGE | a->member_capabilities);
+    AddUInt32Array(mm, "capabilities", caps);
 #ifndef ROBOTRACONTEUR_WINDOWS
     AddUInt32(mm, "pid", static_cast<uint32_t>(getpid()));
 #else
@@ -774,8 +809,10 @@ RR_SHARED_PTR<RRObject> ManagedTransportControl::UnpackStreamOpResponse(const RR
 
     RR_SHARED_PTR<RobotRaconteurNode> n = GetNode();
     RR_SHARED_PTR<ManagedConnectResult> res = RR_MAKE_SHARED<ManagedConnectResult>();
-    res->version = GetUInt32(response, "version", 0);
-    if (res->version != CONTROL_VERSION)
+    std::vector<uint32_t> caps = GetUInt32Array(response, "capabilities");
+    res->version = GetCapabilityPage(caps, CAPABILITY_CONTROL_PAGE);
+    res->member_capabilities = GetCapabilityPage(caps, CAPABILITY_MEMBER_PAGE);
+    if (!IsSingleBit(res->version) || !(res->version & SUPPORTED_CONTROL_VERSIONS))
     {
         throw ProtocolException("ManagedTransport unsupported broker protocol version");
     }
@@ -1538,7 +1575,7 @@ void ManagedTransportImpl::StartConnect2(const boost::system::error_code& ec,
         else
             args->nodename = requested_nodename;
         if (can_listen)
-            args->capabilities.push_back("can_listen");
+            args->member_capabilities |= CAPABILITY_MEMBER_CAN_LISTEN;
 
         boost::function<void(const RR_SHARED_PTR<ManagedConnectResult>&,
                              const RR_SHARED_PTR<RobotRaconteurException>&)>
