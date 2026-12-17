@@ -496,7 +496,7 @@ class PrefaceOp : public RR_ENABLE_SHARED_FROM_THIS<PrefaceOp>
             ClientFail(IOError(ec));
             return;
         }
-        if (memcmp(read_header.data(), PREFACE_MAGIC.data(), PREFACE_MAGIC.size()) != 0)
+        if (memcmp(read_header.data(), PREFACE_MAGIC.data(), 4) != 0)
         {
             ClientFail(RR_MAKE_SHARED<ProtocolException>("ManagedTransport invalid preface reply"));
             return;
@@ -554,7 +554,7 @@ class PrefaceOp : public RR_ENABLE_SHARED_FROM_THIS<PrefaceOp>
             ServerFail(IOError(ec));
             return;
         }
-        if (memcmp(read_header.data(), PREFACE_MAGIC.data(), PREFACE_MAGIC.size()) != 0)
+        if (memcmp(read_header.data(), PREFACE_MAGIC.data(), 4) != 0)
         {
             ServerDone(PrefaceStatus_Malformed);
             return;

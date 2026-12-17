@@ -16,17 +16,26 @@
 #include "ServiceTest.h"
 #include "robotraconteur_generated.h"
 #include "service_test_utils.h"
+#include <boost/version.hpp>
+
+// The test broker needs Boost.Asio 1.66 or later (bind_executor and executor-based strands)
+#if BOOST_VERSION >= 106600
 #include "managed_test_broker.h"
+#endif
 
 #include <chrono>
 #include <future>
 #include <cstdlib>
 #include <thread>
 #include <fcntl.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 
 using namespace RobotRaconteur;
+
+#if BOOST_VERSION >= 106600
+
 using namespace RobotRaconteur::test;
 using namespace RobotRaconteurTest;
 
@@ -176,6 +185,35 @@ std::vector<uint8_t> Ticket(const std::string& hex)
     return t;
 }
 
+// True if the peer closes fd within timeout_ms. Uses poll() rather than SO_RCVTIMEO, because macOS
+// refuses setsockopt() on a socket whose peer has already closed it.
+bool ReadsToEof(int fd, int timeout_ms = 3000)
+{
+    typedef std::chrono::steady_clock steady;
+    steady::time_point deadline = steady::now() + std::chrono::milliseconds(timeout_ms);
+    uint8_t buf[256];
+    while (true)
+    {
+        int64_t left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - steady::now()).count();
+        if (left <= 0)
+            return false;
+        pollfd p = {};
+        p.fd = fd;
+        p.events = POLLIN;
+        int pr = ::poll(&p, 1, static_cast<int>(left));
+        if (pr < 0 && errno == EINTR)
+            continue;
+        if (pr <= 0)
+            return false;
+        ssize_t r = ::recv(fd, buf, sizeof(buf), MSG_DONTWAIT);
+        if (r == 0)
+            return true;
+        if (r < 0 && errno == ECONNRESET)
+            return true;
+        if (r < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)
+            return false;
+    }
+}
 } // namespace
 
 TEST(ManagedTransport, ParseEnvironment)
@@ -325,36 +363,9 @@ TEST(ManagedTransport, PrefaceAbortsOnNodeShutdown)
     // Each peer reads to end of file well before the 60 s preface timeout
     for (size_t i = 0; i < peers.size(); i++)
     {
-        int fd = peers[i]->native_handle();
-        struct timeval tv;
-        tv.tv_sec = 5;
-        tv.tv_usec = 0;
-        ASSERT_EQ(setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)), 0);
-        uint8_t buf[64];
-        ssize_t r;
-        while ((r = ::read(fd, buf, sizeof(buf))) > 0)
-        {}
-        EXPECT_EQ(r, 0) << "preface socket " << i << " still open after node shutdown";
+        EXPECT_TRUE(ReadsToEof(peers[i]->native_handle(), 5000)) << "preface socket " << i << " still open";
     }
 }
-
-namespace
-{
-// Read until end of file; false if the peer kept the socket open past the 3 s receive timeout
-bool ReadsToEof(int fd)
-{
-    struct timeval tv;
-    tv.tv_sec = 3;
-    tv.tv_usec = 0;
-    if (setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) != 0)
-        return false;
-    uint8_t buf[256];
-    ssize_t r;
-    while ((r = ::read(fd, buf, sizeof(buf))) > 0)
-    {}
-    return r == 0;
-}
-} // namespace
 
 TEST(ManagedTransport, CloseAbortsBrokerHandshake)
 {
@@ -1654,6 +1665,13 @@ TEST(ManagedTransportInterop, RustClientCxxServer)
     int rc = std::system(cmd.c_str());
     EXPECT_EQ(rc, 0) << cmd;
 }
+
+#else
+
+// Older Boost: nothing to test here, the test broker cannot be built
+TEST(ManagedTransport, RequiresBoost166) {}
+
+#endif
 
 int main(int argc, char* argv[])
 {
