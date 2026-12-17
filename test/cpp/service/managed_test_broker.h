@@ -278,14 +278,16 @@ class TestBroker : public std::enable_shared_from_this<TestBroker>
         bool b_closed = false;
     };
     // Scopes connection ids, new for each broker
-    std::string session = mtu::NewTicket();
+    std::string session = mtu::NewTicket(node.get());
     size_t ConnectionCount()
     {
         std::lock_guard<std::mutex> l(lock);
         return connections.size();
     }
-    std::map<uint32_t, ConnRecord> connections;
-    uint32_t next_conn_id = 0;
+    std::map<uint64_t, ConnRecord> connections;
+    // Starts above 32 bits so that every test uses ids that need the full uint64 (spec §2.6)
+    static const uint64_t first_conn_id = 0x100000000ull;
+    uint64_t next_conn_id = first_conn_id - 1;
     bool closed = false;
 
     RR_SHARED_PTR<mt_acceptor> control_acceptor;
@@ -371,7 +373,7 @@ class TestBroker : public std::enable_shared_from_this<TestBroker>
     }
 
     // Revoke a broker-arranged connection on both ends
-    void Revoke(uint32_t conn_id)
+    void Revoke(uint64_t conn_id)
     {
         ConnRecord r;
         {
@@ -391,7 +393,7 @@ class TestBroker : public std::enable_shared_from_this<TestBroker>
                 continue;
             RR_INTRUSIVE_PTR<MessageEntry> req =
                 CreateMessageEntry(MessageEntryType_FunctionCallReq, "CloseConnections");
-            mtu::AddUInt32Array(req, "connection_ids", std::vector<uint32_t>{conn_id});
+            mtu::AddUInt64Array(req, "connection_ids", std::vector<uint64_t>{conn_id});
             try
             {
                 m->Request(req);
@@ -405,13 +407,13 @@ class TestBroker : public std::enable_shared_from_this<TestBroker>
 
     // Ask a member to open a direct listener with the given ticket. Returns the address.
     std::string SendIncomingDirect(const RR_SHARED_PTR<TestBrokerMember>& m, const std::string& ticket,
-                                   uint32_t connection_id = 9999, const std::string& peer_nodeid = "")
+                                   uint64_t connection_id = 9999, const std::string& peer_nodeid = "")
     {
         RR_INTRUSIVE_PTR<MessageEntry> req =
             CreateMessageEntry(MessageEntryType_FunctionCallReq, "IncomingTransportConnection");
         mtu::AddString(req, "mode", "direct");
         mtu::AddString(req, "ticket", ticket);
-        mtu::AddUInt32(req, "connection_id", connection_id);
+        mtu::AddUInt64(req, "connection_id", connection_id);
         mtu::AddString(req, "listen_dir", listen_dir);
         if (!peer_nodeid.empty())
         {
@@ -746,8 +748,8 @@ inline void TestBroker::HandleRequest(const RR_SHARED_PTR<TestBrokerMember>& m,
                 std::lock_guard<std::mutex> l(m->info_lock);
                 id = m->nodeid;
             }
-            std::vector<uint32_t> close_ids;
-            for (uint32_t c : mtu::GetUInt32Array(req, "connection_ids"))
+            std::vector<uint64_t> close_ids;
+            for (uint64_t c : mtu::GetUInt64Array(req, "connection_ids"))
             {
                 std::lock_guard<std::mutex> l(lock);
                 auto e = connections.find(c);
@@ -770,7 +772,7 @@ inline void TestBroker::HandleRequest(const RR_SHARED_PTR<TestBrokerMember>& m,
             if (resumed)
             {
                 resumed_count++;
-                mtu::AddUInt32Array(ret, "close_ids", close_ids);
+                mtu::AddUInt64Array(ret, "close_ids", close_ids);
             }
             m->Send(ret);
             return;
@@ -860,7 +862,7 @@ inline void TestBroker::HandleRequest(const RR_SHARED_PTR<TestBrokerMember>& m,
             if (policy.force_mode == "direct" && prefer != "relay")
                 mode = "direct";
 
-            uint32_t conn_id;
+            uint64_t conn_id;
             {
                 std::lock_guard<std::mutex> l(lock);
                 conn_id = ++next_conn_id;
@@ -892,7 +894,7 @@ inline void TestBroker::HandleRequest(const RR_SHARED_PTR<TestBrokerMember>& m,
             RR_INTRUSIVE_PTR<MessageEntry> inc =
                 CreateMessageEntry(MessageEntryType_FunctionCallReq, "IncomingTransportConnection");
             mtu::AddString(inc, "mode", mode);
-            mtu::AddUInt32(inc, "connection_id", conn_id);
+            mtu::AddUInt64(inc, "connection_id", conn_id);
             mtu::AddString(inc, "url", url);
             mtu::AddString(inc, "peer_nodeid", a_id.ToString());
             mtu::AddString(inc, "peer_nodename", a_name);
@@ -901,7 +903,7 @@ inline void TestBroker::HandleRequest(const RR_SHARED_PTR<TestBrokerMember>& m,
             mtu::AddStringMap(node.get(), inc, "attrs", policy.attrs);
 
             mtu::AddString(ret, "mode", mode);
-            mtu::AddUInt32(ret, "connection_id", conn_id);
+            mtu::AddUInt64(ret, "connection_id", conn_id);
             mtu::AddString(ret, "peer_nodeid", b_id.ToString());
             mtu::AddString(ret, "peer_nodename", b_name);
             mtu::AddUInt32(ret, "verified", policy.attest_verified ? 1 : 0);
@@ -909,8 +911,8 @@ inline void TestBroker::HandleRequest(const RR_SHARED_PTR<TestBrokerMember>& m,
 
             if (mode == "relay")
             {
-                std::string ta = mtu::NewTicket();
-                std::string tb = mtu::NewTicket();
+                std::string ta = mtu::NewTicket(node.get());
+                std::string tb = mtu::NewTicket(node.get());
                 auto p = std::make_shared<TestBrokerProxy>();
                 {
                     std::lock_guard<std::mutex> l(lock);
@@ -927,7 +929,7 @@ inline void TestBroker::HandleRequest(const RR_SHARED_PTR<TestBrokerMember>& m,
                 return;
             }
 
-            std::string ticket = mtu::NewTicket();
+            std::string ticket = mtu::NewTicket(node.get());
             mtu::AddString(inc, "ticket", ticket);
             mtu::AddString(ret, "ticket", ticket);
             mtu::AddString(inc, "listen_dir", listen_dir);

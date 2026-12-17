@@ -58,6 +58,13 @@ class ManagedTransportImpl;
  * - `can_listen`: `true` (default) or `false`. When false, the broker must use relay mode
  * - `reconnect_period`: milliseconds between broker reconnect attempts (default 5000, 0 disables)
  * - `start_timeout`: milliseconds Start() waits for the broker handshake (default 10000)
+ * - `connect_in_background`: `true` or `false` (default). When true, Start() does not wait for the
+ *   broker: it returns at once and the transport keeps trying to connect every
+ *   `reconnect_period` until a broker answers, for a broker that is started later. Use
+ *   IsBrokerConnected() to see if it is connected. Start() applies `nodename` and `nodeid` to
+ *   the node itself if it has none yet, and an identity the broker assigns is applied only if the
+ *   node still has none when the broker answers. Requires a nonzero `reconnect_period` and a
+ *   broker socket path (not an inherited socket)
  *
  * Typical use:
  *
@@ -107,6 +114,9 @@ class ROBOTRACONTEUR_CORE_API ManagedTransport : public Transport, public RR_ENA
      *
      * Throws if the broker cannot be reached or rejects the member. The transport must be
      * registered with the node before Start() is called.
+     *
+     * With the `connect_in_background` option, returns at once without waiting for the broker, and the
+     * transport connects in the background when the broker is available.
      */
     void Start();
 

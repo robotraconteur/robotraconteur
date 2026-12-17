@@ -141,7 +141,8 @@ enum PrefaceStatus
 // Ticket encoding: lowercase hex in control messages, raw bytes in the preface
 bool DecodeTicket(boost::string_ref hex, std::vector<uint8_t>& out);
 std::string EncodeTicket(const std::vector<uint8_t>& ticket);
-std::string NewTicket(size_t len = MIN_TICKET_LEN);
+// Hex ticket from the node's random number generator
+std::string NewTicket(RobotRaconteurNode* node, size_t len = MIN_TICKET_LEN);
 bool ConstantTimeEqual(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b);
 
 // Capability helpers
@@ -187,6 +188,11 @@ uint32_t GetUInt32(const RR_INTRUSIVE_PTR<MessageEntry>& e, boost::string_ref na
 void AddUInt32Array(const RR_INTRUSIVE_PTR<MessageEntry>& e, boost::string_ref name,
                     const std::vector<uint32_t>& value);
 std::vector<uint32_t> GetUInt32Array(const RR_INTRUSIVE_PTR<MessageEntry>& e, boost::string_ref name);
+void AddUInt64(const RR_INTRUSIVE_PTR<MessageEntry>& e, boost::string_ref name, uint64_t value);
+uint64_t GetUInt64(const RR_INTRUSIVE_PTR<MessageEntry>& e, boost::string_ref name, uint64_t default_value = 0);
+void AddUInt64Array(const RR_INTRUSIVE_PTR<MessageEntry>& e, boost::string_ref name,
+                    const std::vector<uint64_t>& value);
+std::vector<uint64_t> GetUInt64Array(const RR_INTRUSIVE_PTR<MessageEntry>& e, boost::string_ref name);
 void AddStringList(RobotRaconteurNode* node, const RR_INTRUSIVE_PTR<MessageEntry>& e, boost::string_ref name,
                    const std::vector<std::string>& value);
 std::vector<std::string> GetStringList(RobotRaconteurNode* node, const RR_INTRUSIVE_PTR<MessageEntry>& e,
@@ -343,7 +349,7 @@ struct ManagedConnectionInfo
 {
     std::string mode;
     std::string scheme;
-    uint32_t broker_connection_id;
+    uint64_t broker_connection_id;
     // Broker session that broker_connection_id belongs to
     std::string session;
     bool attested_verified;
@@ -421,6 +427,8 @@ class ManagedTransportImpl : public RR_ENABLE_SHARED_FROM_THIS<ManagedTransportI
     bool can_listen;
     int32_t reconnect_period;
     int32_t start_timeout;
+    // Start() does not wait: connect in the background whenever the broker is there
+    bool connect_in_background;
 
     // Control
     void AsyncStart(const boost::function<void(const RR_SHARED_PTR<RobotRaconteurException>&)>& handler);
@@ -435,6 +443,10 @@ class ManagedTransportImpl : public RR_ENABLE_SHARED_FROM_THIS<ManagedTransportI
     void ControlClosed(const RR_SHARED_PTR<ManagedTransportControl>& control);
     RR_INTRUSIVE_PTR<MessageEntry> HandleControlRequest(const RR_SHARED_PTR<ManagedTransportControl>& control,
                                                         const RR_INTRUSIVE_PTR<MessageEntry>& request);
+    // A response whose request has timed out. Reports the stream of a late connection response as
+    // closed, because nothing will use it
+    void LateResponse(const RR_SHARED_PTR<ManagedTransportControl>& control,
+                      const RR_INTRUSIVE_PTR<MessageEntry>& response);
 
     // Connections
     void AsyncCreateTransportConnection(
@@ -448,7 +460,7 @@ class ManagedTransportImpl : public RR_ENABLE_SHARED_FROM_THIS<ManagedTransportI
     RR_SHARED_PTR<ManagedTransportConnection> GetManagedConnection(uint32_t endpoint);
     // Close the live and pending streams with these ids, and refuse them for the rest of the
     // broker session
-    void CloseConnectionsByBrokerId(const std::string& session, const std::set<uint32_t>& ids);
+    void CloseConnectionsByBrokerId(const std::string& session, const std::set<uint64_t>& ids);
     // Tell the broker that a direct stream ended. Does nothing for relay streams, or if the control
     // link is down: ConnectionsResumed then covers it
     void ReportClosed(const ManagedConnectionInfo& info);
@@ -535,7 +547,7 @@ class ManagedTransportImpl : public RR_ENABLE_SHARED_FROM_THIS<ManagedTransportI
     RR_SHARED_PTR<ManagedTransportControl> GetControl();
 
     // Broker session. BeginSession returns true if it is the one before
-    bool BeginSession(const std::string& session);
+    bool BeginSession(RobotRaconteurNode* n, const std::string& session);
     std::string GetSession();
     bool IsRevoked(const ManagedConnectionInfo& info);
     void ReportClosed2(const ManagedConnectionInfo& info);
@@ -563,8 +575,8 @@ class ManagedTransportImpl : public RR_ENABLE_SHARED_FROM_THIS<ManagedTransportI
     // Revocation records the ids and then looks for streams, so one of the two finds the other.
     boost::mutex session_lock;
     std::string broker_session;
-    std::set<uint32_t> revoked_ids;
-    std::list<uint32_t> revoked_order;
+    std::set<uint64_t> revoked_ids;
+    std::list<uint64_t> revoked_order;
 
     boost::mutex connections_lock;
     std::list<RR_WEAK_PTR<ManagedTransportConnection> > all_connections;
@@ -578,7 +590,9 @@ class ManagedTransportImpl : public RR_ENABLE_SHARED_FROM_THIS<ManagedTransportI
     void Outbound_Remove(const RR_SHARED_PTR<OutboundState>& state);
 
   public:
-    // Static registry of instances to prevent scheme overlap
+    // Process-wide registry of live instances. It refuses overlapping schemes on the same node only:
+    // each node in the process has its own instances. It is static because RobotRaconteurNode does
+    // not expose its transports and can't get new members (ABI).
     static void RegisterInstance(const RR_SHARED_PTR<ManagedTransportImpl>& impl);
     static void UnregisterInstance(const ManagedTransportImpl* impl);
 

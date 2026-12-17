@@ -204,6 +204,65 @@ TEST(ManagedTransport, ParseEnvironment)
     EXPECT_THROW(ManagedTransport::ParseBrokersEnvironment("rr+a,rr+a@/x"), InvalidArgumentException);
 }
 
+TEST(ManagedTransport, NodeNameOption)
+{
+    RR_SHARED_PTR<RobotRaconteurNode> n = NewNode();
+    std::vector<std::string> schemes = {"rr+workers"};
+    auto create = [&](const std::string& name) {
+        ManagedTransport t(n, "/tmp/unused.sock", schemes, {{"nodename", name}});
+    };
+    EXPECT_NO_THROW(create("com.example.worker-1"));
+    EXPECT_NO_THROW(create(std::string(1024, 'a')));
+    EXPECT_THROW(create(std::string(1025, 'a')), InvalidArgumentException);
+    EXPECT_THROW(create(""), InvalidArgumentException);
+    EXPECT_THROW(create("1abc"), InvalidArgumentException);
+    EXPECT_THROW(create("a b"), InvalidArgumentException);
+    EXPECT_THROW(create("a\n"), InvalidArgumentException);
+    n->Shutdown();
+}
+
+TEST(ManagedTransport, ConnectInBackground)
+{
+    std::string dir = MakeTempDir();
+    std::string path = dir + "/broker.sock";
+    std::map<std::string, std::string> wait = {{"connect_in_background", "true"}, {"reconnect_period", "200"}};
+
+    // The broker isn't there yet
+    auto start = std::chrono::steady_clock::now();
+    std::unique_ptr<ManagedServer> server(new ManagedServer(path, "rr+workers", "managed_server", wait));
+    ManagedClient client;
+    RR_SHARED_PTR<ManagedTransport> ct = client.Attach(path, "rr+workers", wait);
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::milliseconds(1000));
+    EXPECT_FALSE(ct->IsBrokerConnected());
+    EXPECT_FALSE(server->transport->IsBrokerConnected());
+    EXPECT_THROW(client.Connect("rr+workers:///?nodename=managed_server&service=RobotRaconteurTestService"),
+                 ConnectionException);
+    // Start() again does nothing more
+    ct->Start();
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+
+    BrokerFixture b(TestBrokerPolicy(), dir);
+    EXPECT_TRUE(WaitFor([&] { return ct->IsBrokerConnected() && server->transport->IsBrokerConnected(); }));
+    EXPECT_EQ(b.broker->MemberCount(), 2u);
+    RR_SHARED_PTR<testroot> obj =
+        client.Connect("rr+workers:///?nodename=managed_server&service=RobotRaconteurTestService");
+    EXPECT_DOUBLE_EQ(obj->func3(1, 2), 3);
+    ct->Start();
+    EXPECT_EQ(b.broker->MemberCount(), 2u);
+
+    // Invalid combinations
+    std::map<std::string, std::string> no_period = {{"connect_in_background", "true"}, {"reconnect_period", "0"}};
+    EXPECT_THROW(ManagedTransport(client.node, path, std::vector<std::string>{"rr+other"}, no_period),
+                 InvalidArgumentException);
+    int fds[2];
+    ASSERT_EQ(::socketpair(AF_UNIX, SOCK_STREAM, 0, fds), 0);
+    EXPECT_THROW(ManagedTransport(client.node, static_cast<int64_t>(fds[0]),
+                                  std::vector<std::string>{"rr+other"}, wait),
+                 InvalidArgumentException);
+    ::close(fds[0]);
+    ::close(fds[1]);
+}
+
 TEST(ManagedTransport, CapabilityNegotiation)
 {
     std::vector<uint32_t> caps;
@@ -657,7 +716,7 @@ TEST(ManagedTransport, DirectTickets)
     ASSERT_TRUE(m);
 
     // Wrong ticket: refused, listener unlinked, second attempt refused
-    std::string ticket = mtu::NewTicket();
+    std::string ticket = mtu::NewTicket(b.broker->node.get());
     std::string addr = b.broker->SendIncomingDirect(m, ticket);
     ASSERT_FALSE(addr.empty());
     EXPECT_TRUE(boost::starts_with(addr, b.broker->listen_dir + "/"));
@@ -665,20 +724,20 @@ TEST(ManagedTransport, DirectTickets)
     struct stat st;
     ASSERT_EQ(stat(addr.c_str(), &st), 0);
     EXPECT_EQ(st.st_mode & 0077, 0u);
-    EXPECT_EQ(RawPreface(addr, Ticket(mtu::NewTicket())), mtu::PrefaceStatus_BadTicket);
+    EXPECT_EQ(RawPreface(addr, Ticket(mtu::NewTicket(b.broker->node.get()))), mtu::PrefaceStatus_BadTicket);
     EXPECT_FALSE(FileExists(addr));
     std::string err;
     EXPECT_EQ(RawPreface(addr, Ticket(ticket), &err), 0xFFFF);
 
     // Correct ticket: accepted, listener unlinked, replay refused
-    std::string ticket2 = mtu::NewTicket();
+    std::string ticket2 = mtu::NewTicket(b.broker->node.get());
     std::string addr2 = b.broker->SendIncomingDirect(m, ticket2);
     EXPECT_EQ(RawPreface(addr2, Ticket(ticket2)), mtu::PrefaceStatus_OK);
     EXPECT_FALSE(FileExists(addr2));
     EXPECT_EQ(RawPreface(addr2, Ticket(ticket2)), 0xFFFF);
 
     // Wrong version: refused
-    std::string ticket3 = mtu::NewTicket();
+    std::string ticket3 = mtu::NewTicket(b.broker->node.get());
     std::string addr3 = b.broker->SendIncomingDirect(m, ticket3);
     {
         boost::asio::io_context io;
@@ -697,7 +756,7 @@ TEST(ManagedTransport, DirectTickets)
     }
 
     // Nobody connects: the listener is removed after the 10 s timeout
-    std::string addr4 = b.broker->SendIncomingDirect(m, mtu::NewTicket());
+    std::string addr4 = b.broker->SendIncomingDirect(m, mtu::NewTicket(b.broker->node.get()));
     EXPECT_TRUE(FileExists(addr4));
     EXPECT_TRUE(WaitFor([&] { return !FileExists(addr4); }, 15000));
 }
@@ -720,6 +779,52 @@ TEST(ManagedTransport, FallbackWhenNoListener)
     // Retries are capped at about 2 s before the fallback
     EXPECT_LT(elapsed.count(), 5000);
     EXPECT_GT(elapsed.count(), 1000);
+}
+
+// An error other than "listener not there" falls back without retries
+TEST(ManagedTransport, FallbackWhenListenerUnreachable)
+{
+    BrokerFixture b;
+    // ENOTDIR: the parent is a socket, not a directory
+    b.broker->policy.direct_address_override = b.broker->control_path + "/x.sock";
+    ManagedServer server(b.broker->control_path, "rr+workers", "managed_server");
+    ManagedClient client;
+    RR_SHARED_PTR<ManagedTransport> ct = client.Attach(b.broker->control_path, "rr+workers");
+
+    auto start = std::chrono::steady_clock::now();
+    RR_SHARED_PTR<testroot> obj =
+        client.Connect("rr+workers:///?nodename=managed_server&service=RobotRaconteurTestService");
+    auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
+    EXPECT_DOUBLE_EQ(obj->func3(1, 2), 3);
+    EXPECT_EQ(ct->GetConnectionAttributes(obj)["mode"], "relay");
+    EXPECT_LT(elapsed.count(), 1000);
+}
+
+// A connection response that arrives after its request timed out releases the stream
+TEST(ManagedTransport, LateConnectionResponseReportsClosed)
+{
+    BrokerFixture b;
+    ManagedClient client;
+    client.Attach(b.broker->control_path, "rr+workers");
+    RR_SHARED_PTR<TestBrokerMember> m = b.broker->FindMemberByID(client.node->NodeID());
+    ASSERT_TRUE(m);
+    {
+        std::lock_guard<std::mutex> l(b.broker->lock);
+        TestBroker::ConnRecord r;
+        r.a = m;
+        r.a_id = client.node->NodeID();
+        r.direct = true;
+        r.b_closed = true;
+        b.broker->connections[77] = r;
+    }
+    RR_INTRUSIVE_PTR<MessageEntry> res =
+        CreateMessageEntry(MessageEntryType_FunctionCallRes, "RequestTransportConnection");
+    res->ServicePath = mtu::CONTROL_SERVICE_PATH;
+    res->RequestID = 1000000;
+    mtu::AddString(res, "mode", "direct");
+    mtu::AddUInt64(res, "connection_id", 77);
+    m->Send(res);
+    EXPECT_TRUE(WaitFor([&] { return b.broker->ConnectionCount() == 0; }));
 }
 
 TEST(ManagedTransport, Security)
@@ -878,9 +983,9 @@ TEST(ManagedTransport, TargetChecksClientNodeID)
     const NodeID attested = NodeID::NewUniqueID();
     const NodeID other = NodeID::NewUniqueID();
     const std::string svc = "RobotRaconteurTestService";
-    uint32_t id = 5000;
+    uint64_t id = 0x100000000ull + 5000;
     auto open = [&](const std::string& peer) {
-        std::string ticket = mtu::NewTicket();
+        std::string ticket = mtu::NewTicket(b.broker->node.get());
         std::string addr = b.broker->SendIncomingDirect(m, ticket, ++id, peer);
         return std::make_shared<RawStreamClient>(addr, ticket);
     };
@@ -1026,7 +1131,7 @@ TEST(ManagedTransport, Revocation)
     RR_SHARED_PTR<testroot> obj =
         client.Connect("rr+workers:///?nodename=managed_server&service=RobotRaconteurTestService");
     EXPECT_DOUBLE_EQ(obj->func3(1, 2), 3);
-    uint32_t id = boost::lexical_cast<uint32_t>(ct->GetConnectionAttributes(obj)["connection_id"]);
+    uint64_t id = boost::lexical_cast<uint64_t>(ct->GetConnectionAttributes(obj)["connection_id"]);
     b.broker->Revoke(id);
     EXPECT_TRUE(WaitFor([&] {
         try
@@ -1063,14 +1168,14 @@ TEST(ManagedTransport, RevocationOfPendingStreams)
     ManagedServer server(b.broker->control_path, "rr+workers", "managed_server");
     RR_SHARED_PTR<TestBrokerMember> m = b.broker->FindMember("managed_server");
     ASSERT_TRUE(m);
-    auto revoke = [&](uint32_t id) {
+    auto revoke = [&](uint64_t id) {
         RR_INTRUSIVE_PTR<MessageEntry> req = CreateMessageEntry(MessageEntryType_FunctionCallReq, "CloseConnections");
-        mtu::AddUInt32Array(req, "connection_ids", std::vector<uint32_t>{id});
+        mtu::AddUInt64Array(req, "connection_ids", std::vector<uint64_t>{id});
         m->Request(req);
     };
 
     // While the listener waits: it is gone when the member answers
-    std::string ticket = mtu::NewTicket();
+    std::string ticket = mtu::NewTicket(b.broker->node.get());
     std::string addr = b.broker->SendIncomingDirect(m, ticket, 5001);
     EXPECT_TRUE(FileExists(addr));
     revoke(5001);
@@ -1078,7 +1183,7 @@ TEST(ManagedTransport, RevocationOfPendingStreams)
     EXPECT_EQ(RawPreface(addr, Ticket(ticket)), 0xFFFF);
 
     // After the dial, before the preface: no OK reply
-    ticket = mtu::NewTicket();
+    ticket = mtu::NewTicket(b.broker->node.get());
     addr = b.broker->SendIncomingDirect(m, ticket, 5002);
     {
         boost::asio::io_context io;
@@ -1095,9 +1200,9 @@ TEST(ManagedTransport, RevocationOfPendingStreams)
 
     // Revoked before the request: refused
     revoke(5003);
-    EXPECT_THROW(b.broker->SendIncomingDirect(m, mtu::NewTicket(), 5003), ConnectionException);
+    EXPECT_THROW(b.broker->SendIncomingDirect(m, mtu::NewTicket(b.broker->node.get()), 5003), ConnectionException);
     // Other ids still work
-    ticket = mtu::NewTicket();
+    ticket = mtu::NewTicket(b.broker->node.get());
     EXPECT_EQ(RawPreface(b.broker->SendIncomingDirect(m, ticket, 5004), Ticket(ticket)), mtu::PrefaceStatus_OK);
 }
 
@@ -1125,7 +1230,7 @@ TEST(ManagedTransport, RevocationOfPendingOutgoing)
     ASSERT_TRUE(WaitFor([&] { return b.broker->ConnectionCount() == 1; }));
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
     auto start = std::chrono::steady_clock::now();
-    b.broker->Revoke(1);
+    b.broker->Revoke(TestBroker::first_conn_id);
     EXPECT_TRUE(failed.get());
     EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::milliseconds(1000));
 }
@@ -1157,7 +1262,7 @@ TEST(ManagedTransport, RevocationAfterReconnect)
         RR_SHARED_PTR<ManagedTransport> ct = client.Attach(b.broker->control_path, "rr+workers", fast);
         RR_SHARED_PTR<testroot> obj =
             client.Connect("rr+workers:///?nodename=managed_server&service=RobotRaconteurTestService");
-        uint32_t id = boost::lexical_cast<uint32_t>(ct->GetConnectionAttributes(obj)["connection_id"]);
+        uint64_t id = boost::lexical_cast<uint64_t>(ct->GetConnectionAttributes(obj)["connection_id"]);
 
         // Only the control links drop
         std::vector<RR_SHARED_PTR<TestBrokerMember> > ms;
@@ -1204,7 +1309,7 @@ TEST(ManagedTransport, RevocationIgnoresEarlierSession)
         // The new broker numbers its connections from the start again
         RR_SHARED_PTR<testroot> obj = client.Connect(url);
         EXPECT_EQ(ct->GetConnectionAttributes(obj)["connection_id"], old_id);
-        b->broker->Revoke(boost::lexical_cast<uint32_t>(old_id));
+        b->broker->Revoke(boost::lexical_cast<uint64_t>(old_id));
         EXPECT_TRUE(WaitFor([&] { return IsConnectionClosed(obj); }));
         EXPECT_DOUBLE_EQ(old->func3(1, 2), 3);
     }
