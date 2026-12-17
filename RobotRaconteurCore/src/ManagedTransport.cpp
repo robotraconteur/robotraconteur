@@ -354,7 +354,7 @@ static uint16_t read_u16(const uint8_t* b) { return static_cast<uint16_t>(b[0] |
 std::vector<uint8_t> EncodePreface(const std::vector<uint8_t>& ticket)
 {
     std::vector<uint8_t> o;
-    o.insert(o.end(), PREFACE_MAGIC, PREFACE_MAGIC + 4);
+    o.insert(o.end(), PREFACE_MAGIC.begin(), PREFACE_MAGIC.end());
     write_u16(o, SUPPORTED_PREFACE_VERSIONS);
     write_u16(o, static_cast<uint16_t>(ticket.size()));
     o.insert(o.end(), ticket.begin(), ticket.end());
@@ -364,7 +364,7 @@ std::vector<uint8_t> EncodePreface(const std::vector<uint8_t>& ticket)
 std::vector<uint8_t> EncodePrefaceReply(uint16_t status)
 {
     std::vector<uint8_t> o;
-    o.insert(o.end(), PREFACE_MAGIC, PREFACE_MAGIC + 4);
+    o.insert(o.end(), PREFACE_MAGIC.begin(), PREFACE_MAGIC.end());
     // V1 is the only version, so an accepted preface always selected it
     write_u16(o, status == PrefaceStatus_OK ? PREFACE_V1 : SUPPORTED_PREFACE_VERSIONS);
     write_u16(o, status);
@@ -383,7 +383,7 @@ class PrefaceOp : public RR_ENABLE_SHARED_FROM_THIS<PrefaceOp>
     RR_SHARED_PTR<boost::asio::deadline_timer> timer;
     RobotRaconteurNode::shutdown_listener_connection shutdown_connection;
     std::vector<uint8_t> write_buf;
-    boost::array<uint8_t, 8> read_header;
+    boost::array<uint8_t, PREFACE_HEADER_SIZE> read_header;
     std::vector<uint8_t> ticket;
     boost::mutex lock;
     bool done;
@@ -394,7 +394,7 @@ class PrefaceOp : public RR_ENABLE_SHARED_FROM_THIS<PrefaceOp>
     boost::function<void(const std::vector<uint8_t>&, uint16_t, const RR_SHARED_PTR<RobotRaconteurException>&)>
         server_handler;
 
-    PrefaceOp() : done(false), timed_out(false), aborted(false) { read_header.assign(0); }
+    PrefaceOp() : read_header(), done(false), timed_out(false), aborted(false) {}
 
     void StartTimer(int32_t timeout_ms)
     {
@@ -405,7 +405,8 @@ class PrefaceOp : public RR_ENABLE_SHARED_FROM_THIS<PrefaceOp>
         shutdown_connection = n->AddShutdownListener(
             boost::signals2::signal<void()>::slot_type(boost::bind(&PrefaceOp::NodeShutdown, this))
                 .track(shared_from_this()));
-        timer.reset(new boost::asio::deadline_timer(n->GetThreadPool()->get_io_context()));
+        timer = RR_SHARED_PTR<boost::asio::deadline_timer>(
+            new boost::asio::deadline_timer(n->GetThreadPool()->get_io_context()));
         timer->expires_from_now(boost::posix_time::milliseconds(timeout_ms));
         if (!RobotRaconteurNode::asio_async_wait(
                 node, timer, boost::bind(&PrefaceOp::Timeout, shared_from_this(), boost::asio::placeholders::error)))
@@ -459,7 +460,7 @@ class PrefaceOp : public RR_ENABLE_SHARED_FROM_THIS<PrefaceOp>
         return true;
     }
 
-    RR_SHARED_PTR<RobotRaconteurException> IOError(const boost::system::error_code& ec)
+    RR_SHARED_PTR<RobotRaconteurException> IOError(const boost::system::error_code& ec) const
     {
         if (timed_out)
         {
@@ -480,7 +481,7 @@ class PrefaceOp : public RR_ENABLE_SHARED_FROM_THIS<PrefaceOp>
             ClientFail(IOError(ec));
             return;
         }
-        if (!socket->AsyncRead(read_header.data(), read_header.size(),
+        if (!socket->AsyncRead(read_header.data(), PREFACE_HEADER_SIZE,
                                boost::bind(&PrefaceOp::ClientRead, shared_from_this(), boost::asio::placeholders::error,
                                            boost::asio::placeholders::bytes_transferred)))
         {
@@ -495,7 +496,7 @@ class PrefaceOp : public RR_ENABLE_SHARED_FROM_THIS<PrefaceOp>
             ClientFail(IOError(ec));
             return;
         }
-        if (memcmp(read_header.data(), PREFACE_MAGIC, 4) != 0)
+        if (memcmp(read_header.data(), PREFACE_MAGIC.data(), PREFACE_MAGIC.size()) != 0)
         {
             ClientFail(RR_MAKE_SHARED<ProtocolException>("ManagedTransport invalid preface reply"));
             return;
@@ -553,7 +554,7 @@ class PrefaceOp : public RR_ENABLE_SHARED_FROM_THIS<PrefaceOp>
             ServerFail(IOError(ec));
             return;
         }
-        if (memcmp(read_header.data(), PREFACE_MAGIC, 4) != 0)
+        if (memcmp(read_header.data(), PREFACE_MAGIC.data(), PREFACE_MAGIC.size()) != 0)
         {
             ServerDone(PrefaceStatus_Malformed);
             return;
@@ -654,7 +655,7 @@ void AsyncServerReadPreface(const RR_SHARED_PTR<RobotRaconteurNode>& node, const
     op->socket = socket;
     op->server_handler = handler;
     op->StartTimer(timeout_ms);
-    if (!socket->AsyncRead(op->read_header.data(), op->read_header.size(),
+    if (!socket->AsyncRead(op->read_header.data(), PREFACE_HEADER_SIZE,
                            boost::bind(&PrefaceOp::ServerHeaderRead, op, boost::asio::placeholders::error,
                                        boost::asio::placeholders::bytes_transferred)))
     {
@@ -682,20 +683,16 @@ void AsyncServerWritePrefaceReply(const RR_SHARED_PTR<RobotRaconteurNode>& node,
 
 bool IsRetryableConnectError(const boost::system::error_code& ec)
 {
-    if (ec == boost::asio::error::connection_refused || ec == boost::asio::error::try_again ||
-        ec == boost::asio::error::would_block || ec == boost::system::errc::no_such_file_or_directory)
-    {
-        return true;
-    }
 #ifdef ROBOTRACONTEUR_WINDOWS
-    // AF_UNIX on Windows reports a missing socket file as WSAECONNREFUSED or WSAENOENT style errors
+    // AF_UNIX on Windows reports a missing socket file as a refused connection or a missing file or path
     if (ec.value() == WSAECONNREFUSED || ec.value() == WSAEWOULDBLOCK || ec.value() == ERROR_FILE_NOT_FOUND ||
         ec.value() == ERROR_PATH_NOT_FOUND || ec.value() == WSAENETDOWN)
     {
         return true;
     }
 #endif
-    return false;
+    return ec == boost::asio::error::connection_refused || ec == boost::asio::error::try_again ||
+           ec == boost::asio::error::would_block || ec == boost::system::errc::no_such_file_or_directory;
 }
 
 void AddString(const RR_INTRUSIVE_PTR<MessageEntry>& e, boost::string_ref name, boost::string_ref value)
@@ -730,8 +727,7 @@ uint32_t GetUInt32(const RR_INTRUSIVE_PTR<MessageEntry>& e, boost::string_ref na
     return RRArrayToScalar<uint32_t>(el->CastData<RRArray<uint32_t> >());
 }
 
-void AddUInt32Array(const RR_INTRUSIVE_PTR<MessageEntry>& e, boost::string_ref name,
-                    const std::vector<uint32_t>& value)
+void AddUInt32Array(const RR_INTRUSIVE_PTR<MessageEntry>& e, boost::string_ref name, const std::vector<uint32_t>& value)
 {
     e->AddElement(name, VectorToRRArray<uint32_t>(value));
 }
@@ -757,8 +753,7 @@ uint64_t GetUInt64(const RR_INTRUSIVE_PTR<MessageEntry>& e, boost::string_ref na
     return RRArrayToScalar<uint64_t>(el->CastData<RRArray<uint64_t> >());
 }
 
-void AddUInt64Array(const RR_INTRUSIVE_PTR<MessageEntry>& e, boost::string_ref name,
-                    const std::vector<uint64_t>& value)
+void AddUInt64Array(const RR_INTRUSIVE_PTR<MessageEntry>& e, boost::string_ref name, const std::vector<uint64_t>& value)
 {
     e->AddElement(name, VectorToRRArray<uint64_t>(value));
 }
@@ -846,9 +841,9 @@ bool IsValidScheme(boost::string_ref scheme)
 
 bool IsReservedScheme(boost::string_ref scheme)
 {
-    static const char* reserved[] = {"rr+local", "rr+tcp",  "rrs+tcp", "rr+ws",  "rrs+ws",
-                                     "rr+wss",   "rrs+wss", "rr+intra", "rr+usb", "rr+pci",
-                                     "rr+bluetooth", "rr+quic", "rrs+quic", "tcp"};
+    // NOLINTNEXTLINE(cppcoreguidelines-avoid-c-arrays)
+    static const char* reserved[] = {"rr+local", "rr+tcp", "rrs+tcp", "rr+ws",        "rrs+ws",  "rr+wss",   "rrs+wss",
+                                     "rr+intra", "rr+usb", "rr+pci",  "rr+bluetooth", "rr+quic", "rrs+quic", "tcp"};
     for (size_t i = 0; i < sizeof(reserved) / sizeof(reserved[0]); i++)
     {
         if (scheme == reserved[i])
@@ -1200,7 +1195,7 @@ void ManagedTransportControl::AsyncRequest(
 
         OutstandingRequest t;
         t.handler = handler;
-        t.timer.reset(new boost::asio::deadline_timer(_io_context));
+        t.timer = RR_SHARED_PTR<boost::asio::deadline_timer>(new boost::asio::deadline_timer(_io_context));
         t.timer->expires_from_now(boost::posix_time::milliseconds(timeout_ms));
         RR_WEAK_PTR<ManagedTransportControl> weak_this =
             RR_STATIC_POINTER_CAST<ManagedTransportControl>(shared_from_this());
@@ -1440,10 +1435,10 @@ RR_INTRUSIVE_PTR<MessageEntry> ManagedTransportConnection::ProcessStreamOpReques
     if (request->MemberName == "CreateConnection" && !CheckClientNodeID(header->SenderNodeID))
     {
         ROBOTRACONTEUR_LOG_WARNING_COMPONENT(node, Transport, m_LocalEndpoint,
-                                             "ManagedTransport client NodeID "
-                                                 << header->SenderNodeID.ToString()
-                                                 << " does not match broker attestation "
-                                                 << info.attested_nodeid.ToString() << ", closing");
+                                             "ManagedTransport client NodeID " << header->SenderNodeID.ToString()
+                                                                               << " does not match broker attestation "
+                                                                               << info.attested_nodeid.ToString()
+                                                                               << ", closing");
         Close();
         return RR_INTRUSIVE_PTR<MessageEntry>();
     }
@@ -1841,7 +1836,8 @@ bool ManagedTransportImpl::IsClosed()
     return closed;
 }
 
-void ManagedTransportImpl::AsyncStart(const boost::function<void(const RR_SHARED_PTR<RobotRaconteurException>&)>& handler)
+void ManagedTransportImpl::AsyncStart(
+    const boost::function<void(const RR_SHARED_PTR<RobotRaconteurException>&)>& handler)
 {
     boost::mutex::scoped_lock lock(this_lock);
     if (closed)
@@ -1863,7 +1859,8 @@ void ManagedTransportImpl::AsyncStart(const boost::function<void(const RR_SHARED
         // waiting for it.
         detail::PostHandler(node, handler, false, false);
         started = true;
-        if (connecting || control || (reconnect_timer && reconnect_timer->expires_from_now().is_positive()))
+        bool retry_pending = reconnect_timer && reconnect_timer->expires_from_now() > boost::posix_time::seconds(0);
+        if (connecting || control || retry_pending)
             return;
         connecting = true;
         lock.unlock();
@@ -1973,8 +1970,7 @@ void ManagedTransportImpl::StartConnect2(const boost::system::error_code& ec,
         if (can_listen)
             args->member_capabilities |= CAPABILITY_MEMBER_CAN_LISTEN;
 
-        boost::function<void(const RR_SHARED_PTR<ManagedConnectResult>&,
-                             const RR_SHARED_PTR<RobotRaconteurException>&)>
+        boost::function<void(const RR_SHARED_PTR<ManagedConnectResult>&, const RR_SHARED_PTR<RobotRaconteurException>&)>
             h = boost::bind(&ManagedTransportImpl::StartConnect3, shared_from_this(), RR_BOOST_PLACEHOLDERS(_1),
                             RR_BOOST_PLACEHOLDERS(_2), c);
         c->AsyncStartControl(socket, args, h);
@@ -2000,8 +1996,8 @@ void ManagedTransportImpl::StartConnect3(const RR_SHARED_PTR<ManagedConnectResul
             boost::mutex::scoped_lock lock(this_lock);
             repeated = handshake_retries > 0;
         }
-        bool in_use = err->Error == "RobotRaconteur.NodeIDAlreadyInUse" ||
-                      err->Error == "RobotRaconteur.NodeNameAlreadyInUse";
+        bool in_use =
+            err->Error == "RobotRaconteur.NodeIDAlreadyInUse" || err->Error == "RobotRaconteur.NodeNameAlreadyInUse";
         if (repeated && in_use && RetryHandshake(c))
         {
             return;
@@ -2108,9 +2104,8 @@ void ManagedTransportImpl::StartConnect3(const RR_SHARED_PTR<ManagedConnectResul
     }
 
     ROBOTRACONTEUR_LOG_INFO_COMPONENT(node, Transport, -1,
-                                      "ManagedTransport connected to broker " << res->brokerid.ToString()
-                                                                              << " with schemes "
-                                                                              << JoinSchemes(res->schemes));
+                                      "ManagedTransport connected to broker "
+                                          << res->brokerid.ToString() << " with schemes " << JoinSchemes(res->schemes));
 
     if (resumed)
     {
@@ -2174,7 +2169,8 @@ bool ManagedTransportImpl::RetryHandshake(const RR_SHARED_PTR<ManagedTransportCo
         // connecting stays set, so start handlers keep waiting. Close() cancels the timer.
         // The delay lets the broker notice that the first control link has closed.
         int32_t delay = 25 << handshake_retries;
-        reconnect_timer.reset(new boost::asio::deadline_timer(n->GetThreadPool()->get_io_context()));
+        reconnect_timer = RR_SHARED_PTR<boost::asio::deadline_timer>(
+            new boost::asio::deadline_timer(n->GetThreadPool()->get_io_context()));
         reconnect_timer->expires_from_now(boost::posix_time::milliseconds(delay));
         if (!RobotRaconteurNode::asio_async_wait(node, reconnect_timer,
                                                  boost::bind(&ManagedTransportImpl::RetryHandshakeTimer,
@@ -2210,11 +2206,12 @@ void ManagedTransportImpl::ScheduleReconnect()
         if (closed || connecting)
             return;
         RR_SHARED_PTR<RobotRaconteurNode> n = GetNode();
-        reconnect_timer.reset(new boost::asio::deadline_timer(n->GetThreadPool()->get_io_context()));
+        reconnect_timer = RR_SHARED_PTR<boost::asio::deadline_timer>(
+            new boost::asio::deadline_timer(n->GetThreadPool()->get_io_context()));
         reconnect_timer->expires_from_now(boost::posix_time::milliseconds(reconnect_period));
-        RobotRaconteurNode::asio_async_wait(node, reconnect_timer,
-                                            boost::bind(&ManagedTransportImpl::ReconnectTimer, shared_from_this(),
-                                                        boost::asio::placeholders::error));
+        RobotRaconteurNode::asio_async_wait(
+            node, reconnect_timer,
+            boost::bind(&ManagedTransportImpl::ReconnectTimer, shared_from_this(), boost::asio::placeholders::error));
     }
     catch (std::exception& exp)
     {
@@ -2314,9 +2311,8 @@ void ManagedTransportImpl::Close()
     {
         try
         {
-            detail::PostHandlerWithException(node, h,
-                                             RR_MAKE_SHARED<ConnectionException>("ManagedTransport has been closed"),
-                                             true, false);
+            detail::PostHandlerWithException(
+                node, h, RR_MAKE_SHARED<ConnectionException>("ManagedTransport has been closed"), true, false);
         }
         catch (std::exception&)
         {}
@@ -2654,8 +2650,7 @@ void ManagedTransportImpl::Outbound_RequestDone(const RR_INTRUSIVE_PTR<MessageEn
         state->address = GetString(ret, "address");
         std::string ticket_hex = GetString(ret, "ticket");
         if (state->mode != "direct" && state->mode != "relay")
-            throw ProtocolException("ManagedTransport broker returned unknown connection mode \"" + state->mode +
-                                    "\"");
+            throw ProtocolException("ManagedTransport broker returned unknown connection mode \"" + state->mode + "\"");
         if (state->address.empty())
             throw ProtocolException("ManagedTransport broker returned empty connection address");
         if (!DecodeTicket(ticket_hex, state->ticket))
@@ -2789,8 +2784,7 @@ void ManagedTransportImpl::Outbound_DialDone(const boost::system::error_code& ec
                     ReportClosed(state->info);
                 ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(node, Transport, state->ep->GetLocalEndpoint(),
                                                    "ManagedTransport direct connection to \""
-                                                       << state->address
-                                                       << "\" failed: " << ec.message()
+                                                       << state->address << "\" failed: " << ec.message()
                                                        << ", requesting relay mode fallback");
                 try
                 {
@@ -3031,7 +3025,8 @@ RR_INTRUSIVE_PTR<MessageEntry> ManagedTransportImpl::Inbound_Request(const RR_IN
         }
     }
 
-    state->timer.reset(new boost::asio::deadline_timer(n->GetThreadPool()->get_io_context()));
+    state->timer = RR_SHARED_PTR<boost::asio::deadline_timer>(
+        new boost::asio::deadline_timer(n->GetThreadPool()->get_io_context()));
     state->timer->expires_from_now(boost::posix_time::seconds(10));
 
     if (state->mode == "direct")
@@ -3487,8 +3482,8 @@ void ManagedTransportImpl::ReportClosed(const ManagedConnectionInfo& info)
     if (info.mode != "direct")
         return;
     // Posted because the caller may hold connection locks
-    RobotRaconteurNode::TryPostToThreadPool(node,
-                                            boost::bind(&ManagedTransportImpl::ReportClosed2, shared_from_this(), info));
+    RobotRaconteurNode::TryPostToThreadPool(
+        node, boost::bind(&ManagedTransportImpl::ReportClosed2, shared_from_this(), info));
 }
 
 void ManagedTransportImpl::ReportClosed2(const ManagedConnectionInfo& info)
@@ -3544,8 +3539,7 @@ void ManagedTransportImpl::SendConnectionsResumed(const RR_SHARED_PTR<ManagedTra
 
     try
     {
-        RR_INTRUSIVE_PTR<MessageEntry> req =
-            CreateMessageEntry(MessageEntryType_FunctionCallReq, "ConnectionsResumed");
+        RR_INTRUSIVE_PTR<MessageEntry> req = CreateMessageEntry(MessageEntryType_FunctionCallReq, "ConnectionsResumed");
         AddUInt64Array(req, "connection_ids", std::vector<uint64_t>(ids.begin(), ids.end()));
         c->AsyncRequest(req, 10000,
                         boost::bind(&ManagedTransportImpl::ConnectionsResumedDone, shared_from_this(),
@@ -3604,8 +3598,7 @@ void ManagedTransportImpl::CloseConnectionsByBrokerId(const std::string& session
     }
     BOOST_FOREACH (RR_SHARED_PTR<OutboundState>& s, outbound)
     {
-        Outbound_Fail(s,
-                      RR_MAKE_SHARED<ConnectionException>("ManagedTransport connection was revoked by the broker"),
+        Outbound_Fail(s, RR_MAKE_SHARED<ConnectionException>("ManagedTransport connection was revoked by the broker"),
                       true);
     }
 
@@ -3951,7 +3944,7 @@ ManagedTransport::~ManagedTransport()
         {
             impl->Close();
         }
-        catch (std::exception&)
+        catch (...)
         {}
 #ifndef ROBOTRACONTEUR_WINDOWS
         // Close an inherited descriptor that was never handed to a socket
@@ -4193,8 +4186,7 @@ std::vector<RR_SHARED_PTR<ManagedTransport> > ManagedTransport::CreateFromEnviro
             RR_SHARED_PTR<ManagedTransport> t;
             if (e.count("fd"))
             {
-                t = RR_MAKE_SHARED<ManagedTransport>(node, boost::lexical_cast<int64_t>(e.at("fd")), schemes,
-                                                     options);
+                t = RR_MAKE_SHARED<ManagedTransport>(node, boost::lexical_cast<int64_t>(e.at("fd")), schemes, options);
             }
             else
             {
@@ -4291,9 +4283,8 @@ void ManagedTransport::CloseTransportConnection(const RR_SHARED_PTR<Endpoint>& e
             new boost::asio::deadline_timer(GetNode()->GetThreadPool()->get_io_context()));
         timer->expires_from_now(boost::posix_time::milliseconds(1000));
         RobotRaconteurNode::asio_async_wait(node, timer,
-                                            boost::bind(&ManagedTransport_close_timed,
-                                                        boost::asio::placeholders::error, impl,
-                                                        e->GetLocalEndpoint(), timer));
+                                            boost::bind(&ManagedTransport_close_timed, boost::asio::placeholders::error,
+                                                        impl, e->GetLocalEndpoint(), timer));
         return;
     }
 

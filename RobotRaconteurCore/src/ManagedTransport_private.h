@@ -19,6 +19,7 @@
 #include "RobotRaconteur/ManagedTransport.h"
 #include "RobotRaconteur/ASIOStreamBaseTransport.h"
 #include <boost/asio.hpp>
+#include <boost/array.hpp>
 #include <list>
 #include <set>
 
@@ -114,16 +115,18 @@ static const uint32_t SUPPORTED_CONTROL_VERSIONS = CAPABILITY_CONTROL_V1;
 static const uint32_t CAPABILITY_MEMBER_PAGE = 0x10100000;
 static const uint32_t CAPABILITY_MEMBER_CAN_LISTEN = 0x00000001;
 static const uint32_t CAPABILITY_MEMBER_FDPASS = 0x00000002;
-// Member features this implementation recognises
+// Member features this implementation recognizes
 static const uint32_t KNOWN_MEMBER_CAPABILITIES = CAPABILITY_MEMBER_CAN_LISTEN | CAPABILITY_MEMBER_FDPASS;
 // Data stream preface versions, as a bit mask
 static const uint16_t PREFACE_V1 = 0x0001;
 // Preface versions this implementation supports
 static const uint16_t SUPPORTED_PREFACE_VERSIONS = PREFACE_V1;
 // Preface magic, sent by both sides
-static const char PREFACE_MAGIC[4] = {'R', 'R', 'M', 'T'};
+static const boost::array<char, 4> PREFACE_MAGIC = {{'R', 'R', 'M', 'T'}};
+// Size of the fixed preface header and of the preface reply
+static const size_t PREFACE_HEADER_SIZE = 8;
 // Pseudo service path for control requests
-static const char CONTROL_SERVICE_PATH[] = "ManagedNodeControl";
+static const char CONTROL_SERVICE_PATH[] = "ManagedNodeControl"; // NOLINT(cppcoreguidelines-avoid-c-arrays)
 // Maximum ticket length in bytes
 static const size_t MAX_TICKET_LEN = 64;
 // Minimum ticket length in bytes (128 bits)
@@ -473,8 +476,7 @@ class ManagedTransportImpl : public RR_ENABLE_SHARED_FROM_THIS<ManagedTransportI
     // Discovery
     void AsyncGetDetectedNodes(
         const std::vector<std::string>& schemes,
-        const boost::function<void(const RR_SHARED_PTR<std::vector<NodeDiscoveryInfo> >&)>& handler,
-        int32_t timeout);
+        const boost::function<void(const RR_SHARED_PTR<std::vector<NodeDiscoveryInfo> >&)>& handler, int32_t timeout);
     void LocalNodeServicesChanged();
     std::vector<std::string> GetServerListenUrls();
     bool CanConnectService(boost::string_ref url);
@@ -487,7 +489,8 @@ class ManagedTransportImpl : public RR_ENABLE_SHARED_FROM_THIS<ManagedTransportI
   protected:
     void StartConnect();
     void StartConnect2(const boost::system::error_code& ec, const RR_SHARED_PTR<ManagedSocket>& socket);
-    void StartConnect3(const RR_SHARED_PTR<ManagedConnectResult>& res, const RR_SHARED_PTR<RobotRaconteurException>& err,
+    void StartConnect3(const RR_SHARED_PTR<ManagedConnectResult>& res,
+                       const RR_SHARED_PTR<RobotRaconteurException>& err,
                        const RR_SHARED_PTR<ManagedTransportControl>& control);
     void ConnectFailed(const RR_SHARED_PTR<RobotRaconteurException>& err);
     // Repeat the handshake after a short delay, because the broker registered an identity that the
@@ -510,8 +513,7 @@ class ManagedTransportImpl : public RR_ENABLE_SHARED_FROM_THIS<ManagedTransportI
                              const RR_SHARED_PTR<boost::asio::deadline_timer>& timer);
     void Outbound_PrefaceDone(const RR_SHARED_PTR<RobotRaconteurException>& err,
                               const RR_SHARED_PTR<OutboundState>& state, const RR_SHARED_PTR<ManagedSocket>& socket);
-    void Outbound_Attached(const RR_SHARED_PTR<RobotRaconteurException>& err,
-                           const RR_SHARED_PTR<OutboundState>& state,
+    void Outbound_Attached(const RR_SHARED_PTR<RobotRaconteurException>& err, const RR_SHARED_PTR<OutboundState>& state,
                            const RR_SHARED_PTR<ManagedTransportConnection>& connection);
     // post: queue the handler instead of calling it here (from Close(), whose caller may hold locks)
     void Outbound_Fail(const RR_SHARED_PTR<OutboundState>& state, const RR_SHARED_PTR<RobotRaconteurException>& err,

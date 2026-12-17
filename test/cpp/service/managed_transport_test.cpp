@@ -35,8 +35,8 @@ namespace
 
 std::string MakeTempDir()
 {
-    char tmpl[] = "/tmp/rrmt-XXXXXX";
-    char* d = mkdtemp(tmpl);
+    char dir_template[] = "/tmp/rrmt-XXXXXX";
+    char* d = mkdtemp(dir_template);
     if (!d)
         throw std::runtime_error("mkdtemp failed");
     return std::string(d);
@@ -128,9 +128,9 @@ struct ManagedClient
 
     ManagedClient() { node = NewNode(); }
 
-    RR_SHARED_PTR<ManagedTransport> Attach(const std::string& broker_path, const std::string& scheme,
-                                           std::map<std::string, std::string> options =
-                                               std::map<std::string, std::string>())
+    RR_SHARED_PTR<ManagedTransport> Attach(
+        const std::string& broker_path, const std::string& scheme,
+        std::map<std::string, std::string> options = std::map<std::string, std::string>())
     {
         options["role"] = "client";
         RR_SHARED_PTR<ManagedTransport> t =
@@ -141,10 +141,7 @@ struct ManagedClient
         return t;
     }
 
-    RR_SHARED_PTR<testroot> Connect(const std::string& url)
-    {
-        return rr_cast<testroot>(node->ConnectService(url));
-    }
+    RR_SHARED_PTR<testroot> Connect(const std::string& url) { return rr_cast<testroot>(node->ConnectService(url)); }
 
     ~ManagedClient() { node->Shutdown(); }
 };
@@ -184,7 +181,7 @@ std::vector<uint8_t> Ticket(const std::string& hex)
 TEST(ManagedTransport, ParseEnvironment)
 {
     std::vector<std::map<std::string, std::string> > e = ManagedTransport::ParseBrokersEnvironment(
-        "rr+svc@/run/sup.sock#tok1; rr+workers,rr+jobs@fd:3 ;rr+mesh@/run/a#b/racmeshd.sock#t2");
+        "rr+svc@/run/sup.sock#tok1; rr+workers,rr+jobs@fd:3 ;rr+mesh@/run/a#b/broker.sock#t2");
     ASSERT_EQ(e.size(), 3u);
     EXPECT_EQ(e[0]["schemes"], "rr+svc");
     EXPECT_EQ(e[0]["address"], "/run/sup.sock");
@@ -192,7 +189,7 @@ TEST(ManagedTransport, ParseEnvironment)
     EXPECT_EQ(e[1]["schemes"], "rr+workers,rr+jobs");
     EXPECT_EQ(e[1]["fd"], "3");
     EXPECT_EQ(e[1].count("token"), 0u);
-    EXPECT_EQ(e[2]["address"], "/run/a#b/racmeshd.sock");
+    EXPECT_EQ(e[2]["address"], "/run/a#b/broker.sock");
     EXPECT_EQ(e[2]["token"], "t2");
 
     EXPECT_TRUE(ManagedTransport::ParseBrokersEnvironment("").empty());
@@ -256,9 +253,9 @@ TEST(ManagedTransport, ConnectInBackground)
                  InvalidArgumentException);
     int fds[2];
     ASSERT_EQ(::socketpair(AF_UNIX, SOCK_STREAM, 0, fds), 0);
-    EXPECT_THROW(ManagedTransport(client.node, static_cast<int64_t>(fds[0]),
-                                  std::vector<std::string>{"rr+other"}, wait),
-                 InvalidArgumentException);
+    EXPECT_THROW(
+        ManagedTransport(client.node, static_cast<int64_t>(fds[0]), std::vector<std::string>{"rr+other"}, wait),
+        InvalidArgumentException);
     ::close(fds[0]);
     ::close(fds[1]);
 }
@@ -459,9 +456,9 @@ TEST(ManagedTransport, SocketReadsWholeBuffer)
     EXPECT_EQ(buf, src);
 
     // A write back of the whole buffer arrives intact
-    std::promise<boost::system::error_code> wdone;
+    std::promise<boost::system::error_code> wrote;
     ASSERT_TRUE(s->AsyncWrite(&src[0], src.size(),
-                              [&wdone](const boost::system::error_code& ec, size_t) { wdone.set_value(ec); }));
+                              [&wrote](const boost::system::error_code& ec, size_t) { wrote.set_value(ec); }));
     std::vector<uint8_t> back(src.size());
     size_t got = 0;
     while (got < back.size())
@@ -471,7 +468,7 @@ TEST(ManagedTransport, SocketReadsWholeBuffer)
         got += static_cast<size_t>(r2);
     }
     EXPECT_EQ(back, src);
-    EXPECT_FALSE(wdone.get_future().get());
+    EXPECT_FALSE(wrote.get_future().get());
 
     EXPECT_TRUE(s->Close());
     EXPECT_FALSE(s->Close());
@@ -485,10 +482,8 @@ TEST(ManagedTransport, SchemeRegistry)
     RR_SHARED_PTR<RobotRaconteurNode> n2 = NewNode();
     std::vector<std::string> s1 = {"rr+a", "rr+b"};
 
-    EXPECT_THROW(ManagedTransport(n1, "/tmp/x.sock", std::vector<std::string>{"rr+local"}),
-                 InvalidArgumentException);
-    EXPECT_THROW(ManagedTransport(n1, "/tmp/x.sock", std::vector<std::string>{"Bad Scheme"}),
-                 InvalidArgumentException);
+    EXPECT_THROW(ManagedTransport(n1, "/tmp/x.sock", std::vector<std::string>{"rr+local"}), InvalidArgumentException);
+    EXPECT_THROW(ManagedTransport(n1, "/tmp/x.sock", std::vector<std::string>{"Bad Scheme"}), InvalidArgumentException);
     std::map<std::string, std::string> bad_opt = {{"bogus", "1"}};
     EXPECT_THROW(ManagedTransport(n1, "/tmp/x.sock", s1, bad_opt), InvalidArgumentException);
 
@@ -838,8 +833,8 @@ TEST(ManagedTransport, Security)
     {
         RR_SHARED_PTR<RobotRaconteurNode> n = NewNode();
         std::map<std::string, std::string> opts = {{"token", "wrong"}};
-        RR_SHARED_PTR<ManagedTransport> t = RR_MAKE_SHARED<ManagedTransport>(
-            n, b.broker->control_path, std::vector<std::string>{"rr+workers"}, opts);
+        RR_SHARED_PTR<ManagedTransport> t =
+            RR_MAKE_SHARED<ManagedTransport>(n, b.broker->control_path, std::vector<std::string>{"rr+workers"}, opts);
         n->RegisterTransport(t);
         EXPECT_THROW(t->Start(), AuthenticationException);
         EXPECT_FALSE(t->IsBrokerConnected());
@@ -854,8 +849,7 @@ TEST(ManagedTransport, Security)
     std::string authdata = "verifieduser 0b91dec4fe98266a03b136b59219d0d6 objectlock";
     RR_SHARED_PTR<PasswordFileUserAuthenticator> auth = RR_MAKE_SHARED<PasswordFileUserAuthenticator>(authdata, true);
     std::map<std::string, std::string> policies = {{"requirevaliduser", "true"}};
-    RR_SHARED_PTR<RobotRaconteurTest_testroot> vroot =
-        RR_MAKE_SHARED<RobotRaconteurTest_testroot>(server.unused_tcp);
+    RR_SHARED_PTR<RobotRaconteurTest_testroot> vroot = RR_MAKE_SHARED<RobotRaconteurTest_testroot>(server.unused_tcp);
     server.node->RegisterService("VerifiedService", "com.robotraconteur.testing.TestService1", vroot,
                                  RR_MAKE_SHARED<ServiceSecurityPolicy>(auth, policies));
 
@@ -886,8 +880,7 @@ TEST(ManagedTransport, UnverifiedAttestationRefused)
     std::string authdata = "verifieduser 0b91dec4fe98266a03b136b59219d0d6 objectlock";
     RR_SHARED_PTR<PasswordFileUserAuthenticator> auth = RR_MAKE_SHARED<PasswordFileUserAuthenticator>(authdata, true);
     std::map<std::string, std::string> policies = {{"requirevaliduser", "true"}};
-    RR_SHARED_PTR<RobotRaconteurTest_testroot> vroot =
-        RR_MAKE_SHARED<RobotRaconteurTest_testroot>(server.unused_tcp);
+    RR_SHARED_PTR<RobotRaconteurTest_testroot> vroot = RR_MAKE_SHARED<RobotRaconteurTest_testroot>(server.unused_tcp);
     server.node->RegisterService("VerifiedService", "com.robotraconteur.testing.TestService1", vroot,
                                  RR_MAKE_SHARED<ServiceSecurityPolicy>(auth, policies));
 
@@ -1623,8 +1616,8 @@ TEST(ManagedTransportInterop, CxxClientRustServer)
     SingletonManagedClient client(broker, scheme);
     RR_SHARED_PTR<ManagedTransport> ct = client.transport;
 
-    std::vector<ServiceInfo2> found = client.node->FindServiceByType(
-        "com.robotraconteur.testing.TestService1.testroot", std::vector<std::string>{scheme});
+    std::vector<ServiceInfo2> found = client.node->FindServiceByType("com.robotraconteur.testing.TestService1.testroot",
+                                                                     std::vector<std::string>{scheme});
     bool found_rust = false;
     for (auto& s : found)
     {

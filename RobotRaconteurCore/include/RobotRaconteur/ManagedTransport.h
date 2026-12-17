@@ -103,8 +103,7 @@ class ROBOTRACONTEUR_CORE_API ManagedTransport : public Transport, public RR_ENA
      * @param schemes URL schemes routed to this broker
      * @param options Transport options, see class documentation
      */
-    ManagedTransport(const RR_SHARED_PTR<RobotRaconteurNode>& node, int64_t fd,
-                     const std::vector<std::string>& schemes,
+    ManagedTransport(const RR_SHARED_PTR<RobotRaconteurNode>& node, int64_t fd, const std::vector<std::string>& schemes,
                      const std::map<std::string, std::string>& options = std::map<std::string, std::string>());
 
     RR_OVIRTUAL ~ManagedTransport() RR_OVERRIDE;
@@ -171,8 +170,7 @@ class ROBOTRACONTEUR_CORE_API ManagedTransport : public Transport, public RR_ENA
     /** @copydoc GetConnectionAttributes(uint32_t) */
     std::map<std::string, std::string> GetConnectionAttributes(const RR_SHARED_PTR<RRObject>& obj);
     /** @copydoc GetConnectionAttributes(uint32_t) */
-    std::map<std::string, std::string> GetConnectionAttributes(
-        const RR_SHARED_PTR<ITransportConnection>& transport);
+    std::map<std::string, std::string> GetConnectionAttributes(const RR_SHARED_PTR<ITransportConnection>& transport);
 
     /**
      * @brief Check if the broker attested the peer identity of a connection

@@ -524,8 +524,7 @@ inline RR_INTRUSIVE_PTR<MessageEntry> TestBrokerMember::ProcessStreamOpRequest(
         auto b = broker.lock();
         if (!b)
             return RR_INTRUSIVE_PTR<MessageEntry>();
-        return b->Handshake(RR_STATIC_POINTER_CAST<TestBrokerMember>(shared_from_this()),
-                            request, header);
+        return b->Handshake(RR_STATIC_POINTER_CAST<TestBrokerMember>(shared_from_this()), request, header);
     }
     return ASIOStreamBaseTransport::ProcessStreamOpRequest(request, header);
 }
@@ -623,10 +622,17 @@ inline RR_INTRUSIVE_PTR<MessageEntry> TestBroker::Handshake(const RR_SHARED_PTR<
 
     if (policy.require_same_uid)
     {
+        int fd = m->NativeHandle();
+#ifdef __linux__
         ucred cred = {};
         socklen_t len = sizeof(cred);
-        int fd = m->NativeHandle();
-        if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &len) != 0 || cred.uid != getuid())
+        bool same_uid = getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &len) == 0 && cred.uid == getuid();
+#else
+        uid_t peer_uid = 0;
+        gid_t peer_gid = 0;
+        bool same_uid = getpeereid(fd, &peer_uid, &peer_gid) == 0 && peer_uid == getuid();
+#endif
+        if (!same_uid)
         {
             rejected_count++;
             mtu::SetEntryError(ret, MessageErrorType_AuthenticationError, "RobotRaconteur.AuthenticationError",
@@ -845,8 +851,7 @@ inline void TestBroker::HandleRequest(const RR_SHARED_PTR<TestBrokerMember>& m,
             }
             if (!target)
             {
-                mtu::SetEntryError(ret, MessageErrorType_NodeNotFound, "RobotRaconteur.NodeNotFound",
-                                   "Node not found");
+                mtu::SetEntryError(ret, MessageErrorType_NodeNotFound, "RobotRaconteur.NodeNotFound", "Node not found");
                 m->Send(ret);
                 return;
             }
