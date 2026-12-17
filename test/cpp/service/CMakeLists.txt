@@ -143,6 +143,9 @@ rr_service_test_add_lib(
 # The managed transport test and its test broker need C++11
 get_target_property(RR_MANAGED_TEST_CORE_DEFS RobotRaconteurCore INTERFACE_COMPILE_DEFINITIONS)
 string(FIND "${RR_MANAGED_TEST_CORE_DEFS}" "ROBOTRACONTEUR_NO_CXX11" RR_MANAGED_TEST_NO_CXX11)
-if(NOT WIN32 AND NOT EMSCRIPTEN AND RobotRaconteur_USE_MANAGED_TRANSPORT AND RR_MANAGED_TEST_NO_CXX11 EQUAL -1)
+if(NOT WIN32
+   AND NOT EMSCRIPTEN
+   AND RobotRaconteur_USE_MANAGED_TRANSPORT
+   AND RR_MANAGED_TEST_NO_CXX11 EQUAL -1)
     rr_service_test_add_test(managed_transport SRC managed_transport_test.cpp)
 endif()
