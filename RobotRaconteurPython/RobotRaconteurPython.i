@@ -120,6 +120,7 @@ RobotRaconteur::RobotRaconteurNode::s()->SetThreadPoolFactory(RR_MAKE_SHARED<Rob
 
 %include "NodeDirectories.i"
 %include "RobotRaconteurNodePython.i"
+%include "Json.i"
 
 %include "PythonTypeSupport.i"
 

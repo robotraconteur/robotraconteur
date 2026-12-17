@@ -16,6 +16,7 @@ from __future__ import absolute_import, print_function
 
 from . import RobotRaconteurPython
 from .RobotRaconteurPythonDataTypes import *
+from .RobotRaconteurPythonDataTypes import _get_structure_class
 from . import RobotRaconteurPythonError
 import operator
 import traceback
@@ -126,16 +127,247 @@ def UnpackFromRRArray(rrarray, type1=None):
     return RobotRaconteurPython._UnpackFromRRArray(rrarray, type1)
 
 
+def _JsonValueTypeDefinition(type1):
+    if not isinstance(type1, str):
+        raise TypeError("type must be a type string")
+    type2 = RobotRaconteurPython.TypeDefinition()
+    type2.FromString(type1 + " value")
+    return type2
+
+
+class JsonCodec(object):
+    """
+    JsonCodec()
+
+    Encodes and decodes values as JSON, using the Robot Raconteur JSON Encoding Standard
+
+    A value is packed as PackMessageElement() packs it, and the packed element is encoded with
+    the core JsonCodec. Decoding is the reverse. Types are given as type strings, with named types
+    fully qualified, for example ``double[]`` or ``experimental.my_service.MyStruct{list}``.
+
+    Service definitions are found in the ``$robotraconteur-robdef`` of a decoded document, the
+    definitions added with AddServiceDefinition(), and the service types registered with the node.
+    Named types must also be registered with the node, or pulled by the client given as obj, to be
+    packed and unpacked.
+
+    :param node: The node to use. Defaults to RobotRaconteurNode.s
+    :type node: RobotRaconteurNode
+    :param obj: A client object reference. Its pulled service types are added to the codec and used
+     to pack and unpack values. Optional
+    """
+    __slots__ = ["_codec", "_node", "_obj"]
+
+    def __init__(self, node=None, obj=None):
+        if (hasattr(obj, 'rrinnerstub')):
+            obj = obj.rrinnerstub
+        if node is None:
+            node = RobotRaconteurPython.RobotRaconteurNode.s
+        self._node = node
+        self._obj = obj
+        self._codec = RobotRaconteurPython.WrappedJsonCodec(node)
+        if obj is not None:
+            for n in node.GetPulledServiceTypes(obj):
+                self._codec.AddServiceDefinition(node.GetPulledServiceType(obj, n))
+
+    @property
+    def Node(self):
+        """
+        The node used by the codec
+
+        :rtype: RobotRaconteurNode
+        """
+        return self._node
+
+    def AddServiceDefinition(self, service_def):
+        """
+        Add a service definition used to find types
+
+        A definition with the same name as an existing one replaces it.
+
+        :param service_def: The service definition, or its text
+        :type service_def: Union[ServiceDefinition,str]
+        """
+        if isinstance(service_def, str):
+            d = RobotRaconteurPython.ServiceDefinition()
+            d.FromString(service_def)
+            service_def = d
+        self._codec.AddServiceDefinition(service_def)
+
+    @property
+    def UseBase64(self):
+        """
+        Write numeric arrays as ``$b64value``. Default False. Base64 is always accepted when decoding.
+
+        :rtype: bool
+        """
+        return self._codec.GetUseBase64()
+
+    @UseBase64.setter
+    def UseBase64(self, value):
+        self._codec.SetUseBase64(value)
+
+    @property
+    def Base64ArrayLengthThreshold(self):
+        """
+        Write arrays with more elements than this as ``$b64value``, and shorter arrays in plain form
+
+        The length counts array elements, not bytes. A negative value (the default -1) disables
+        the threshold. It has no effect when UseBase64 is True.
+
+        :rtype: int
+        """
+        return self._codec.GetBase64ArrayLengthThreshold()
+
+    @Base64ArrayLengthThreshold.setter
+    def Base64ArrayLengthThreshold(self, value):
+        self._codec.SetBase64ArrayLengthThreshold(value)
+
+    @property
+    def Indent(self):
+        """
+        Output formatting
+
+        A negative value (the default -1) writes compact output on one line, 0 writes one element
+        per line with no indentation, and a positive value indents each level by that many spaces.
+
+        :rtype: int
+        """
+        return self._codec.GetIndent()
+
+    @Indent.setter
+    def Indent(self, value):
+        self._codec.SetIndent(value)
+
+    @property
+    def EmbedServiceDefinitions(self):
+        """
+        Write ``$robotraconteur-robdef`` with the service definitions used by a document. Default False.
+
+        :rtype: bool
+        """
+        return self._codec.GetEmbedServiceDefinitions()
+
+    @EmbedServiceDefinitions.setter
+    def EmbedServiceDefinitions(self, value):
+        self._codec.SetEmbedServiceDefinitions(value)
+
+    def EncodeValue(self, value, type1):
+        """
+        Encode a value as JSON, without the document root
+
+        Use for values whose type is known to the reader.
+
+        :param value: The value to encode
+        :param type1: The type of the value as a type string, with named types fully qualified
+        :type type1: str
+        :return: The JSON value
+        :rtype: str
+        """
+        el = RobotRaconteurPython._PackMessageElement(value, _JsonValueTypeDefinition(type1), self._obj, self._node)
+        return self._codec.EncodeValue(el, type1)
+
+    def DecodeValue(self, json_value, type1):
+        """
+        Decode a JSON value of a known type, without the document root
+
+        :param json_value: The value in plain form or as an envelope
+        :type json_value: str
+        :param type1: The type of the value as a type string, with named types fully qualified
+        :type type1: str
+        :return: The value
+        """
+        el = self._codec.DecodeValue(json_value, type1)
+        return RobotRaconteurPython._UnpackMessageElement(el, _JsonValueTypeDefinition(type1), self._obj, self._node)
+
+    def EncodeDocument(self, value, type1):
+        """
+        Encode a value as a JSON document
+
+        The document root states the type, so DecodeDocument() does not need it.
+
+        :param value: The value to encode
+        :param type1: The type of the value as a type string, with named types fully qualified
+        :type type1: str
+        :return: The JSON document
+        :rtype: str
+        """
+        el = RobotRaconteurPython._PackMessageElement(value, _JsonValueTypeDefinition(type1), self._obj, self._node)
+        return self._codec.EncodeDocument(el, type1)
+
+    def DecodeDocument(self, json_document):
+        """
+        Decode a JSON document to a value and its type
+
+        The value is unpacked using the type of the document root ``$type``.
+
+        :param json_document: The JSON document
+        :type json_document: str
+        :return: The value and its type string
+        :rtype: Tuple[Any,str]
+        """
+        doc = self._codec.DecodeDocument(json_document)
+        value = RobotRaconteurPython._UnpackMessageElement(doc.value, _JsonValueTypeDefinition(doc.type),
+                                                           self._obj, self._node)
+        return value, doc.type
+
+    def EncodeMessage(self, m):
+        """
+        Encode a message as JSON
+
+        :type m: Message
+        :rtype: str
+        """
+        return self._codec.EncodeMessage(m)
+
+    def DecodeMessage(self, json_message):
+        """
+        Decode a JSON message
+
+        :type json_message: str
+        :rtype: Message
+        """
+        return self._codec.DecodeMessage(json_message)
+
+    def EncodeMessageEntry(self, m):
+        """
+        Encode a message entry as JSON
+
+        :type m: MessageEntry
+        :rtype: str
+        """
+        return self._codec.EncodeMessageEntry(m)
+
+    def DecodeMessageEntry(self, json_message_entry):
+        """
+        Decode a JSON message entry
+
+        :type json_message_entry: str
+        :rtype: MessageEntry
+        """
+        return self._codec.DecodeMessageEntry(json_message_entry)
+
+    def EncodeMessageElement(self, m):
+        """
+        Encode a message element as JSON
+
+        :type m: MessageElement
+        :rtype: str
+        """
+        return self._codec.EncodeMessageElement(m)
+
+    def DecodeMessageElement(self, json_message_element):
+        """
+        Decode a JSON message element
+
+        :type json_message_element: str
+        :rtype: MessageElement
+        """
+        return self._codec.DecodeMessageElement(json_message_element)
+
+
 def CreateStructureType(name, dict_):
-    def struct_init(s):
-        for k, v in dict_.items():
-            init_type, init_args = v
-            if init_type is None:
-                setattr(s, k, None)
-            else:
-                setattr(s, k, init_type(*init_args))
-    slots = list(dict_.keys())
-    return type(name, (RobotRaconteurStructure,), {'__init__': struct_init, "__slots__": slots})
+    # Returns a cached class while one for the same definition is alive (see RobotRaconteurPythonDataTypes)
+    return _get_structure_class(name, dict_)
 
 
 def CreateZeroArray(dtype, dims):
@@ -850,7 +1082,7 @@ class PipeEndpoint(object):
 
         :param packet: The packet to send
         :param handler: A handler function to receive the sent packet number or an exception
-        :type handler: Callable[[Exception],None]
+        :type handler: Callable[[int,Exception],None]
         """
         m = PackMessageElement(packet, self.__type,
                                self.__obj, self.__innerpipe.GetNode())
@@ -971,7 +1203,7 @@ class PipeEndpoint(object):
 
            my_endpoint.PacketAckReceivedEvent += my_ack_handler
 
-        Handler must have signature ``Callable[[RobotRaconteur.PipeEndpoint,T],None]``
+        Handler must have signature ``Callable[[RobotRaconteur.PipeEndpoint,int],None]``
 
         """
         return self._PacketAckReceivedEvent
@@ -1835,7 +2067,7 @@ class Wire(object):
         Only valid on clients. Will throw InvalidOperationException on the service side.
 
         :param handler: A handler function to receive the InValue and timestamp, or an exception
-        :type handler: Callable[[T,RobotRaconteur.TimeSpec,Exception],None]
+        :type handler: Callable[[Tuple[T,RobotRaconteur.TimeSpec],Exception],None]
         :param timeout: Timeout in seconds, or -1 for infinite
         :type timeout: float
         """
@@ -1850,7 +2082,7 @@ class Wire(object):
         Only valid on clients. Will throw InvalidOperationException on the service side.
 
         :param handler: A handler function to receive the OutValue and timestamp, or an exception
-        :type handler: Callable[[T,RobotRaconteur.TimeSpec,Exception],None]
+        :type handler: Callable[[Tuple[T,RobotRaconteur.TimeSpec],Exception],None]
         :param timeout: Timeout in seconds, or -1 for infinite
         :type timeout: float
         """
@@ -3275,11 +3507,14 @@ class PipeBroadcaster(object):
         Asynchronous version of SendPacket()
 
         :param packet: The packet to send
+        If ``handler`` is None, returns an awaitable future.
+
         :param handler: A handler function for when packet has been sent by all endpoints
         :type handler: Callable[[],None]
         """
         m = PackMessageElement(packet, self._type, self._obj)
-        return async_call(self._innerpipe.AsyncSendPacket, (m,), AsyncVoidNoErrReturnDirectorImpl, handler)
+        return async_call(self._innerpipe.AsyncSendPacket, (m,), AsyncVoidNoErrReturnDirectorImpl, handler,
+                          noerror=True)
 
     def SendPacket(self, packet):
         """
@@ -3564,7 +3799,7 @@ class WireUnicastReceiver(object):
         Throws ValueNotSetException if no value has been received, or
         the most recent value lifespan has expired.
 
-        :rtype: Tuple[T,RobotRaconteur.TimeStamp]
+        :rtype: Tuple[T,RobotRaconteur.TimeSpec]
         """
         ts = RobotRaconteurPython.TimeSpec()
         (m, ep) = self._innerpipe.GetInValue(ts)
@@ -4368,7 +4603,7 @@ class ServiceSubscription(object):
 
            my_service_sub.ClientConnected += my_handler
 
-        Handler must have signature ``Callable[[RobotRaconteur.ServiceInfo2Subscription,RobotRaconteur.ServiceSubscriptionClientID,T],None]``
+        Handler must have signature ``Callable[[RobotRaconteur.ServiceSubscription,RobotRaconteur.ServiceSubscriptionClientID,T],None]``
 
         :rtype: RobotRaconteur.EventHook
         """
@@ -4393,7 +4628,7 @@ class ServiceSubscription(object):
 
            my_service_sub.ClientDisconnected += my_handler
 
-        Handler must have signature ``Callable[[RobotRaconteur.ServiceInfo2Subscription,RobotRaconteur.ServiceSubscriptionClientID,T],None]``
+        Handler must have signature ``Callable[[RobotRaconteur.ServiceSubscription,RobotRaconteur.ServiceSubscriptionClientID,T],None]``
 
         :rtype: RobotRaconteur.EventHook
         """
@@ -4413,13 +4648,13 @@ class ServiceSubscription(object):
 
         .. code-block:: python
 
-           def my_handler(sub, subscription_id, candidate_urls, exceptions):
-              # Process lost service
+           def my_handler(sub, subscription_id, candidate_urls, exception):
+              # Process connect failure
               pass
 
-           my_service_sub.ClientDisconnected += my_handler
+           my_service_sub.ClientConnectFailed += my_handler
 
-        Handler must have signature ``Callable[[RobotRaconteur.ServiceInfo2Subscription,RobotRaconteur.ServiceSubscriptionClientID,List[str],List[Exception]],None]``
+        Handler must have signature ``Callable[[RobotRaconteur.ServiceSubscription,RobotRaconteur.ServiceSubscriptionClientID,List[str],Exception],None]``
 
         :rtype: RobotRaconteur.EventHook
         """
@@ -4506,7 +4741,7 @@ class ServiceSubscription(object):
         If ``handler`` is None, returns an awaitable future.
 
         :param handler: The handler to call when default client is available, or times out
-        :type handler: Callable[[bool,object],None]
+        :type handler: Callable[[object,Exception],None]
         :param timeout: Timeout in seconds, or -1 for infinite
         :type timeout: float
         """
@@ -5057,7 +5292,7 @@ class SubObjectSubscription(object):
         If ``handler`` is None, returns an awaitable future.
 
         :param handler: The handler to call when default client is available, or times out
-        :type handler: Callable[[bool,object],None]
+        :type handler: Callable[[object,Exception],None]
         :param timeout: Timeout in seconds, or -1 for infinite
         :type timeout: float
         """

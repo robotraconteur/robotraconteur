@@ -340,3 +340,17 @@ MSAA
 LIBGL
 ascontiguousarray
 wxyz
+cpython
+defv
+foob
+fooba
+getx
+vvnull
+xcodec
+isstruct
+isfield
+rmfield
+rrclientid
+SWIGGO
+gotype
+imclasscode

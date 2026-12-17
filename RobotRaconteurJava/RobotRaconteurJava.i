@@ -76,6 +76,7 @@
 %include "RobotRaconteurConstants.i"
 
 %include "JavaTypemaps.i"
+%include "JavaStringTypemaps.i"
 %include "JavaExceptionTypemaps.i"
 
 //%rename ToString toString;
@@ -197,6 +198,7 @@ class RRNativeObjectHeapSupport
 %include "NodeDirectories.i";
 
 %include "RobotRaconteurJavaNode.i";
+%include "Json.i"
 
 
 //%include "Android.i"

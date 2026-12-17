@@ -118,6 +118,12 @@ add_custom_command(
     TARGET ${SWIG_MODULE_RobotRaconteurPython_REAL_NAME} POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/RobotRaconteurPythonError.py
             $<TARGET_FILE_DIR:${SWIG_MODULE_RobotRaconteurPython_REAL_NAME}>/)
+if(NOT EMSCRIPTEN)
+    add_custom_command(
+        TARGET ${SWIG_MODULE_RobotRaconteurPython_REAL_NAME} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/RobotRaconteurPythonError.pyi
+                $<TARGET_FILE_DIR:${SWIG_MODULE_RobotRaconteurPython_REAL_NAME}>/)
+endif()
 
 foreach(P ${RR_PY_SOURCES})
     get_filename_component(P_NAME ${P} NAME)

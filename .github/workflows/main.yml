@@ -300,11 +300,13 @@ jobs:
       run: |
         eval $(rpm --eval '%{set_build_flags}')
         cmake -GNinja -S robotraconteur -B build -DBUILD_TESTING=ON -DBUILD_GEN=ON \
-        -DBUILD_PYTHON3=ON -DCMAKE_BUILD_TYPE=Release \
+        -DBUILD_PYTHON3=ON -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON \
+        -DCMAKE_JOB_POOLS="lto_link=1" -DCMAKE_JOB_POOL_LINK=lto_link \
+        -DCMAKE_EXE_LINKER_FLAGS="$LDFLAGS -fno-lto" \
         -DPYTHON3_EXECUTABLE=/usr/bin/python3
     - name: build
       run: >-
-        cmake --build build --config Release --parallel 2
+        cmake --build build --config Release --parallel 4
     - name: test
       run: >-
         ctest --test-dir build -C Release
@@ -328,7 +330,7 @@ jobs:
     - name: config
       run: >-
         cmake -GNinja -S robotraconteur -B build -DBUILD_TESTING=ON -DBUILD_GEN=ON
-        -DBUILD_PYTHON3=ON -DCMAKE_BUILD_TYPE=Release
+        -DBUILD_PYTHON3=ON -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON
         -DPYTHON3_EXECUTABLE=/usr/bin/python3
     - name: build
       run: >-
@@ -403,19 +405,6 @@ jobs:
       run: |
         echo "MATLAB_ROOT=${{ steps.setup-matlab.outputs.matlabroot }}" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
         echo "CMAKE_MATLAB_ARGS=-DBUILD_MATLAB_MEX=ON" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-    - name: cache-build
-      if: startsWith(github.ref, 'refs/tags/v') != true
-      id: cache-build
-      uses: mikehardy/buildcache-action@v2
-      with:
-        cache_key: ${{ runner.os }}-${{ matrix.config.arch }}-build-main-buildcache
-    - name: cmake cache args
-      id: cmake-cache-args
-      if: startsWith(github.ref, 'refs/tags/v') != true
-      run: >
-        echo "CMAKE_CACHE_ARGS=-DCMAKE_C_COMPILER_LAUNCHER=buildcache -DCMAKE_CXX_COMPILER_LAUNCHER=buildcache
-        -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON" | Out-File -FilePath $env:GITHUB_ENV
-        -Encoding utf8 -Append
     - uses: ilammy/msvc-dev-cmd@v1
       with:
         arch: ${{ matrix.config.arch }}
@@ -565,19 +554,6 @@ jobs:
         token: ${{ github.token }}
         # vcpkg master with boost-locale CMake 4.5 fix (microsoft/vcpkg#55069); remove after next vcpkg release
         revision: 5ad42ec00d7723dde08c0df0910d9044e54ef032
-    - name: cache-build
-      if: startsWith(github.ref, 'refs/tags/v') != true
-      id: cache-build
-      uses: mikehardy/buildcache-action@v2
-      with:
-        cache_key: win64-shared-build-main-buildcache
-    - name: cmake cache args
-      id: cmake-cache-args
-      if: startsWith(github.ref, 'refs/tags/v') != true
-      run: >
-        echo "CMAKE_CACHE_ARGS=-DCMAKE_C_COMPILER_LAUNCHER=buildcache -DCMAKE_CXX_COMPILER_LAUNCHER=buildcache
-        -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON" | Out-File -FilePath $env:GITHUB_ENV
-        -Encoding utf8 -Append
     - uses: ilammy/msvc-dev-cmd@v1
       with:
         arch: x64
@@ -653,38 +629,78 @@ jobs:
       fail-fast: false
       matrix:
         config:
-        - runner: macos-15-intel
-          vcpkg_triplet: x64-osx-dynamic-release
+        # x64 is cross-compiled on the arm64 runner with vcpkg dependencies, and its tests run under Rosetta 2:
+        # Homebrew no longer provides bottles for Intel macOS, so brew builds every package from source there.
+        - runner: macos-15
+          vcpkg_triplet: x64-osx-static-release
           arch: x64
-          homebrew_root: /usr/local
+          homebrew_root: /opt/homebrew
+          library_path: ''
+          brew_pkgs: swig uv
           py-version: '3.8'
-          cmake-args: -DCMAKE_OSX_DEPLOYMENT_TARGET=10.9 -DBUILD_JAVA=ON -DBUILD_NET=OFF
+          cmake-args: -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=10.9 -DBUILD_JAVA=ON -DBUILD_NET=OFF
         - runner: macos-15
           vcpkg_triplet: arm64-osx-dynamic-release
           arch: arm64
           homebrew_root: /opt/homebrew
+          library_path: /opt/homebrew/opt/icu4c/lib
+          brew_pkgs: swig boost openssl googletest icu4c
           py-version: '3.10'
-          cmake-args: -DCMAKE_OSX_ARCHITECTURES=arm64 -DPYTHON3_WHEEL_EXTRA_ARGS="--plat-name=macosx-12.0-arm64" -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0
+          cmake-args: -DCMAKE_OSX_ARCHITECTURES=arm64 -DPYTHON3_WHEEL_EXTRA_ARGS="--plat-name=macosx-12.0-arm64" -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 -DOPENSSL_ROOT_DIR=/opt/homebrew/opt/openssl
     runs-on: ${{ matrix.config.runner }}
     env:
-      LIBRARY_PATH: ${{ matrix.config.homebrew_root }}/opt/icu4c/lib
+      LIBRARY_PATH: ${{ matrix.config.library_path }}
     steps:
     - uses: actions/checkout@v7
       with:
         path: robotraconteur
     - name: semver
       run: python3 robotraconteur/packaging/scripts/actions_semver.py --github-env
+    - name: rosetta
+      if: ${{ matrix.config.arch == 'x64' }}
+      run: sudo softwareupdate --install-rosetta --agree-to-license
     - name: brew
       run: |
-        brew install swig boost openssl googletest icu4c
+        brew install ${{ matrix.config.brew_pkgs }}
+    - name: vcpkg build
+      if: ${{ matrix.config.arch == 'x64' }}
+      uses: johnwason/vcpkg-action@v8
+      id: vcpkg
+      with:
+        pkgs: ${{ env.VCPKG_PKGS }}
+        triplet: ${{ matrix.config.vcpkg_triplet }}
+        extra-args: --clean-after-build --overlay-triplets=${{ github.workspace }}/robotraconteur/tools/build_files/triplets
+        cache-key: osx-build-${{ matrix.config.arch }}
+        token: ${{ github.token }}
+        # vcpkg master with boost-locale CMake 4.5 fix (microsoft/vcpkg#55069); remove after next vcpkg release
+        revision: 5ad42ec00d7723dde08c0df0910d9044e54ef032
+    - uses: actions/setup-java@v5
+      if: ${{ matrix.config.arch == 'x64' }}
+      with:
+        java-version: 8
+        java-package: jdk
+        architecture: x64
+        distribution: zulu
     - uses: actions/setup-python@v6
+      if: ${{ matrix.config.arch != 'x64' }}
       id: python3
       with:
         python-version: ${{ matrix.config.py-version }}
         architecture: ${{ matrix.config.arch }}
     - name: pip3
+      if: ${{ matrix.config.arch != 'x64' }}
       run: |
         python -m pip install numpy setuptools wheel pytest
+        echo "RR_PY=${{ steps.python3.outputs.python-path }}" >> $GITHUB_ENV
+    # setup-python has no x86_64-only Python for arm64 runners: its 3.7-3.10 x64 builds need Intel Homebrew
+    # libraries, and its 3.11+ builds are universal2, which run as arm64. uv installs python-build-standalone
+    # x86_64 builds, which run under Rosetta 2.
+    - name: python x64
+      if: ${{ matrix.config.arch == 'x64' }}
+      run: |
+        uv venv --seed --python cpython-${{ matrix.config.py-version }}-macos-x86_64 "$RUNNER_TEMP/py-x64"
+        "$RUNNER_TEMP/py-x64/bin/python" -m pip install numpy setuptools wheel pytest
+        echo "RR_PY=$RUNNER_TEMP/py-x64/bin/python" >> $GITHUB_ENV
     - name: cache-build
       if: startsWith(github.ref, 'refs/tags/v') != true
       id: cache-build
@@ -703,10 +719,11 @@ jobs:
         -DBUILD_JAVA=ON -DBUILD_DOCUMENTATION=OFF
         -DBoost_USE_STATIC_LIBS=ON -DCMAKE_BUILD_TYPE=Release
         -DPACKAGE_SWIG_SOURCE_ALL=ON
-        -DBUILD_PYTHON=OFF -DBUILD_PYTHON_WHEEL=OFF -DOPENSSL_ROOT_DIR=${{ matrix.config.homebrew_root }}/opt/openssl
+        -DBUILD_PYTHON=OFF -DBUILD_PYTHON_WHEEL=OFF
         -DOPENSSL_USE_STATIC_LIBS=ON
-        -DPYTHON3_EXECUTABLE="${{ steps.python3.outputs.python-path }}"
+        -DPYTHON3_EXECUTABLE="${{ env.RR_PY }}"
         -DROBOTRACONTEUR_VERSION_SEMVER="${{ env.ROBOTRACONTEUR_SEMVER }}"
+        ${{ steps.vcpkg.outputs.vcpkg-cmake-config }}
         ${{ env.CMAKE_CACHE_ARGS }} ${{ matrix.config.cmake-args }}
         -S robotraconteur -B build2
     - name: build
@@ -717,12 +734,6 @@ jobs:
       working-directory: build2
       run: |
         ctest . -C Release --output-on-failure -E "robotraconteur_test_discovery_loopback|RobotRaconteurService.DiscoveryLoopback"
-    - name: python 3.7
-      if: ${{ matrix.config.arch == 'x64' }}
-      uses: ./robotraconteur/tools/actions/build_python_ver/osx
-      with:
-        python_version: 3.7
-        arch: ${{ matrix.config.arch }}
     - name: python 3.8
       if: ${{ matrix.config.arch == 'x64' }}
       uses: ./robotraconteur/tools/actions/build_python_ver/osx
@@ -890,16 +901,20 @@ jobs:
       fail-fast: false
       matrix:
         config:
-        - runner: macos-15-intel
+        # x64 is cross-compiled on the arm64 runner; setup-matlab installs the Intel build of R2022b, which runs
+        # under Rosetta 2
+        - runner: macos-15
           vcpkg_triplet: x64-osx-static-release
           arch: x64
-          homebrew_root: /usr/local
+          osx_arch: x86_64
+          homebrew_root: /opt/homebrew
           cmake-args: -DCMAKE_OSX_DEPLOYMENT_TARGET=10.9 -DBUILD_JAVA=ON -DBUILD_NET=ON
           matlab-plat-suffix: maci64
           matlab-ver: R2022b
         - runner: macos-15
           vcpkg_triplet: arm64-osx-static-release
           arch: arm64
+          osx_arch: arm64
           homebrew_root: /opt/homebrew
           cmake-args: -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0
           matlab-plat-suffix: maca64
@@ -912,6 +927,9 @@ jobs:
         path: robotraconteur
     - name: semver
       run: python3 robotraconteur/packaging/scripts/actions_semver.py --github-env
+    - name: rosetta
+      if: ${{ matrix.config.arch == 'x64' }}
+      run: sudo softwareupdate --install-rosetta --agree-to-license
     - name: Set up MATLAB
       uses: matlab-actions/setup-matlab@v3
       with:
@@ -945,6 +963,7 @@ jobs:
         cmake -G "Ninja"
         -DBUILD_GEN=ON  -DBUILD_TESTING=ON
         -DBoost_USE_STATIC_LIBS=ON -DCMAKE_BUILD_TYPE=Release -DBUILD_MATLAB_MEX=ON
+        -DCMAKE_OSX_ARCHITECTURES=${{ matrix.config.osx_arch }}
         -DROBOTRACONTEUR_VERSION_SEMVER="${{ env.ROBOTRACONTEUR_SEMVER }}"
         ${{ steps.vcpkg.outputs.vcpkg-cmake-config }}
         ${{ env.CMAKE_CACHE_ARGS }}
@@ -1066,8 +1085,9 @@ jobs:
       run: printenv
     - name: configure
       run: >
-        cmake -DBUILD_GEN=ON -DBUILD_PYTHON3=ON -DRR_NET_BUILD_NATIVE_ONLY=ON
+        cmake -DBUILD_GEN=ON -DBUILD_PYTHON3=ON -DRR_NET_BUILD_NATIVE_ONLY=ON -DBUILD_SHARED_LIBS=ON
         -DCMAKE_BUILD_TYPE:STRING=Release -DPYTHON3_EXECUTABLE=$CONDA_PREFIX/bin/python
+        -DOPENSSL_ROOT_DIR=$CONDA_PREFIX
         -DROBOTRACONTEUR_VERSION_SEMVER="${{ env.ROBOTRACONTEUR_SEMVER }}"
         -S robotraconteur -B build2
     - name: build
@@ -1099,7 +1119,7 @@ jobs:
     - name: configure
       run: >
         cmake -DBUILD_GEN=ON -DBUILD_PYTHON3=ON -DRR_NET_BUILD_NATIVE_ONLY=ON -DCMAKE_BUILD_TYPE:STRING=Release
-        -DROBOTRACONTEUR_VERSION_SEMVER="${{ env.ROBOTRACONTEUR_SEMVER }}" -DBUILD_DOCUMENTATION=OFF
+        -DBUILD_SHARED_LIBS=ON -DROBOTRACONTEUR_VERSION_SEMVER="${{ env.ROBOTRACONTEUR_SEMVER }}" -DBUILD_DOCUMENTATION=OFF
         -DPYTHON3_EXECUTABLE=$CONDA_PREFIX/bin/python -DOPENSSL_ROOT_DIR=$CONDA_PREFIX -S robotraconteur -B build2
     - name: build
       working-directory: build2
@@ -1838,7 +1858,8 @@ jobs:
       fail-fast: false
       matrix:
         config:
-        - runner: macos-15-intel
+        # x64 wheels are tested with x64 Python on the arm64 runner, under Rosetta 2
+        - runner: macos-15
           vcpkg_triplet: x64-osx-dynamic-release
           arch: x64
           wheel_arch: x86_64
@@ -1851,6 +1872,9 @@ jobs:
     - uses: actions/checkout@v7
       with:
         path: robotraconteur
+    - name: rosetta
+      if: ${{ matrix.config.arch == 'x64' }}
+      run: sudo softwareupdate --install-rosetta --agree-to-license
     - name: Download distfiles
       uses: actions/download-artifact@v8
       with:
@@ -1861,12 +1885,6 @@ jobs:
       with:
         path: artifacts/out-osx
         name: out-osx-${{ matrix.config.arch }}
-    - uses: ./robotraconteur/test/dist/python/action/osx
-      if: ${{ matrix.config.arch == 'x64' }}
-      with:
-        python_version: 3.7
-        wheel_filename: RobotRaconteur-*-cp37-cp37m-macosx*${{ matrix.config.wheel_arch }}.whl
-        arch: ${{ matrix.config.arch }}
     - uses: ./robotraconteur/test/dist/python/action/osx
       if: ${{ matrix.config.arch == 'x64' }}
       with:
@@ -2058,11 +2076,6 @@ jobs:
     - name: choco
       run: |
         choco install swig -r
-    - name: cache-build
-      id: cache-build
-      uses: mikehardy/buildcache-action@v2
-      with:
-        cache_key: ${{ runner.os }}-x64-build-companion-buildcache
     - uses: ilammy/msvc-dev-cmd@v1
       with:
         arch: x64
@@ -2071,8 +2084,6 @@ jobs:
         cmake -G "Ninja" -DBUILD_GEN=ON -DBUILD_TESTING=OFF
         -DBoost_USE_STATIC_LIBS=ON
         ${{ steps.vcpkg.outputs.vcpkg-cmake-config }}
-        -DCMAKE_C_COMPILER_LAUNCHER=buildcache
-        -DCMAKE_CXX_COMPILER_LAUNCHER=buildcache
         -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
         -DCMAKE_BUILD_TYPE=Release
         -S robotraconteur -B build2
@@ -2085,8 +2096,6 @@ jobs:
         cmake -G "Ninja" -DBUILD_TESTING=ON
         -DBoost_USE_STATIC_LIBS=ON
         ${{ steps.vcpkg.outputs.vcpkg-cmake-config }}
-        -DCMAKE_C_COMPILER_LAUNCHER=buildcache
-        -DCMAKE_CXX_COMPILER_LAUNCHER=buildcache
         -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
         -DCMAKE_BUILD_TYPE=Release
         -DRobotRaconteur_DIR=${{ github.workspace }}/build2

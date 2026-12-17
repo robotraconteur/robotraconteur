@@ -135,6 +135,7 @@ if(NOT ANDROID)
     rrconfiguretest(test_java_loopback "${RR_JAVA_TEST_CMD}" "test_prog" ARGS "${RR_JAVA_TEST_CMD_ARG} loopback")
     rrconfiguretest(test_java_loopback2 "${RR_JAVA_TEST_CMD}" "test_prog" ARGS "${RR_JAVA_TEST_CMD_ARG} loopback2")
     rrconfiguretest(test_java_managed "${RR_JAVA_TEST_CMD}" "test_prog" ARGS "${RR_JAVA_TEST_CMD_ARG} managed")
+    rrconfiguretest(test_java_json "${RR_JAVA_TEST_CMD}" "test_prog" ARGS "${RR_JAVA_TEST_CMD_ARG} json")
 
     add_test(
         NAME RobotRaconteurGen.JavaCSharpKeywordNames

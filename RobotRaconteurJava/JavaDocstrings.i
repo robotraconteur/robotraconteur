@@ -2005,6 +2005,8 @@ public class%}
  * ServerEndpoints also provide client authentication information.</p>
  *
  * <p>Use {@link #getCurrentEndpoint()} to retrieve the current endpoint ID. Use
+ * {@link #getCurrentRemoteNodeID()} and {@link #getCurrentRemoteNodeName()} to retrieve
+ * the NodeID and NodeName of the client node. Use
  * {@link #getCurrentAuthenticatedUser()} to retrieve the current user authentication
  * information.</p>
  */
@@ -2020,6 +2022,38 @@ public class%}
    * event.</p>
    *
    * @return The current server endpoint ID
+   */
+  public%}
+%javamethodmodifiers RobotRaconteur::ServerEndpoint::GetCurrentRemoteNodeID %{/**
+   * Get the NodeID of the client node of the current server endpoint.
+   *
+   * <p>Returns the NodeID of the client node connected to the current server endpoint
+   * during a request or packet event. This is a thread-specific value and only valid
+   * during the initial request or packet event invocation.</p>
+   *
+   * <p>The NodeID is reported by the client node when it connects. It is only verified
+   * when the connection uses TLS with a verified peer identity. Use authentication to
+   * identify users.</p>
+   *
+   * <p>Throws {@code InvalidOperationException} if not during a request or packet
+   * event.</p>
+   *
+   * @return The NodeID of the client node
+   */
+  public%}
+%javamethodmodifiers RobotRaconteur::ServerEndpoint::GetCurrentRemoteNodeName %{/**
+   * Get the NodeName of the client node of the current server endpoint.
+   *
+   * <p>Returns the NodeName of the client node connected to the current server endpoint
+   * during a request or packet event. This is a thread-specific value and only valid
+   * during the initial request or packet event invocation. The NodeName is empty if the
+   * client node does not have a name. Like the NodeID, it is reported by the client node
+   * and is not verified.</p>
+   *
+   * <p>Throws {@code InvalidOperationException} if not during a request or packet
+   * event.</p>
+   *
+   * @return The NodeName of the client node
    */
   public%}
 %javamethodmodifiers RobotRaconteur::ServerEndpoint::GetCurrentAuthenticatedUser %{/**

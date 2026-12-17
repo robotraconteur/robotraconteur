@@ -65,3 +65,4 @@
 #include "RobotRaconteur/Logging.h"
 #include "RobotRaconteur/IntraTransport.h"
 #include "RobotRaconteur/BroadcastDownsampler.h"
+#include "RobotRaconteur/Json.h"

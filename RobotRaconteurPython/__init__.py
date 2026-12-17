@@ -7,5 +7,6 @@ from .RobotRaconteurPythonUtil import PipeEndpoint, Pipe, PipeBroadcaster, \
     ServiceSubscriptionFilter, ServiceSubscriptionFilterNode, RobotRaconteurNodeSetup, \
     ClientNodeSetup, ServerNodeSetup, SecureServerNodeSetup, UserLogRecordHandler, TapFileReader, BroadcastDownsamplerStep, \
     ServiceInfo2, NodeInfo2, ServiceInfo2Subscription, ServiceSubscription, WireSubscription, PipeSubscription, \
-    ServiceSubscriptionClientID, SubObjectSubscription, ServiceSubscriptionManager, ServiceSubscriptionManagerDetails
+    ServiceSubscriptionClientID, SubObjectSubscription, ServiceSubscriptionManager, ServiceSubscriptionManagerDetails, \
+    JsonCodec
 from .RobotRaconteurPythonDataTypes import *

@@ -53,6 +53,7 @@
 %include "RobotRaconteurConstants.i"
 
 %include "NETTypemaps.i"
+%include "NETStringTypemaps.i"
 %include "NETExceptionTypemaps.i"
 
 
@@ -113,6 +114,7 @@ static void memcpy(void* destination, void* source, int64_t num)
 %include "NodeDirectories.i"
 
 %include "RobotRaconteurNodeNET.i"
+%include "Json.i"
 %include "NodeSetupNET.i"
 
 %include "BroadcastDownsamplerNET.i"
