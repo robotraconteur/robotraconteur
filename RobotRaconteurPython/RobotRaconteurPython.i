@@ -85,6 +85,7 @@ RobotRaconteur::RobotRaconteurNode::s()->SetThreadPoolFactory(RR_MAKE_SHARED<Rob
 #endif
 #ifndef ROBOTRACONTEUR_NO_LOCAL_TRANSPORT
 %include "LocalTransportPython.i"
+%include "ManagedTransportPython.i"
 #endif
 #ifndef ROBOTRACONTEUR_NO_HARDWARE_TRANSPORT
 %include "HardwareTransportPython.i"

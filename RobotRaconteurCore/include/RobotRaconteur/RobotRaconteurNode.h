@@ -2801,6 +2801,46 @@ class ROBOTRACONTEUR_CORE_API RobotRaconteurNode : boost::noncopyable,
         return true;
     }
 
+    /**
+     * @internal
+     *
+     * @brief Race free wrapper for async_accept
+     *
+     * Wrapper for async_accept on boost::asio acceptors that prevents
+     * races with node shutdown. After shutdown the handler is posted with
+     * operation_aborted instead of starting the accept.
+     *
+     * @tparam T
+     * @tparam S
+     * @tparam F
+     * @param node
+     * @param t The acceptor
+     * @param s The socket to accept into
+     * @param f
+     * @return true
+     * @return false
+     */
+    template <typename T, typename S, typename F>
+    static bool asio_async_accept(RR_WEAK_PTR<RobotRaconteurNode> node, const RR_SHARED_PTR<T>& t, S& s,
+                                  BOOST_ASIO_MOVE_ARG(F) f)
+    {
+        RR_SHARED_PTR<RobotRaconteurNode> node1 = node.lock();
+        if (!node1)
+            return false;
+        boost::shared_lock<boost::shared_mutex> l(node1->thread_pool_lock);
+        if (node1->is_shutdown)
+        {
+            l.unlock();
+            RR_SHARED_PTR<ThreadPool> tp;
+            if (!node1->TryGetThreadPool(tp))
+                return false;
+            return tp->TryPost(boost::bind(f, boost::system::error_code(boost::asio::error::operation_aborted)));
+        }
+
+        t->async_accept(s, f);
+        return true;
+    }
+
 #if BOOST_ASIO_VERSION < 101200
     /**
      * @internal

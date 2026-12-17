@@ -117,6 +117,7 @@
 %include "Transport.i"
 %include "TcpTransportJava.i"
 %include "LocalTransport.i"
+%include "ManagedTransportJava.i"
 %include "HardwareTransportJava.i"
 %include "IntraTransport.i"
 
