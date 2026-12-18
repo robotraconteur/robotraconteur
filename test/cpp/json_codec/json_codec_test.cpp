@@ -666,6 +666,31 @@ TEST(JsonCodec, DimensionsOverflow)
     c2.AddServiceDefinition(d);
     ExpectDecodeFails(c2, "experimental.json_overflow.bigpod", "{\"a\":[]}");
     ExpectDecodeFails(c2, "experimental.json_overflow.bigpod", "{\"a\":{\"$b64value\":\"\"}}");
+
+    // A namedarray of 1 + (2^63 - 1) = 2^63 elements, embedded in an untrusted document. 2^63 - 1 is
+    // 649657 * 92737 * 153092023, built from nested fixed arrays. Two of them are 2^64, which wraps to zero: the
+    // buffer must not be allocated and field a written into it before b fails
+    std::string big_robdef = "service experimental.json_overflow2\\n\\nstdver 0.10\\n\\n"
+                             "namedarray m1\\n    field double[649657] v\\nend\\n\\n"
+                             "namedarray m2\\n    field m1[92737] v\\nend\\n\\n"
+                             "namedarray m3\\n    field m2[153092023] v\\nend\\n\\n"
+                             "namedarray bignamed\\n    field double a\\n    field m3 b\\nend\\n";
+    std::string big_doc = "{\"$robotraconteur-robdef\":[\"" + big_robdef +
+                          "\"],\"$type\":\"experimental.json_overflow2.bignamed[]\","
+                          "\"$value\":[{\"a\":1,\"b\":{\"v\":[]}},{\"a\":2,\"b\":{\"v\":[]}}]}";
+    JsonCodec c3;
+    std::string big_type;
+    try
+    {
+        c3.DecodeDocument(big_doc, big_type);
+        ADD_FAILURE() << "namedarray element count overflow was not detected";
+    }
+    catch (InvalidArgumentException& e)
+    {
+        // Not the later failure of field b, which comes after a has been written
+        EXPECT_NE(std::string::npos, std::string(e.what()).find("namedarray array element count exceeds"))
+            << e.what();
+    }
 }
 
 // ---------------------------------------------------------------- documents

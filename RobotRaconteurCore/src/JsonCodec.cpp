@@ -2529,7 +2529,12 @@ class JsonCodecContext
             n = v.items.size();
             CheckArrayLength(t, n);
         }
-        RR_INTRUSIVE_PTR<RRBaseArray> a = AllocateRRArrayByType(info.get<0>(), n * info.get<1>());
+        // The element count of the namedarray comes from its definition, which can be embedded in an untrusted
+        // document, so the product is checked rather than left to wrap
+        uint64_t total = n;
+        if (!MultiplyElementCount(total, info.get<1>()))
+            Fail("namedarray array element count exceeds 4294967295");
+        RR_INTRUSIVE_PTR<RRBaseArray> a = AllocateRRArrayByType(info.get<0>(), static_cast<size_t>(total));
         uint8_t* p = static_cast<uint8_t*>(a->void_ptr());
         size_t es = RRArrayElementSize(info.get<0>());
         if (!items)
