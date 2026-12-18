@@ -954,8 +954,8 @@ std::string FormatShortest(T v, int max_precision)
 {
     if (v == 0)
     {
-        // Distinguish negative zero by its sign bit
-        if (std::signbit(v))
+        // Distinguish negative zero: 1/-0 is -inf. VS2010 (WinXP build) has no std::signbit
+        if (T(1) / v < 0)
             return "-0.0";
         return "0.0";
     }
