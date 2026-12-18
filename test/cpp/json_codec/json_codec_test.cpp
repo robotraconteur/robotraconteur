@@ -687,8 +687,12 @@ TEST(JsonCodec, DimensionsOverflow)
     }
     catch (InvalidArgumentException& e)
     {
-        // Not the later failure of field b, which comes after a has been written
-        EXPECT_NE(std::string::npos, std::string(e.what()).find("namedarray array element count exceeds")) << e.what();
+        // Not the later failure of field b, which comes after a has been written. Where size_t is 32 bits the
+        // definition itself is rejected first, because m2 does not fit
+        std::string what = e.what();
+        EXPECT_TRUE(what.find("namedarray array element count exceeds") != std::string::npos ||
+                    what.find("namedarray too large") != std::string::npos)
+            << what;
     }
 
     // 100000001 elements is below the limit, but the short document can't hold them: fail before allocating 800 MB
