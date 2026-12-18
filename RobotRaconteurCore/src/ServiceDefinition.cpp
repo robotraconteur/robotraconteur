@@ -187,6 +187,10 @@ RobotRaconteurVersion::operator bool() const { return *this != RobotRaconteurVer
 #define RR_HEX_REGEX "[+\\-]?0x[\\da-fA-F]+"
 #define RR_FLOAT_REGEX "[+\\-]?(?:(?:0|[1-9]\\d*)(?:\\.\\d*)?|(?:\\.\\d+))(?:[eE][+\\-]?\\d+)?"
 #define RR_NUMBER_REGEX "(?:" RR_INT_REGEX "|" RR_HEX_REGEX "|" RR_FLOAT_REGEX ")"
+// One parameter of a modifier. Every integer is also a float, so RR_NUMBER_REGEX matches it two ways, and a list of N
+// parameters that does not match is tried 2^N times. The atomic group keeps the one match a parameter can have. The
+// modifier regexes also take the blanks after the first parameter atomically, so they are not split two ways
+#define RR_MODIFIER_PARAM_REGEX "(?>" RR_HEX_REGEX "|" RR_FLOAT_REGEX "|" RR_NAME_REGEX ")"
 
 static void ServiceDefinition_FromStringFormat_common(const boost::regex& r, boost::string_ref l,
                                                       boost::string_ref keyword, std::vector<std::string>& vec,
@@ -1380,8 +1384,8 @@ static bool MemberDefinition_ParseModifiers(boost::string_ref s, std::vector<T>&
 
     if (!res.empty())
     {
-        static boost::regex r_modifier("^[ \\t]*" RR_NAME_REGEX "(?:\\([ \\t]*(?:" RR_NUMBER_REGEX "|" RR_NAME_REGEX
-                                       ")[ \\t]*(?:,[ \\t]*(?:" RR_NUMBER_REGEX "|" RR_NAME_REGEX "))*[ \\t]*\\))?");
+        static boost::regex r_modifier("^[ \\t]*" RR_NAME_REGEX "(?:\\([ \\t]*" RR_MODIFIER_PARAM_REGEX
+                                       "(?>[ \\t]*)(?:,[ \\t]*" RR_MODIFIER_PARAM_REGEX ")*[ \\t]*\\))?");
         BOOST_FOREACH (const std::string& s2, res)
         {
             if (!boost::regex_match(s2, r_modifier))
@@ -3768,8 +3772,8 @@ void VerifyParameters(const std::vector<RR_SHARED_PTR<TypeDefinition> >& p, cons
 void VerifyModifier(boost::string_ref modifier_str, const RR_SHARED_PTR<MemberDefinition>& m,
                     std::vector<ServiceDefinitionParseException>& warnings)
 {
-    static boost::regex r_modifier("^[ \\t]*" RR_NAME_REGEX "(?:\\([ \\t]*((?:" RR_NUMBER_REGEX "|" RR_NAME_REGEX
-                                   ")[ \\t]*(?:,[ \\t]*(?:" RR_NUMBER_REGEX "|" RR_NAME_REGEX "))*)[ \\t]*\\))?");
+    static boost::regex r_modifier("^[ \\t]*" RR_NAME_REGEX "(?:\\([ \\t]*(" RR_MODIFIER_PARAM_REGEX
+                                   "(?>[ \\t]*)(?:,[ \\t]*" RR_MODIFIER_PARAM_REGEX ")*)[ \\t]*\\))?");
     ref_match r_match;
 
     if (!boost::regex_match(modifier_str.begin(), modifier_str.end(), r_match, r_modifier))

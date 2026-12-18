@@ -1143,3 +1143,40 @@ TEST(RobDef, VerifyServiceDefinitionLimits)
     double elapsed = (boost::posix_time::microsec_clock::universal_time() - start).total_milliseconds() / 1000.0;
     EXPECT_LT(elapsed, 2.0);
 }
+
+TEST(RobDef, ModifierParametersNotExponential)
+{
+    // An integer modifier parameter matched both the integer and the floating point number in the modifier regex, so
+    // a list that did not match was tried in 2^N ways until Boost.Regex gave up: seconds per kilobyte of definition.
+    // The blanks after the first parameter could also be split two ways, quadratic in their number
+    std::string ones;
+    for (int i = 0; i < 5000; i++)
+    {
+        ones += "1,";
+    }
+    boost::posix_time::ptime start = boost::posix_time::microsec_clock::universal_time();
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [x(" + ones + "+)]"));
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [x(1" + std::string(80000, ' ') + "+)]"));
+    double elapsed = (boost::posix_time::microsec_clock::universal_time() - start).total_milliseconds() / 1000.0;
+    EXPECT_LT(elapsed, 2.0);
+
+    // The modifiers that matched still do
+    std::vector<std::string> modifiers;
+    EXPECT_TRUE(RobDefTest_ParseMember("property double p [x(" + ones + "2)]", &modifiers));
+    EXPECT_EQ(modifiers.size(), 1u);
+    EXPECT_TRUE(RobDefTest_ParseMember("property double p [x( 1 ,2,-3.5e2, 0x1F,+.5, abc), y(1. ,a)]", &modifiers));
+    ASSERT_EQ(modifiers.size(), 2u);
+    EXPECT_EQ(modifiers[0], "x( 1 ,2,-3.5e2, 0x1F,+.5, abc)");
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [x(1,2 ,3)]"));
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [x(1e,2)]"));
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [x(0x,2)]"));
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [x(01)]"));
+
+    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+    def->FromString("service example.modifierparams\n\nstdver 0.10\n\nobject O\nconstant int32 c 1\n"
+                    "property double p [x(1, 2.5, 0x1f, c)]\nend\n");
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+    defs.push_back(def);
+    std::vector<ServiceDefinitionParseException> warnings;
+    EXPECT_NO_THROW(VerifyServiceDefinitions(defs, warnings));
+}
