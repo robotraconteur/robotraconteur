@@ -7,6 +7,7 @@
 #include <boost/filesystem.hpp>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <fstream>
 #include <iostream>
 #include <limits>
@@ -1076,6 +1077,101 @@ TEST(JsonCodec, NamedArrayImportedDefinitionMismatch)
         catch (InvalidArgumentException&)
         {}
     }
+}
+
+namespace
+{
+// A document that embeds a chain of n entries, each of which uses the next: namedarrays (kind 0), pods (1),
+// service definitions that import the next (2), or struct constants (3). With cycle, entry 0 stands alone and the
+// last entry uses entry 1, so the cycle is not reachable from the first entry
+std::string ChainDocument(int kind, size_t n, bool cycle)
+{
+    std::ostringstream doc;
+    doc << "{\"$type\":\"double\",\"$robotraconteur-robdef\":[";
+    std::ostringstream def;
+    if (kind != 2)
+        def << "service experimental.chain\nstdver 0.10\n";
+    if (kind == 3)
+        def << "constant double x 1.0\n";
+    for (size_t i = 0; i < n; i++)
+    {
+        bool last = cycle ? i == 0 : i + 1 == n;
+        size_t next = (cycle && i + 1 == n) ? 1 : i + 1;
+        if (kind == 2)
+        {
+            def.str("");
+            def << "service experimental.chain" << i << "\nstdver 0.10\n";
+            if (!last)
+                def << "import experimental.chain" << next << "\n";
+            def << "struct s\nfield double a\nend\n";
+            if (i > 0)
+                doc << ",";
+            std::string text = def.str();
+            json::WriteJsonString(doc, text.data(), text.size());
+        }
+        else if (kind == 3)
+        {
+            def << "constant struct n" << i << " {a: ";
+            if (last)
+                def << "x}\n";
+            else
+                def << "n" << next << "}\n";
+        }
+        else
+        {
+            def << (kind == 0 ? "namedarray n" : "pod n") << i << "\nfield ";
+            if (last)
+                def << "double";
+            else
+                def << "n" << next;
+            def << " a\nend\n";
+        }
+    }
+    if (kind != 2)
+    {
+        std::string text = def.str();
+        json::WriteJsonString(doc, text.data(), text.size());
+    }
+    doc << "],\"$value\":1}";
+    return doc.str();
+}
+} // namespace
+
+// Verifying a chain of N namedarrays, pods, imports or struct constants walked the rest of the chain from each of
+// its entries, and copied the set of parent names at each level: time cubic and memory quadratic in N. A 58 kB
+// document with 1600 namedarrays took 28 seconds to decode
+TEST(JsonCodec, EmbeddedServiceDefinitionChains)
+{
+    for (int kind = 0; kind < 4; kind++)
+    {
+        std::string doc = ChainDocument(kind, 1600, false);
+        JsonCodec codec;
+        std::string type;
+        std::clock_t t0 = std::clock();
+        EXPECT_NO_THROW(codec.DecodeDocument(doc, type)) << "kind " << kind;
+        double seconds = static_cast<double>(std::clock() - t0) / CLOCKS_PER_SEC;
+        EXPECT_LT(seconds, 10.0) << "kind " << kind << ", document of " << doc.size() << " bytes";
+
+        // Cycles are still found, including one that the first entry is not part of
+        EXPECT_THROW(codec.DecodeDocument(ChainDocument(kind, 6, true), type), InvalidArgumentException)
+            << "kind " << kind;
+        EXPECT_NO_THROW(codec.DecodeDocument(ChainDocument(kind, 6, false), type)) << "kind " << kind;
+    }
+
+    // The element counts are the same when a namedarray is counted before the namedarrays it uses are verified:
+    // v1 has 1 element, v2 has 3 and v3 has 10
+    const std::string counts = "service experimental.counts\nstdver 0.10\n"
+                               "namedarray v3\nfield v2 a\nfield v1 b\nfield v2[2] c\nend\n"
+                               "namedarray v2\nfield v1 a\nfield v1[2] b\nend\n"
+                               "namedarray v1\nfield double x\nend\n";
+    JsonCodec codec;
+    std::string type;
+    EXPECT_NO_THROW(codec.DecodeDocument(
+        RobdefDocument(counts, "experimental.counts.v3[]", "\"$b64value\":\"" + std::string(107, 'A') + "=\""), type));
+    EXPECT_THROW(
+        codec.DecodeDocument(
+            RobdefDocument(counts, "experimental.counts.v3[]", "\"$b64value\":\"" + std::string(96, 'A') + "\""), type),
+        InvalidArgumentException);
 }
 
 TEST(JsonCodec, StreamsAndJsonLines)
