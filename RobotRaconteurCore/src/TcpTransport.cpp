@@ -460,8 +460,10 @@ void TcpConnector::connect3(const RR_SHARED_PTR<std::list<boost::asio::ip::tcp::
 
     if (!candidate_endpoints->empty())
     {
+        // connect3() re-arms this timer on a pool thread, so Shutdown() must take this_lock to cancel it
+        boost::mutex::scoped_lock lock(this_lock);
         backoff_timer->expires_from_now(boost::posix_time::milliseconds(5));
-        RobotRaconteurNode::asio_async_wait(node, backoff_timer,
+        RobotRaconteurNode::asio_async_wait(node, backoff_timer, this_lock,
                                             boost::bind(&TcpConnector::connect3, shared_from_this(),
                                                         candidate_endpoints, key, boost::asio::placeholders::error));
         return;
