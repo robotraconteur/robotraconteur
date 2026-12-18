@@ -691,6 +691,21 @@ TEST(JsonCodec, DimensionsOverflow)
         EXPECT_NE(std::string::npos, std::string(e.what()).find("namedarray array element count exceeds"))
             << e.what();
     }
+
+    // 100000001 elements is below the limit, but the short document can't hold them: fail before allocating 800 MB
+    std::string long_robdef = "service experimental.json_overflow3\\n\\nstdver 0.10\\n\\n"
+                              "namedarray longnamed\\n    field double a\\n    field double[100000000] b\\nend\\n";
+    std::string long_doc = "{\"$robotraconteur-robdef\":[\"" + long_robdef +
+                           "\"],\"$type\":\"experimental.json_overflow3.longnamed\",\"$value\":{\"a\":1,\"b\":[]}}";
+    try
+    {
+        c3.DecodeDocument(long_doc, big_type);
+        ADD_FAILURE() << "namedarray longer than the document was not detected";
+    }
+    catch (InvalidArgumentException& e)
+    {
+        EXPECT_NE(std::string::npos, std::string(e.what()).find("exceeds the length of the JSON text")) << e.what();
+    }
 }
 
 // ---------------------------------------------------------------- documents

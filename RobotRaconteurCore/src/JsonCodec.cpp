@@ -412,9 +412,11 @@ struct Unwrapped
 class JsonCodecContext
 {
   public:
-    JsonCodecContext(const JsonCodec_impl& impl) : impl(impl) {}
+    JsonCodecContext(const JsonCodec_impl& impl) : impl(impl), input_size(std::numeric_limits<size_t>::max()) {}
 
     const JsonCodec_impl& impl;
+    // Length of the JSON text being decoded. Every numeric element takes at least one character of it
+    size_t input_size;
     std::vector<RR_SHARED_PTR<ServiceDefinition> > doc_defs;
     std::map<std::string, RR_SHARED_PTR<NamedTypeDefinition> > resolved;
     std::map<std::string, boost::tuple<DataTypes, size_t> > namedarray_info;
@@ -2534,6 +2536,10 @@ class JsonCodecContext
         uint64_t total = n;
         if (!MultiplyElementCount(total, info.get<1>()))
             Fail("namedarray array element count exceeds 4294967295");
+        // Check against the text before allocating: a definition can declare billions of elements that a short
+        // document never supplies
+        if (total > input_size)
+            Fail("namedarray array element count exceeds the length of the JSON text");
         RR_INTRUSIVE_PTR<RRBaseArray> a = AllocateRRArrayByType(info.get<0>(), static_cast<size_t>(total));
         uint8_t* p = static_cast<uint8_t*>(a->void_ptr());
         size_t es = RRArrayElementSize(info.get<0>());
@@ -3557,6 +3563,7 @@ RR_INTRUSIVE_PTR<MessageElement> JsonCodec::DecodeDocument(boost::string_ref jso
     ParseJson(doc, json);
     const JsonValue& root = doc.root();
     JsonCodecContext ctx(*impl);
+    ctx.input_size = json.size();
     if (!root.is_object() || !IsEnvelope(root))
         ctx.Fail("document root must be an envelope with \"$type\"");
     const JsonValue* tv = root.find("$type");
@@ -3627,6 +3634,7 @@ RR_INTRUSIVE_PTR<MessageElement> JsonCodec::DecodeValue(boost::string_ref json, 
     JsonDocument doc;
     ParseJson(doc, json);
     JsonCodecContext ctx(*impl);
+    ctx.input_size = json.size();
     RR_SHARED_PTR<TypeDefinition> t = ctx.ParseTypeString(type.to_string());
     DataPtr d = ctx.ReadValue(doc.root(), *t);
     return JsonCodecContext::MakeNamed(element_name.to_string(), d);
@@ -3748,6 +3756,7 @@ RR_INTRUSIVE_PTR<Message> JsonCodec::DecodeMessage(boost::string_ref json)
     JsonDocument doc;
     ParseJson(doc, json);
     JsonCodecContext ctx(*impl);
+    ctx.input_size = json.size();
     JsonMessageCodec mc(ctx);
     const JsonValue& v = DecodeMessageRoot(ctx, doc, 0);
     PathGuard g(ctx.path, "$value");
@@ -3766,6 +3775,7 @@ RR_INTRUSIVE_PTR<MessageEntry> JsonCodec::DecodeMessageEntry(boost::string_ref j
     JsonDocument doc;
     ParseJson(doc, json);
     JsonCodecContext ctx(*impl);
+    ctx.input_size = json.size();
     JsonMessageCodec mc(ctx);
     const JsonValue& v = DecodeMessageRoot(ctx, doc, 1);
     PathGuard g(ctx.path, "$value");
@@ -3784,6 +3794,7 @@ RR_INTRUSIVE_PTR<MessageElement> JsonCodec::DecodeMessageElement(boost::string_r
     JsonDocument doc;
     ParseJson(doc, json);
     JsonCodecContext ctx(*impl);
+    ctx.input_size = json.size();
     JsonMessageCodec mc(ctx);
     const JsonValue& v = DecodeMessageRoot(ctx, doc, 2);
     PathGuard g(ctx.path, "$value");
