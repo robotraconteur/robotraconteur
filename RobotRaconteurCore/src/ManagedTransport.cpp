@@ -405,11 +405,19 @@ class PrefaceOp : public RR_ENABLE_SHARED_FROM_THIS<PrefaceOp>
         shutdown_connection = n->AddShutdownListener(
             boost::signals2::signal<void()>::slot_type(boost::bind(&PrefaceOp::NodeShutdown, this))
                 .track(shared_from_this()));
-        timer = RR_SHARED_PTR<boost::asio::deadline_timer>(
-            new boost::asio::deadline_timer(n->GetThreadPool()->get_io_context()));
-        timer->expires_from_now(boost::posix_time::milliseconds(timeout_ms));
-        if (!RobotRaconteurNode::asio_async_wait(
-                node, timer, boost::bind(&PrefaceOp::Timeout, shared_from_this(), boost::asio::placeholders::error)))
+        bool started = false;
+        {
+            // Finish() cancels the timer under lock on a pool thread, so Shutdown() must take lock too. The handler
+            // holds this op, which keeps lock alive for the node shutdown listener
+            boost::mutex::scoped_lock l(lock);
+            timer = RR_SHARED_PTR<boost::asio::deadline_timer>(
+                new boost::asio::deadline_timer(n->GetThreadPool()->get_io_context()));
+            timer->expires_from_now(boost::posix_time::milliseconds(timeout_ms));
+            started = RobotRaconteurNode::asio_async_wait(
+                node, timer, lock,
+                boost::bind(&PrefaceOp::Timeout, shared_from_this(), boost::asio::placeholders::error));
+        }
+        if (!started)
         {
             shutdown_connection.disconnect();
             throw InvalidOperationException("Node has been released");
