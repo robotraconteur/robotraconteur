@@ -272,7 +272,9 @@ class ROBOTRACONTEUR_CORE_API JsonCodec
      * The value is unpacked with RobotRaconteurNode::UnpackAnyType(), using the node described for
      * EncodeDocument(const RR_INTRUSIVE_PTR<T>&, boost::string_ref). Scalars are returned as arrays
      * of length 1, as they are passed to EncodeDocument(). Use RRValue for T to get the value
-     * without a cast to a specific type.
+     * without a cast to a specific type. A `$robotraconteur-robdef` service definition with the
+     * name of a service type registered with that node must be the same definition, or decoding
+     * fails.
      *
      * @tparam T The type of the returned value, such as RRArray<double> or a generated structure
      * @param json The JSON document
@@ -282,13 +284,13 @@ class ROBOTRACONTEUR_CORE_API JsonCodec
     template <typename T>
     RR_INTRUSIVE_PTR<T> DecodeDocument(boost::string_ref json, std::string& type_out)
     {
-        return UnpackValue<T>(DecodeDocument(json, type_out, "value"));
+        return UnpackValue<T>(DecodeDocumentToUnpack(json, type_out));
     }
     /** @brief Decode a JSON document to an unpacked value, reading from a stream */
     template <typename T>
     RR_INTRUSIVE_PTR<T> DecodeDocument(std::istream& in, std::string& type_out)
     {
-        return UnpackValue<T>(DecodeDocument(in, type_out, "value"));
+        return UnpackValue<T>(DecodeDocumentToUnpack(in, type_out));
     }
 
     /**
@@ -342,6 +344,11 @@ class ROBOTRACONTEUR_CORE_API JsonCodec
   private:
     // The node used to pack and unpack values: the node given to the constructor, or the singleton node
     RR_SHARED_PTR<RobotRaconteurNode> GetPackingNode() const;
+
+    // Decode a document that is unpacked with GetPackingNode(). Its embedded service definitions are also checked
+    // against the service types registered with that node, which a codec without a node does not search
+    RR_INTRUSIVE_PTR<MessageElement> DecodeDocumentToUnpack(boost::string_ref json, std::string& type_out);
+    RR_INTRUSIVE_PTR<MessageElement> DecodeDocumentToUnpack(std::istream& in, std::string& type_out);
 
     template <typename T>
     RR_INTRUSIVE_PTR<MessageElement> PackValue(const RR_INTRUSIVE_PTR<T>& value)

@@ -419,6 +419,8 @@ class JsonCodecContext
     const JsonCodec_impl& impl;
     // Length of the JSON text being decoded. Every numeric element takes at least one character of it
     size_t input_size;
+    // The node that the decoded value will be unpacked with, if it is not the node of the codec
+    RR_SHARED_PTR<RobotRaconteurNode> unpack_node;
     std::vector<RR_SHARED_PTR<ServiceDefinition> > doc_defs;
     std::map<std::string, RR_SHARED_PTR<NamedTypeDefinition> > resolved;
     std::map<std::string, boost::tuple<DataTypes, size_t> > namedarray_info;
@@ -2729,6 +2731,23 @@ class JsonCodecContext
                     Fail("service definition \"" + d->Name + "\" differs from the known definition");
                 continue;
             }
+            // The value is unpacked by the service types of unpack_node, so a definition with the name of one of
+            // them must not have another layout either
+            if (unpack_node)
+            {
+                RR_SHARED_PTR<ServiceDefinition> registered;
+                try
+                {
+                    if (unpack_node->IsServiceTypeRegistered(d->Name))
+                    {
+                        registered = unpack_node->GetServiceType(d->Name)->ServiceDef();
+                    }
+                }
+                catch (std::exception&)
+                {}
+                if (registered && registered->ToString() != d->ToString())
+                    Fail("service definition \"" + d->Name + "\" differs from the definition registered with the node");
+            }
             doc_defs.push_back(d);
         }
         try
@@ -3605,14 +3624,16 @@ void JsonCodec::EncodeDocument(std::ostream& out, const RR_INTRUSIVE_PTR<Message
     }
 }
 
-RR_INTRUSIVE_PTR<MessageElement> JsonCodec::DecodeDocument(boost::string_ref json, std::string& type_out,
-                                                           boost::string_ref element_name)
+static RR_INTRUSIVE_PTR<MessageElement> DecodeDocumentWithNode(const JsonCodec_impl& impl, boost::string_ref json,
+                                                               std::string& type_out, boost::string_ref element_name,
+                                                               const RR_SHARED_PTR<RobotRaconteurNode>& unpack_node)
 {
     JsonDocument doc;
     ParseJson(doc, json);
     const JsonValue& root = doc.root();
-    JsonCodecContext ctx(*impl);
+    JsonCodecContext ctx(impl);
     ctx.input_size = json.size();
+    ctx.unpack_node = unpack_node;
     if (!root.is_object() || !IsEnvelope(root))
         ctx.Fail("document root must be an envelope with \"$type\"");
     const JsonValue* tv = root.find("$type");
@@ -3643,6 +3664,28 @@ RR_INTRUSIVE_PTR<MessageElement> JsonCodec::DecodeDocument(boost::string_ref jso
     }
     type_out = ctx.TypeToString(*t);
     return JsonCodecContext::MakeNamed(element_name.to_string(), d);
+}
+
+RR_INTRUSIVE_PTR<MessageElement> JsonCodec::DecodeDocument(boost::string_ref json, std::string& type_out,
+                                                           boost::string_ref element_name)
+{
+    return DecodeDocumentWithNode(*impl, json, type_out, element_name, RR_SHARED_PTR<RobotRaconteurNode>());
+}
+
+RR_INTRUSIVE_PTR<MessageElement> JsonCodec::DecodeDocumentToUnpack(boost::string_ref json, std::string& type_out)
+{
+    // The node of the codec is already searched for known definitions
+    RR_SHARED_PTR<RobotRaconteurNode> unpack_node;
+    if (!impl->node)
+        unpack_node = GetPackingNode();
+    return DecodeDocumentWithNode(*impl, json, type_out, "value", unpack_node);
+}
+
+RR_INTRUSIVE_PTR<MessageElement> JsonCodec::DecodeDocumentToUnpack(std::istream& in, std::string& type_out)
+{
+    std::string s;
+    ReadAll(in, s);
+    return DecodeDocumentToUnpack(boost::string_ref(s), type_out);
 }
 
 RR_INTRUSIVE_PTR<MessageElement> JsonCodec::DecodeDocument(std::istream& in, std::string& type_out,

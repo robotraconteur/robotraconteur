@@ -884,6 +884,147 @@ static std::string RobdefDocument(const std::string& robdef, const std::string& 
     return doc.str();
 }
 
+namespace
+{
+// A service type that only has a definition, to register a definition with a node
+class DefinitionOnlyFactory : public ServiceFactory
+{
+  public:
+    DefinitionOnlyFactory(const std::string& name, const std::string& def) : name(name), def(def) {}
+    std::string GetServiceName() RR_OVERRIDE { return name; }
+    std::string DefString() RR_OVERRIDE { return def; }
+    RR_SHARED_PTR<StructureStub> FindStructureStub(boost::string_ref s) RR_OVERRIDE
+    {
+        RR_UNUSED(s);
+        throw ServiceException("not implemented");
+    }
+    RR_INTRUSIVE_PTR<MessageElementNestedElementList> PackStructure(const RR_INTRUSIVE_PTR<RRStructure>& s) RR_OVERRIDE
+    {
+        RR_UNUSED(s);
+        throw ServiceException("not implemented");
+    }
+    RR_INTRUSIVE_PTR<RRValue> UnpackStructure(const RR_INTRUSIVE_PTR<MessageElementNestedElementList>& s) RR_OVERRIDE
+    {
+        RR_UNUSED(s);
+        throw ServiceException("not implemented");
+    }
+    RR_INTRUSIVE_PTR<MessageElementNestedElementList> PackPodArray(const RR_INTRUSIVE_PTR<RRPodBaseArray>& s)
+        RR_OVERRIDE
+    {
+        RR_UNUSED(s);
+        throw ServiceException("not implemented");
+    }
+    RR_INTRUSIVE_PTR<RRPodBaseArray> UnpackPodArray(const RR_INTRUSIVE_PTR<MessageElementNestedElementList>& s)
+        RR_OVERRIDE
+    {
+        RR_UNUSED(s);
+        throw ServiceException("not implemented");
+    }
+    RR_INTRUSIVE_PTR<MessageElementNestedElementList> PackPodMultiDimArray(
+        const RR_INTRUSIVE_PTR<RRPodBaseMultiDimArray>& s) RR_OVERRIDE
+    {
+        RR_UNUSED(s);
+        throw ServiceException("not implemented");
+    }
+    RR_INTRUSIVE_PTR<RRPodBaseMultiDimArray> UnpackPodMultiDimArray(
+        const RR_INTRUSIVE_PTR<MessageElementNestedElementList>& s) RR_OVERRIDE
+    {
+        RR_UNUSED(s);
+        throw ServiceException("not implemented");
+    }
+    RR_INTRUSIVE_PTR<MessageElementNestedElementList> PackNamedArray(const RR_INTRUSIVE_PTR<RRNamedBaseArray>& s)
+        RR_OVERRIDE
+    {
+        RR_UNUSED(s);
+        throw ServiceException("not implemented");
+    }
+    RR_INTRUSIVE_PTR<RRNamedBaseArray> UnpackNamedArray(const RR_INTRUSIVE_PTR<MessageElementNestedElementList>& s)
+        RR_OVERRIDE
+    {
+        RR_UNUSED(s);
+        throw ServiceException("not implemented");
+    }
+    RR_INTRUSIVE_PTR<MessageElementNestedElementList> PackNamedMultiDimArray(
+        const RR_INTRUSIVE_PTR<RRNamedBaseMultiDimArray>& s) RR_OVERRIDE
+    {
+        RR_UNUSED(s);
+        throw ServiceException("not implemented");
+    }
+    RR_INTRUSIVE_PTR<RRNamedBaseMultiDimArray> UnpackNamedMultiDimArray(
+        const RR_INTRUSIVE_PTR<MessageElementNestedElementList>& s) RR_OVERRIDE
+    {
+        RR_UNUSED(s);
+        throw ServiceException("not implemented");
+    }
+    RR_SHARED_PTR<ServiceStub> CreateStub(boost::string_ref objecttype, boost::string_ref path,
+                                          const RR_SHARED_PTR<ClientContext>& context) RR_OVERRIDE
+    {
+        RR_UNUSED(objecttype);
+        RR_UNUSED(path);
+        RR_UNUSED(context);
+        throw ServiceException("not implemented");
+    }
+    RR_SHARED_PTR<ServiceSkel> CreateSkel(boost::string_ref objecttype, boost::string_ref path,
+                                          const RR_SHARED_PTR<RRObject>& obj,
+                                          const RR_SHARED_PTR<ServerContext>& context) RR_OVERRIDE
+    {
+        RR_UNUSED(objecttype);
+        RR_UNUSED(path);
+        RR_UNUSED(obj);
+        RR_UNUSED(context);
+        throw ServiceException("not implemented");
+    }
+    void DownCastAndThrowException(RobotRaconteurException& exp) RR_OVERRIDE { RR_UNUSED(exp); }
+    RR_SHARED_PTR<RobotRaconteurException> DownCastException(const RR_SHARED_PTR<RobotRaconteurException>& exp)
+        RR_OVERRIDE
+    {
+        return exp;
+    }
+
+  private:
+    std::string name;
+    std::string def;
+};
+} // namespace
+
+// A codec without a node unpacks with the singleton node, but does not search it for known definitions. A value
+// decoded to be unpacked must still not carry the name of one of that node's service types with another layout
+TEST(JsonCodec, EmbeddedServiceDefinitionConflictsWithUnpackNode)
+{
+    const std::string name = "experimental.json_unpack_conflict";
+    const std::string known_text = "service " + name + "\n\nstdver 0.10\n\nstruct s\n    field double x\nend\n";
+    const std::string other_text = "service " + name + "\n\nstdver 0.10\n\nstruct s\n    field string x\nend\n";
+    const std::string known_doc = RobdefDocument(known_text, "double[]", "\"$value\":[1,2]");
+    const std::string other_doc = RobdefDocument(other_text, "double[]", "\"$value\":[1,2]");
+
+    RR_SHARED_PTR<RobotRaconteurNode> node = RobotRaconteurNode::sp();
+    node->RegisterServiceType(RR_MAKE_SHARED<DefinitionOnlyFactory>(name, known_text));
+
+    JsonCodec c;
+    std::string type;
+    // The registered definition itself is accepted
+    RR_INTRUSIVE_PTR<RRArray<double> > a;
+    EXPECT_NO_THROW(a = c.DecodeDocument<RRArray<double> >(known_doc, type));
+    ASSERT_TRUE(a);
+    EXPECT_EQ(2U, a->size());
+    try
+    {
+        c.DecodeDocument<RRArray<double> >(other_doc, type);
+        ADD_FAILURE() << "conflicting embedded service definition was accepted";
+    }
+    catch (InvalidArgumentException& e)
+    {
+        EXPECT_NE(std::string::npos, std::string(e.what()).find("differs from the definition registered")) << e.what();
+    }
+    std::istringstream other_stream(other_doc);
+    EXPECT_THROW(c.DecodeDocument<RRArray<double> >(other_stream, type), InvalidArgumentException);
+
+    // A value that is not unpacked is not checked against the singleton node, which the codec does not use
+    EXPECT_NO_THROW(c.DecodeDocument(other_doc, type));
+
+    node->UnregisterServiceType(name);
+}
+
 // A known definition can import a definition the codec does not have, which a document then embeds. The namedarray
 // element count and the fields that are read must then come from the same definition
 TEST(JsonCodec, NamedArrayImportedDefinitionMismatch)
