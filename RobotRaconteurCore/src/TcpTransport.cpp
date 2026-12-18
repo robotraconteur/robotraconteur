@@ -226,7 +226,9 @@ void TcpConnector::Connect(
                     return;
 
                 connect_timer->expires_from_now(boost::posix_time::milliseconds(parent->GetDefaultConnectTimeout()));
-                RobotRaconteurNode::asio_async_wait(node, connect_timer,
+                // TransportClosed() and the connected path cancel this timer under this_lock, so Shutdown() must
+                // take it too
+                RobotRaconteurNode::asio_async_wait(node, connect_timer, this_lock,
                                                     boost::bind(&TcpConnector::connect_timer_callback,
                                                                 shared_from_this(), boost::asio::placeholders::error));
             }
