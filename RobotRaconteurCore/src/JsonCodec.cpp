@@ -1300,7 +1300,12 @@ class JsonCodecContext
         {
             Fail(e.what());
         }
-        size_t es = RRArrayElementSize(t) * group;
+        // group is the element count of a namedarray, from a definition that can be embedded in an untrusted
+        // document, so the size is checked rather than left to wrap, to zero for 2^61 elements of 8 bytes
+        size_t es = RRArrayElementSize(t);
+        if (group == 0 || group > std::numeric_limits<size_t>::max() / es)
+            Fail("namedarray element size is too large for $b64value");
+        es *= group;
         if (bytes.size() % es != 0)
             Fail("$b64value byte count " + FormatUnsigned(bytes.size()) + " is not a whole number of elements");
         if (t == DataTypes_bool_t)

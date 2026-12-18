@@ -709,6 +709,21 @@ TEST(JsonCodec, DimensionsOverflow)
 
 // ---------------------------------------------------------------- documents
 
+// The byte size of one namedarray element must not wrap when a $b64value is read
+TEST(JsonCodec, NamedArrayBase64SizeOverflow)
+{
+    // 2^30 * 2^30 * 2 = 2^61 elements of 8 bytes
+    const std::string robdef = "service experimental.json_b64overflow\\n\\nstdver 0.10\\n\\n"
+                               "namedarray m1\\n    field double[1073741824] v\\nend\\n"
+                               "namedarray m2\\n    field m1[1073741824] v\\nend\\n"
+                               "namedarray m3\\n    field m2[2] v\\nend\\n";
+    const std::string head = "{\"$robotraconteur-robdef\":[\"" + robdef + "\"],\"$b64value\":\"\",\"$type\":\"";
+    JsonCodec c;
+    std::string type;
+    EXPECT_THROW(c.DecodeDocument(head + "experimental.json_b64overflow.m3\"}", type), InvalidArgumentException);
+    EXPECT_THROW(c.DecodeDocument(head + "experimental.json_b64overflow.m3[]\"}", type), InvalidArgumentException);
+}
+
 TEST(JsonCodec, Documents)
 {
     JsonCodec c = MakeCodec();
