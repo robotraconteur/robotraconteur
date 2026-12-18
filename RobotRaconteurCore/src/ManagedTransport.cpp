@@ -989,8 +989,10 @@ void ManagedTransportControl::StartControl2(
         if (heartbeat_timer)
         {
             heartbeat_timer->expires_from_now(boost::posix_time::milliseconds(400));
+            // heartbeat_timer_func() re-arms this timer on a pool thread under heartbeat_timer_lock, so Shutdown()
+            // must take it too to cancel the timer
             RobotRaconteurNode::asio_async_wait(
-                node, heartbeat_timer,
+                node, heartbeat_timer, heartbeat_timer_lock,
                 boost::bind(&ManagedTransportControl::heartbeat_timer_func,
                             RR_STATIC_POINTER_CAST<ManagedTransportControl>(shared_from_this()),
                             boost::asio::placeholders::error));
