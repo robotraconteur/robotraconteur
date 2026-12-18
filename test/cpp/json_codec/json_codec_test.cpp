@@ -3,6 +3,7 @@
 #include <RobotRaconteur/Json.h>
 #include <RobotRaconteur/DataTypesPacking.h>
 #include <RobotRaconteur/IOUtils.h>
+#include <algorithm>
 #include <boost/foreach.hpp>
 #include <boost/filesystem.hpp>
 #include <cstdlib>
@@ -1082,32 +1083,24 @@ TEST(JsonCodec, NamedArrayImportedDefinitionMismatch)
 namespace
 {
 // A document that embeds a chain of n entries, each of which uses the next: namedarrays (kind 0), pods (1),
-// service definitions that import the next (2), or struct constants (3). With cycle, entry 0 stands alone and the
-// last entry uses entry 1, so the cycle is not reachable from the first entry
-std::string ChainDocument(int kind, size_t n, bool cycle)
+// service definitions that import the next (2), struct constants (3), or objects that implement all the later
+// ones (4). With cycle, entry 0 stands alone and the last entry uses entry 1, so the cycle is not reachable from
+// the first entry. With chain, every chain-th entry ends its chain, giving n / chain separate chains. With
+// reverse, the entries are written last first, so each is verified after the entries that it uses
+std::string ChainDocument(int kind, size_t n, bool cycle, size_t chain = 0, bool reverse = false)
 {
-    std::ostringstream doc;
-    doc << "{\"$type\":\"double\",\"$robotraconteur-robdef\":[";
-    std::ostringstream def;
-    if (kind != 2)
-        def << "service experimental.chain\nstdver 0.10\n";
-    if (kind == 3)
-        def << "constant double x 1.0\n";
+    std::vector<std::string> entries;
     for (size_t i = 0; i < n; i++)
     {
-        bool last = cycle ? i == 0 : i + 1 == n;
+        bool last = cycle ? i == 0 : (i + 1 == n || (chain != 0 && (i + 1) % chain == 0));
         size_t next = (cycle && i + 1 == n) ? 1 : i + 1;
+        std::ostringstream def;
         if (kind == 2)
         {
-            def.str("");
             def << "service experimental.chain" << i << "\nstdver 0.10\n";
             if (!last)
                 def << "import experimental.chain" << next << "\n";
             def << "struct s\nfield double a\nend\n";
-            if (i > 0)
-                doc << ",";
-            std::string text = def.str();
-            json::WriteJsonString(doc, text.data(), text.size());
         }
         else if (kind == 3)
         {
@@ -1116,6 +1109,14 @@ std::string ChainDocument(int kind, size_t n, bool cycle)
                 def << "x}\n";
             else
                 def << "n" << next << "}\n";
+        }
+        else if (kind == 4)
+        {
+            def << "object n" << i << "\n";
+            size_t end = chain != 0 ? (i / chain + 1) * chain : n;
+            for (size_t j = i + 1; j < end && j < n; j++)
+                def << "implements n" << j << "\n";
+            def << "end\n";
         }
         else
         {
@@ -1126,10 +1127,29 @@ std::string ChainDocument(int kind, size_t n, bool cycle)
                 def << "n" << next;
             def << " a\nend\n";
         }
+        entries.push_back(def.str());
     }
-    if (kind != 2)
+    if (reverse)
+        std::reverse(entries.begin(), entries.end());
+
+    std::ostringstream doc;
+    doc << "{\"$type\":\"double\",\"$robotraconteur-robdef\":[";
+    if (kind == 2)
     {
-        std::string text = def.str();
+        for (size_t i = 0; i < n; i++)
+        {
+            if (i > 0)
+                doc << ",";
+            json::WriteJsonString(doc, entries[i].data(), entries[i].size());
+        }
+    }
+    else
+    {
+        std::string text = "service experimental.chain\nstdver 0.10\n";
+        if (kind == 3)
+            text += "constant double x 1.0\n";
+        for (size_t i = 0; i < n; i++)
+            text += entries[i];
         json::WriteJsonString(doc, text.data(), text.size());
     }
     doc << "],\"$value\":1}";
@@ -1144,7 +1164,8 @@ TEST(JsonCodec, EmbeddedServiceDefinitionChains)
 {
     for (int kind = 0; kind < 4; kind++)
     {
-        std::string doc = ChainDocument(kind, 1600, false);
+        // 25 chains of 64 entries, the longest chain that is accepted
+        std::string doc = ChainDocument(kind, 1600, false, 64);
         JsonCodec codec;
         std::string type;
         std::clock_t t0 = std::clock();
@@ -1172,6 +1193,38 @@ TEST(JsonCodec, EmbeddedServiceDefinitionChains)
         codec.DecodeDocument(
             RobdefDocument(counts, "experimental.counts.v3[]", "\"$b64value\":\"" + std::string(96, 'A') + "\""), type),
         InvalidArgumentException);
+}
+
+// The walks that verify a chain of entries recurse once per entry, so a chain of 3000 namedarrays in a 107 kB
+// document overflowed a 1 MB stack. A chain of more than 64 entries is rejected, in whatever order the entries are
+// written
+TEST(JsonCodec, EmbeddedServiceDefinitionNestingDepth)
+{
+    for (int kind = 0; kind < 5; kind++)
+    {
+        for (int reverse = 0; reverse < 2; reverse++)
+        {
+            SCOPED_TRACE("kind " + boost::lexical_cast<std::string>(kind) + " reverse " +
+                         boost::lexical_cast<std::string>(reverse));
+            JsonCodec codec;
+            std::string type;
+            EXPECT_NO_THROW(codec.DecodeDocument(ChainDocument(kind, 64, false, 0, reverse != 0), type));
+            // An object implements all the later ones, which makes a long chain of objects a large document
+            size_t lengths[] = {65, kind == 4 ? 200U : 3000U};
+            for (size_t i = 0; i < 2; i++)
+            {
+                try
+                {
+                    codec.DecodeDocument(ChainDocument(kind, lengths[i], false, 0, reverse != 0), type);
+                    ADD_FAILURE() << "chain of " << lengths[i] << " entries was accepted";
+                }
+                catch (InvalidArgumentException& e)
+                {
+                    EXPECT_NE(std::string::npos, std::string(e.what()).find("nested too deep")) << e.what();
+                }
+            }
+        }
+    }
 }
 
 TEST(JsonCodec, StreamsAndJsonLines)
