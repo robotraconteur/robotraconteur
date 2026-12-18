@@ -688,8 +688,7 @@ TEST(JsonCodec, DimensionsOverflow)
     catch (InvalidArgumentException& e)
     {
         // Not the later failure of field b, which comes after a has been written
-        EXPECT_NE(std::string::npos, std::string(e.what()).find("namedarray array element count exceeds"))
-            << e.what();
+        EXPECT_NE(std::string::npos, std::string(e.what()).find("namedarray array element count exceeds")) << e.what();
     }
 
     // 100000001 elements is below the limit, but the short document can't hold them: fail before allocating 800 MB
@@ -805,8 +804,8 @@ static std::string ConflictDocument(const std::string& robdef, const std::string
         else
             q += robdef[i];
     }
-    return "{\"$robotraconteur-robdef\":[\"" + q + "\"],\"$type\":\"experimental.json_conflict.s\",\"$value\":" +
-           value + "}";
+    return "{\"$robotraconteur-robdef\":[\"" + q +
+           "\"],\"$type\":\"experimental.json_conflict.s\",\"$value\":" + value + "}";
 }
 
 TEST(JsonCodec, EmbeddedServiceDefinitionConflicts)

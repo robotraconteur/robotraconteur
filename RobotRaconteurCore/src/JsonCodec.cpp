@@ -51,8 +51,7 @@ class JsonCodec_impl
     bool embed_defs;
     bool use_doc_defs;
 
-    JsonCodec_impl()
-        : use_b64(false), b64_array_length_threshold(-1), indent(-1), embed_defs(false), use_doc_defs(true)
+    JsonCodec_impl() : use_b64(false), b64_array_length_threshold(-1), indent(-1), embed_defs(false), use_doc_defs(true)
     {}
 };
 
