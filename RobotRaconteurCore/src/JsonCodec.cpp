@@ -1999,9 +1999,10 @@ class JsonCodecContext
     {
         const uint8_t* p = static_cast<const uint8_t*>(a->void_ptr());
         size_t es = RRArrayElementSize(info.get<0>());
+        const uint8_t* end = p + a->size() * es;
         if (!as_array)
         {
-            WriteNamedArrayFields(w, e, info.get<0>(), p, es);
+            WriteNamedArrayFields(w, e, info.get<0>(), p, es, end);
             return;
         }
         size_t count = a->size() / info.get<1>();
@@ -2009,13 +2010,16 @@ class JsonCodecContext
         for (size_t i = 0; i < count; i++)
         {
             PathGuard g(path, i);
-            WriteNamedArrayFields(w, e, info.get<0>(), p, es);
+            WriteNamedArrayFields(w, e, info.get<0>(), p, es, end);
         }
         w.end_array();
     }
 
+    // The fields are found with Resolve(), but the element count of the array comes from NamedArrayInfo(), which can
+    // resolve the type of a field to another definition. end is the end of the array, so that a namedarray with
+    // more elements than were counted is an error instead of a read past the array
     void WriteNamedArrayFields(JsonWriter& w, const RR_SHARED_PTR<ServiceEntryDefinition>& e, DataTypes et,
-                               const uint8_t*& p, size_t es)
+                               const uint8_t*& p, size_t es, const uint8_t* end)
     {
         w.begin_object();
         BOOST_FOREACH (const RR_SHARED_PTR<MemberDefinition>& m, e->Members)
@@ -2040,10 +2044,11 @@ class JsonCodecContext
             {
                 if (fe)
                 {
-                    WriteNamedArrayFields(w, fe, et, p, es);
+                    WriteNamedArrayFields(w, fe, et, p, es, end);
                 }
                 else
                 {
+                    CheckNamedArraySpace(p, es, end);
                     WriteNumber(w, et, p);
                     p += es;
                 }
@@ -2551,25 +2556,28 @@ class JsonCodecContext
         RR_INTRUSIVE_PTR<RRBaseArray> a = AllocateRRArrayByType(info.get<0>(), static_cast<size_t>(total));
         uint8_t* p = static_cast<uint8_t*>(a->void_ptr());
         size_t es = RRArrayElementSize(info.get<0>());
-        if (!items)
+        // Each namedarray must fill exactly its part of the array: see ReadNamedArrayFields()
+        const size_t element_size = info.get<1>() * es;
+        for (size_t i = 0; i < n; i++)
         {
-            ReadNamedArrayFields(v, e, info.get<0>(), p, es);
-        }
-        else
-        {
-            for (size_t i = 0; i < n; i++)
-            {
-                PathGuard g(path, i);
-                ReadNamedArrayFields(*(*items)[i], e, info.get<0>(), p, es);
-            }
+            PathGuard g(path, items ? FormatUnsigned(i) : std::string());
+            const uint8_t* element_end = p + element_size;
+            ReadNamedArrayFields(items ? *(*items)[i] : v, e, info.get<0>(), p, es, element_end);
+            if (p != element_end)
+                Fail("namedarray fields do not match the element count of its definition");
         }
         return MakeNamedArrayList(a, e);
     }
 
     // Reads the fields of a namedarray in plain form. v is never an envelope: it is a scalar already
     // taken out of its envelope, or an element of an array, which must be plain.
+    // The fields are found with Resolve(), but the array was allocated from NamedArrayInfo(), which can resolve
+    // the type of a field to another definition: one that a known definition imports and was verified with,
+    // where Resolve() finds the definition of that name embedded in the document. end is the end of the elements
+    // of this namedarray, so that a namedarray with more elements than were allocated is an error instead of a
+    // write past the array.
     void ReadNamedArrayFields(const JsonValue& v, const RR_SHARED_PTR<ServiceEntryDefinition>& e, DataTypes et,
-                              uint8_t*& p, size_t es)
+                              uint8_t*& p, size_t es, const uint8_t* end)
     {
         if (IsEnvelope(v))
             Fail("an element of an array must not be an envelope");
@@ -2594,10 +2602,11 @@ class JsonCodecContext
             {
                 if (fe)
                 {
-                    ReadNamedArrayFields(*f, fe, et, p, es);
+                    ReadNamedArrayFields(*f, fe, et, p, es, end);
                 }
                 else
                 {
+                    CheckNamedArraySpace(p, es, end);
                     ReadNumber(*f, et, p);
                     p += es;
                 }
@@ -2617,17 +2626,24 @@ class JsonCodecContext
                 PathGuard g2(path, i);
                 if (fe)
                 {
-                    ReadNamedArrayFields(*f->items[i], fe, et, p, es);
+                    ReadNamedArrayFields(*f->items[i], fe, et, p, es, end);
                 }
                 else
                 {
                     if (IsEnvelope(*f->items[i]))
                         Fail("an element of an array must not be an envelope");
+                    CheckNamedArraySpace(p, es, end);
                     ReadNumber(*f->items[i], et, p);
                     p += es;
                 }
             }
         }
+    }
+
+    void CheckNamedArraySpace(const uint8_t* p, size_t es, const uint8_t* end) const
+    {
+        if (static_cast<size_t>(end - p) < es)
+            Fail("namedarray fields do not match the element count of its definition");
     }
 
     // Documents

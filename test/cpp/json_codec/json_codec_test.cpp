@@ -855,6 +855,69 @@ TEST(JsonCodec, EmbeddedServiceDefinitionConflicts)
     EXPECT_FALSE(c3.GetUseEmbeddedServiceDefinitions());
 }
 
+// A document with one embedded service definition. body is the "$value" or "$b64value" property
+static std::string RobdefDocument(const std::string& robdef, const std::string& type, const std::string& body)
+{
+    std::ostringstream doc;
+    doc << "{\"$robotraconteur-robdef\":[";
+    json::WriteJsonString(doc, robdef.data(), robdef.size());
+    doc << "],\"$type\":\"" << type << "\"," << body << "}";
+    return doc.str();
+}
+
+// A known definition can import a definition the codec does not have, which a document then embeds. The namedarray
+// element count and the fields that are read must then come from the same definition
+TEST(JsonCodec, NamedArrayImportedDefinitionMismatch)
+{
+    const std::string inner_text = "service experimental.json_inner\n\nstdver 0.10\n\n"
+                                   "namedarray m\n    field double[8] a\nend\n";
+    const std::string outer_text = "service experimental.json_outer\n\nstdver 0.10\n\n"
+                                   "import experimental.json_inner\n\n"
+                                   "namedarray n\n    field experimental.json_inner.m a\n    field double b\nend\n";
+    RR_SHARED_PTR<ServiceDefinition> inner = RR_MAKE_SHARED<ServiceDefinition>();
+    inner->FromString(inner_text);
+    RR_SHARED_PTR<ServiceDefinition> outer = RR_MAKE_SHARED<ServiceDefinition>();
+    outer->FromString(outer_text);
+    // Verifying resolves the field types of outer to inner, as registering the definitions with a node does
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+    defs.push_back(inner);
+    defs.push_back(outer);
+    VerifyServiceDefinitions(defs);
+
+    // The codec is given outer, but not the definition it imports
+    JsonCodec c;
+    c.AddServiceDefinition(outer);
+    std::string type;
+    const std::string type_n = "experimental.json_outer.n";
+
+    // The document embeds another experimental.json_inner, with more or fewer elements in m
+    const size_t lengths[] = {4096, 1};
+    for (size_t k = 0; k < 2; k++)
+    {
+        const size_t len = lengths[k];
+        std::ostringstream robdef;
+        robdef << "service experimental.json_inner\n\nstdver 0.10\n\nnamedarray m\n    field double[" << len
+               << "] a\nend\n";
+        std::string items;
+        for (size_t i = 0; i < len; i++)
+            items += (i ? ",1" : "1");
+        std::string doc = RobdefDocument(robdef.str(), type_n, "\"$value\":{\"a\":{\"a\":[" + items + "]},\"b\":2}");
+        try
+        {
+            RR_INTRUSIVE_PTR<MessageElement> el = c.DecodeDocument(doc, type);
+            // If the document is accepted, the array holds exactly the elements that were read
+            RR_INTRUSIVE_PTR<RRArray<double> > a =
+                el->CastDataToNestedList(DataTypes_namedarray_array_t)->Elements.at(0)->CastData<RRArray<double> >();
+            ASSERT_EQ(len + 1, a->size());
+            for (size_t i = 0; i < len; i++)
+                EXPECT_EQ(1.0, (*a)[i]);
+            EXPECT_EQ(2.0, (*a)[len]);
+        }
+        catch (InvalidArgumentException&)
+        {}
+    }
+}
+
 TEST(JsonCodec, StreamsAndJsonLines)
 {
     JsonCodec c = MakeCodec();
