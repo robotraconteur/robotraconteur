@@ -234,6 +234,20 @@ TEST(ManagedTransport, ParseEnvironment)
     EXPECT_THROW(ManagedTransport::ParseBrokersEnvironment("noschemes"), InvalidArgumentException);
     EXPECT_THROW(ManagedTransport::ParseBrokersEnvironment("rr+x@fd:abc"), InvalidArgumentException);
     EXPECT_THROW(ManagedTransport::ParseBrokersEnvironment("RR X@/p"), InvalidArgumentException);
+    // The token of an invalid entry is left out of the error message
+    const char* bad_entries[] = {"noschemes#secrettoken", "rr+x@fd:abc#secrettoken", "rr+x@#secrettoken"};
+    for (size_t i = 0; i < 3; i++)
+    {
+        try
+        {
+            ManagedTransport::ParseBrokersEnvironment(bad_entries[i]);
+            ADD_FAILURE() << bad_entries[i] << " was accepted";
+        }
+        catch (InvalidArgumentException& exp)
+        {
+            EXPECT_EQ(std::string::npos, std::string(exp.what()).find("secrettoken")) << exp.what();
+        }
+    }
     // A scheme may appear only once
     EXPECT_THROW(ManagedTransport::ParseBrokersEnvironment("rr+a@/x;rr+b,rr+a@/y"), InvalidArgumentException);
     EXPECT_THROW(ManagedTransport::ParseBrokersEnvironment("rr+a,rr+a@/x"), InvalidArgumentException);

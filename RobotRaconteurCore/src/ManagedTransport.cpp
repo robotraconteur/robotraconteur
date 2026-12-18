@@ -4112,6 +4112,15 @@ std::string ManagedTransport::GetSecurePeerIdentity(const RR_SHARED_PTR<ITranspo
     return ManagedTransport_secure_identity(RR_DYNAMIC_POINTER_CAST<detail::ManagedTransportConnection>(transport));
 }
 
+// An entry for an error message, without its token: the message can end up in a log
+static std::string ManagedTransport_redact_entry(const std::string& entry)
+{
+    size_t hash = entry.rfind('#');
+    if (hash == std::string::npos)
+        return entry;
+    return entry.substr(0, hash) + "#<token>";
+}
+
 std::vector<std::map<std::string, std::string> > ManagedTransport::ParseBrokersEnvironment(const std::string& value)
 {
     std::vector<std::map<std::string, std::string> > o;
@@ -4125,7 +4134,8 @@ std::vector<std::map<std::string, std::string> > ManagedTransport::ParseBrokersE
             continue;
         size_t at = e.find('@');
         if (at == std::string::npos || at == 0 || at == e.size() - 1)
-            throw InvalidArgumentException("Invalid ROBOTRACONTEUR_MANAGED_BROKERS entry \"" + e + "\"");
+            throw InvalidArgumentException("Invalid ROBOTRACONTEUR_MANAGED_BROKERS entry \"" +
+                                           ManagedTransport_redact_entry(e) + "\"");
         std::string schemes = e.substr(0, at);
         std::string target = e.substr(at + 1);
         std::map<std::string, std::string> m;
@@ -4136,7 +4146,8 @@ std::vector<std::map<std::string, std::string> > ManagedTransport::ParseBrokersE
             target = target.substr(0, hash);
         }
         if (target.empty())
-            throw InvalidArgumentException("Invalid ROBOTRACONTEUR_MANAGED_BROKERS entry \"" + e + "\"");
+            throw InvalidArgumentException("Invalid ROBOTRACONTEUR_MANAGED_BROKERS entry \"" +
+                                           ManagedTransport_redact_entry(e) + "\"");
 
         std::vector<std::string> s1;
         boost::split(s1, schemes, boost::is_any_of(","));
@@ -4164,7 +4175,8 @@ std::vector<std::map<std::string, std::string> > ManagedTransport::ParseBrokersE
             }
             catch (std::exception&)
             {
-                throw InvalidArgumentException("Invalid fd in ROBOTRACONTEUR_MANAGED_BROKERS entry \"" + e + "\"");
+                throw InvalidArgumentException("Invalid fd in ROBOTRACONTEUR_MANAGED_BROKERS entry \"" +
+                                               ManagedTransport_redact_entry(e) + "\"");
             }
             m["fd"] = fd_str;
         }
