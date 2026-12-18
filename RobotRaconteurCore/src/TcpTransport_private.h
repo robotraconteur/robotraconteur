@@ -382,6 +382,10 @@ class TcpWebSocketConnector : public RR_ENABLE_SHARED_FROM_THIS<TcpWebSocketConn
     RR_WEAK_PTR<RobotRaconteurNode> node;
     // Limits the HTTP upgrade after the TCP connect (the TCP connector's timer stops at connect)
     RR_SHARED_PTR<boost::asio::deadline_timer> handshake_timer;
+    // The handshake completion handlers and the node shutdown listener use handshake_timer on different threads
+    boost::mutex handshake_timer_lock;
+
+    void CancelHandshakeTimer();
 
     void Connect4(const RR_SHARED_PTR<RobotRaconteurException>& err,
                   const RR_SHARED_PTR<ITransportConnection>& connection,
@@ -422,6 +426,10 @@ class TcpWSSWebSocketConnector : public RR_ENABLE_SHARED_FROM_THIS<TcpWSSWebSock
     RR_WEAK_PTR<RobotRaconteurNode> node;
     // Limits the TLS handshake and HTTP upgrade after the TCP connect (the TCP connector's timer stops at connect)
     RR_SHARED_PTR<boost::asio::deadline_timer> handshake_timer;
+    // The handshake completion handlers and the node shutdown listener use handshake_timer on different threads
+    boost::mutex handshake_timer_lock;
+
+    void CancelHandshakeTimer();
 
   protected:
     void Connect4(const RR_SHARED_PTR<RobotRaconteurException>& err,
@@ -474,6 +482,10 @@ class TcpWSSWebSocketConnector : public RR_ENABLE_SHARED_FROM_THIS<TcpWSSWebSock
     RR_WEAK_PTR<RobotRaconteurNode> node;
     // Limits the TLS handshake and HTTP upgrade after the TCP connect (the TCP connector's timer stops at connect)
     RR_SHARED_PTR<boost::asio::deadline_timer> handshake_timer;
+    // The handshake completion handlers and the node shutdown listener use handshake_timer on different threads
+    boost::mutex handshake_timer_lock;
+
+    void CancelHandshakeTimer();
 
     void Connect4(
         const RR_SHARED_PTR<RobotRaconteurException>& err, const RR_SHARED_PTR<ITransportConnection>& connection,

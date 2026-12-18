@@ -989,8 +989,10 @@ void ManagedTransportControl::StartControl2(
         if (heartbeat_timer)
         {
             heartbeat_timer->expires_from_now(boost::posix_time::milliseconds(400));
+            // heartbeat_timer_func() re-arms this timer on a pool thread under heartbeat_timer_lock, so Shutdown()
+            // must take it too to cancel the timer
             RobotRaconteurNode::asio_async_wait(
-                node, heartbeat_timer,
+                node, heartbeat_timer, heartbeat_timer_lock,
                 boost::bind(&ManagedTransportControl::heartbeat_timer_func,
                             RR_STATIC_POINTER_CAST<ManagedTransportControl>(shared_from_this()),
                             boost::asio::placeholders::error));
@@ -1070,9 +1072,11 @@ void ManagedTransportControl::BeginStreamOp(
     streamop_callback = callback;
     streamop_timer = RR_SHARED_PTR<boost::asio::deadline_timer>(
         new boost::asio::deadline_timer(_io_context, boost::posix_time::milliseconds(10000)));
-    RR_WEAK_PTR<ASIOStreamBaseTransport> t = RR_STATIC_POINTER_CAST<ASIOStreamBaseTransport>(shared_from_this());
+    // Same as ASIOStreamBaseTransport::BeginStreamOp(): Shutdown() must take streamop_lock to cancel the timer, and
+    // the bound shared_ptr keeps the lock alive for the shutdown listener
+    RR_SHARED_PTR<ASIOStreamBaseTransport> t = RR_STATIC_POINTER_CAST<ASIOStreamBaseTransport>(shared_from_this());
     RobotRaconteurNode::asio_async_wait(
-        node, streamop_timer,
+        node, streamop_timer, streamop_lock,
         boost::bind(&ASIOStreamBaseTransport::StreamOp_timercallback, t, boost::asio::placeholders::error));
     streamop_waiting = true;
 
@@ -1197,36 +1201,34 @@ void ManagedTransportControl::AsyncRequest(
         t.handler = handler;
         t.timer = RR_SHARED_PTR<boost::asio::deadline_timer>(new boost::asio::deadline_timer(_io_context));
         t.timer->expires_from_now(boost::posix_time::milliseconds(timeout_ms));
-        RR_WEAK_PTR<ManagedTransportControl> weak_this =
-            RR_STATIC_POINTER_CAST<ManagedTransportControl>(shared_from_this());
-        RobotRaconteurNode::asio_async_wait(node, t.timer,
-                                            boost::bind(&ManagedTransportControl::RequestTimeout, weak_this, requestid,
-                                                        boost::asio::placeholders::error));
+        // The response and Close() cancel this timer under requests_lock on other threads, so Shutdown() must take
+        // it too. The handler holds this object, which keeps requests_lock alive for the shutdown listener.
+        RobotRaconteurNode::asio_async_wait(
+            node, t.timer, requests_lock,
+            boost::bind(&ManagedTransportControl::RequestTimeout,
+                        RR_STATIC_POINTER_CAST<ManagedTransportControl>(shared_from_this()), requestid,
+                        boost::asio::placeholders::error));
         requests.insert(std::make_pair(requestid, t));
     }
 
     SendControlMessage(request);
 }
 
-void ManagedTransportControl::RequestTimeout(const RR_WEAK_PTR<ManagedTransportControl>& c, uint32_t requestid,
-                                             const boost::system::error_code& ec)
+void ManagedTransportControl::RequestTimeout(uint32_t requestid, const boost::system::error_code& ec)
 {
     if (ec == boost::asio::error::operation_aborted)
         return;
-    RR_SHARED_PTR<ManagedTransportControl> c1 = c.lock();
-    if (!c1)
-        return;
     boost::function<void(const RR_INTRUSIVE_PTR<MessageEntry>&, const RR_SHARED_PTR<RobotRaconteurException>&)> h;
     {
-        boost::mutex::scoped_lock lock(c1->requests_lock);
-        std::map<uint32_t, OutstandingRequest>::iterator e = c1->requests.find(requestid);
-        if (e == c1->requests.end())
+        boost::mutex::scoped_lock lock(requests_lock);
+        std::map<uint32_t, OutstandingRequest>::iterator e = requests.find(requestid);
+        if (e == requests.end())
             return;
         h = e->second.handler;
-        c1->requests.erase(e);
+        requests.erase(e);
     }
     detail::InvokeHandlerWithException<const RR_INTRUSIVE_PTR<MessageEntry>&>(
-        c1->node, h, RR_MAKE_SHARED<RequestTimeoutException>("ManagedTransport broker request timed out"));
+        node, h, RR_MAKE_SHARED<RequestTimeoutException>("ManagedTransport broker request timed out"));
 }
 
 void ManagedTransportControl::SendControlResponse(const RR_INTRUSIVE_PTR<MessageEntry>& response)
@@ -1335,6 +1337,15 @@ void ManagedTransportControl::Close()
             return;
         requests_closed = true;
         t.swap(requests);
+        // Under requests_lock, which the node shutdown listener takes to cancel these timers
+        for (std::map<uint32_t, OutstandingRequest>::iterator e = t.begin(); e != t.end(); ++e)
+        {
+            if (e->second.timer)
+            {
+                boost::system::error_code ec;
+                e->second.timer->cancel(ec);
+            }
+        }
     }
 
     CloseSocket();
@@ -1348,11 +1359,6 @@ void ManagedTransportControl::Close()
 
     for (std::map<uint32_t, OutstandingRequest>::iterator e = t.begin(); e != t.end(); ++e)
     {
-        if (e->second.timer)
-        {
-            boost::system::error_code ec;
-            e->second.timer->cancel(ec);
-        }
         detail::PostHandlerWithException<const RR_INTRUSIVE_PTR<MessageEntry>&>(
             node, e->second.handler, RR_MAKE_SHARED<ConnectionException>("ManagedTransport broker connection closed"),
             true, false);

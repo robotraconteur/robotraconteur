@@ -327,8 +327,7 @@ class ManagedTransportControl : public ManagedTransportStreamBase
 
     void SendControlMessage(const RR_INTRUSIVE_PTR<MessageEntry>& entry);
 
-    static void RequestTimeout(const RR_WEAK_PTR<ManagedTransportControl>& c, uint32_t requestid,
-                               const boost::system::error_code& ec);
+    void RequestTimeout(uint32_t requestid, const boost::system::error_code& ec);
 
     void SendControlMessageDone(const RR_SHARED_PTR<RobotRaconteurException>& err);
 

@@ -2665,6 +2665,67 @@ class ROBOTRACONTEUR_CORE_API RobotRaconteurNode : boost::noncopyable,
         return true;
     }
 
+  protected:
+    /**
+     * @internal
+     */
+    template <typename T, typename Lock>
+    static void asio_async_wait_cancel_locked(T* t, Lock* lock)
+    {
+        boost::unique_lock<Lock> l(*lock);
+        boost::system::error_code ec;
+        t->cancel(ec);
+    }
+
+  public:
+    /**
+     * @internal
+     *
+     * @brief Race free async_wait for an object guarded by a lock
+     *
+     * Same as asio_async_wait(), but node shutdown takes lock before it
+     * cancels t. boost::asio objects are not thread-safe, so use this
+     * overload when other threads change t under lock. Call it with lock
+     * held. The caller must keep lock alive while f is alive.
+     *
+     * @tparam T
+     * @tparam Lock
+     * @tparam F
+     * @param node
+     * @param t
+     * @param lock
+     * @param f
+     * @return true
+     * @return false
+     */
+    template <typename T, typename Lock, typename F>
+    static bool asio_async_wait(RR_WEAK_PTR<RobotRaconteurNode> node, const RR_SHARED_PTR<T>& t, Lock& lock,
+                                BOOST_ASIO_MOVE_ARG(F) f)
+    {
+        RR_SHARED_PTR<RobotRaconteurNode> node1 = node.lock();
+        if (!node1)
+            return false;
+        boost::shared_lock<boost::shared_mutex> l(node1->thread_pool_lock);
+        if (node1->is_shutdown)
+        {
+            l.unlock();
+            RR_SHARED_PTR<ThreadPool> t;
+            if (!node1->TryGetThreadPool(t))
+                return false;
+            return t->TryPost(boost::bind(f, boost::asio::error::operation_aborted));
+        }
+
+        RR_SHARED_PTR<asio_async_wait1<F> > f1(new asio_async_wait1<F>(RR_FORWARD(F, f)));
+        t->async_wait(boost::bind(&asio_async_wait1<F>::do_complete, f1, boost::asio::placeholders::error));
+
+        node1->shutdown_listeners.connect(
+            boost::signals2::signal<void()>::slot_type(
+                boost::bind(&RobotRaconteurNode::asio_async_wait_cancel_locked<T, Lock>, t.get(), &lock))
+                .track(t)
+                .track(f1));
+        return true;
+    }
+
     /**
      * @internal
      *
