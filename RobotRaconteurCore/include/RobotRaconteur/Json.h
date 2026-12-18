@@ -50,9 +50,12 @@ class JsonCodec_impl;
  * these can be encoded to JSON. The template overloads that take or return RR_INTRUSIVE_PTR<T> pack and
  * unpack with the node as generated code does, so that unpacked values, such as generated
  * structures, can be used directly. The codec uses service definitions instead of generated code
- * to find the types of values. Service definitions are taken from, in order of precedence:
- * the `$robotraconteur-robdef` of the document being decoded, the definitions added with
- * AddServiceDefinition(), and the service types registered with the node, if a node is given.
+ * to find the types of values. Service definitions are taken from the definitions added with
+ * AddServiceDefinition(), the service types registered with the node, if a node is given, and the
+ * `$robotraconteur-robdef` of the document being decoded. A document may only embed a definition the
+ * codec already has if it is the same definition: decoding a document that embeds a different
+ * definition with the same name fails. SetUseEmbeddedServiceDefinitions(false) ignores
+ * `$robotraconteur-robdef`, for documents that are not trusted to supply types.
  *
  * Messages, message entries, and message elements are encoded in the form of the JSON Message
  * Profile. These are self describing and do not need service definitions.
@@ -149,6 +152,18 @@ class ROBOTRACONTEUR_CORE_API JsonCodec
     void SetEmbedServiceDefinitions(bool embed);
     /** @brief Get whether service definitions are embedded in documents */
     bool GetEmbedServiceDefinitions() const;
+
+    /**
+     * @brief Use the `$robotraconteur-robdef` of decoded documents. Default true
+     *
+     * When true, a document may supply the definitions of types the codec does not have. A
+     * definition that has the name of one added with AddServiceDefinition() or registered with the
+     * node must be the same definition, or decoding fails. When false, `$robotraconteur-robdef` is
+     * ignored and only the definitions of the codec and the node are used.
+     */
+    void SetUseEmbeddedServiceDefinitions(bool use);
+    /** @brief Get whether the service definitions embedded in decoded documents are used */
+    bool GetUseEmbeddedServiceDefinitions() const;
 
     /**
      * @brief Encode a value as a JSON document

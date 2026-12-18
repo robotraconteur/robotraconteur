@@ -792,6 +792,70 @@ TEST(JsonCodec, EmbeddedServiceDefinitions)
     EXPECT_NO_THROW(c2.DecodeDocument(doc3, type));
 }
 
+// A document that states type experimental.json_conflict.s and embeds robdef
+static std::string ConflictDocument(const std::string& robdef, const std::string& value)
+{
+    std::string q;
+    for (size_t i = 0; i < robdef.size(); i++)
+    {
+        if (robdef[i] == '\n')
+            q += "\\n";
+        else if (robdef[i] == '"' || robdef[i] == '\\')
+            q += std::string("\\") + robdef[i];
+        else
+            q += robdef[i];
+    }
+    return "{\"$robotraconteur-robdef\":[\"" + q + "\"],\"$type\":\"experimental.json_conflict.s\",\"$value\":" +
+           value + "}";
+}
+
+TEST(JsonCodec, EmbeddedServiceDefinitionConflicts)
+{
+    const std::string known_text = "service experimental.json_conflict\n\nstdver 0.10\n\n"
+                                   "struct s\n    field double x\nend\n";
+    const std::string other_text = "service experimental.json_conflict\n\nstdver 0.10\n\n"
+                                   "struct s\n    field string x\nend\n";
+    RR_SHARED_PTR<ServiceDefinition> known = RR_MAKE_SHARED<ServiceDefinition>();
+    known->FromString(known_text);
+    std::string type;
+
+    JsonCodec c;
+    EXPECT_TRUE(c.GetUseEmbeddedServiceDefinitions());
+    c.AddServiceDefinition(known);
+
+    // The same definition, in another layout, is accepted
+    EXPECT_NO_THROW(c.DecodeDocument(ConflictDocument(known_text, "{\"x\":1}"), type));
+    EXPECT_NO_THROW(c.DecodeDocument(ConflictDocument(known->ToString(), "{\"x\":1}"), type));
+    EXPECT_EQ("experimental.json_conflict.s", type);
+
+    // A different definition with the name of a known one is rejected, also when it would decode
+    try
+    {
+        c.DecodeDocument(ConflictDocument(other_text, "{\"x\":\"a\"}"), type);
+        ADD_FAILURE() << "conflicting embedded service definition was accepted";
+    }
+    catch (InvalidArgumentException& e)
+    {
+        EXPECT_NE(std::string::npos, std::string(e.what()).find("differs from the known definition")) << e.what();
+    }
+
+    // Without other definitions, the embedded one is used
+    JsonCodec c2;
+    EXPECT_NO_THROW(c2.DecodeDocument(ConflictDocument(other_text, "{\"x\":\"a\"}"), type));
+
+    // Ignored when disabled: the type is not found, or the known definition is used
+    c2.SetUseEmbeddedServiceDefinitions(false);
+    EXPECT_FALSE(c2.GetUseEmbeddedServiceDefinitions());
+    EXPECT_THROW(c2.DecodeDocument(ConflictDocument(other_text, "{\"x\":\"a\"}"), type), ServiceDefinitionException);
+    c.SetUseEmbeddedServiceDefinitions(false);
+    EXPECT_NO_THROW(c.DecodeDocument(ConflictDocument(other_text, "{\"x\":1}"), type));
+    EXPECT_THROW(c.DecodeDocument(ConflictDocument(other_text, "{\"x\":\"a\"}"), type), InvalidArgumentException);
+
+    // Copies keep the setting
+    JsonCodec c3(c);
+    EXPECT_FALSE(c3.GetUseEmbeddedServiceDefinitions());
+}
+
 TEST(JsonCodec, StreamsAndJsonLines)
 {
     JsonCodec c = MakeCodec();

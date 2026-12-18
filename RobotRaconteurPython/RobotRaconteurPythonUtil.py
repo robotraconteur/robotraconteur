@@ -145,8 +145,11 @@ class JsonCodec(object):
     the core JsonCodec. Decoding is the reverse. Types are given as type strings, with named types
     fully qualified, for example ``double[]`` or ``experimental.my_service.MyStruct{list}``.
 
-    Service definitions are found in the ``$robotraconteur-robdef`` of a decoded document, the
-    definitions added with AddServiceDefinition(), and the service types registered with the node.
+    Service definitions are found in the definitions added with AddServiceDefinition(), the service
+    types registered with the node, and the ``$robotraconteur-robdef`` of a decoded document. A
+    document that embeds a definition with the name of a known one must embed the same definition,
+    or decoding fails. Set UseEmbeddedServiceDefinitions to False to ignore
+    ``$robotraconteur-robdef`` for untrusted documents.
     Named types must also be registered with the node, or pulled by the client given as obj, to be
     packed and unpacked.
 
@@ -250,6 +253,20 @@ class JsonCodec(object):
     @EmbedServiceDefinitions.setter
     def EmbedServiceDefinitions(self, value):
         self._codec.SetEmbedServiceDefinitions(value)
+
+    @property
+    def UseEmbeddedServiceDefinitions(self):
+        """
+        Use the ``$robotraconteur-robdef`` of decoded documents for types the codec does not have.
+        Default True. Set to False for documents that are not trusted to supply types.
+
+        :rtype: bool
+        """
+        return self._codec.GetUseEmbeddedServiceDefinitions()
+
+    @UseEmbeddedServiceDefinitions.setter
+    def UseEmbeddedServiceDefinitions(self, value):
+        self._codec.SetUseEmbeddedServiceDefinitions(value)
 
     def EncodeValue(self, value, type1):
         """

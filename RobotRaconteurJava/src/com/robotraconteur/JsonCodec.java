@@ -26,10 +26,12 @@ package com.robotraconteur;
  *
  * <p>Types are given as type strings, with named types fully qualified, for example
  * {@code "double[]"} or {@code "experimental.my_service.MyStruct{list}"}. Service definitions are
- * taken from, in order of precedence: the {@code $robotraconteur-robdef} of the document being
- * decoded, the definitions added with {@link #addServiceDefinition}, and the service types
- * registered with the node. Values of named types are packed and unpacked with the service types
- * registered with the node.</p>
+ * taken from the definitions added with {@link #addServiceDefinition}, the service types registered
+ * with the node, and the {@code $robotraconteur-robdef} of the document being decoded. A document
+ * that embeds a definition with the name of a known one must embed the same definition, or
+ * decoding fails. Use {@link #setUseEmbeddedServiceDefinitions} to ignore
+ * {@code $robotraconteur-robdef} for untrusted documents. Values of named types are packed and
+ * unpacked with the service types registered with the node.</p>
  *
  * <p>Errors in the JSON text, or values that do not match their type, throw a
  * {@code RobotRaconteurException} with {@code MessageErrorType_InvalidArgument}. Missing types throw
@@ -192,6 +194,27 @@ public class JsonCodec
     public boolean getEmbedServiceDefinitions()
     {
         return innercodec.getEmbedServiceDefinitions();
+    }
+
+    /**
+     * Uses the {@code $robotraconteur-robdef} of decoded documents for types the codec does not
+     * have. Default true. Set to false for documents that are not trusted to supply types.
+     *
+     * @param use false to ignore {@code $robotraconteur-robdef} when decoding
+     */
+    public void setUseEmbeddedServiceDefinitions(boolean use)
+    {
+        innercodec.setUseEmbeddedServiceDefinitions(use);
+    }
+
+    /**
+     * Gets whether the service definitions embedded in decoded documents are used.
+     *
+     * @return true if embedded service definitions are used
+     */
+    public boolean getUseEmbeddedServiceDefinitions()
+    {
+        return innercodec.getUseEmbeddedServiceDefinitions();
     }
 
     private MessageElement pack(Object value)

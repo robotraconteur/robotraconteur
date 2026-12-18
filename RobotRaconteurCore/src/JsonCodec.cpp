@@ -49,8 +49,11 @@ class JsonCodec_impl
     int32_t b64_array_length_threshold;
     int32_t indent;
     bool embed_defs;
+    bool use_doc_defs;
 
-    JsonCodec_impl() : use_b64(false), b64_array_length_threshold(-1), indent(-1), embed_defs(false) {}
+    JsonCodec_impl()
+        : use_b64(false), b64_array_length_threshold(-1), indent(-1), embed_defs(false), use_doc_defs(true)
+    {}
 };
 
 namespace
@@ -447,7 +450,13 @@ class JsonCodecContext
         RR_SHARED_PTR<ServiceDefinition> d = TryFindByName(doc_defs, name);
         if (d)
             return d;
-        d = TryFindByName(impl.defs, name);
+        return TryFindKnownServiceDef(name);
+    }
+
+    // A definition added to the codec or registered with the node
+    RR_SHARED_PTR<ServiceDefinition> TryFindKnownServiceDef(const std::string& name) const
+    {
+        RR_SHARED_PTR<ServiceDefinition> d = TryFindByName(impl.defs, name);
         if (d)
             return d;
         if (impl.node)
@@ -2661,11 +2670,12 @@ class JsonCodecContext
     void LoadEmbeddedDefs(const JsonValue& root)
     {
         const JsonValue* r = root.find(ROBDEF_KEY);
-        if (!r)
+        if (!r || !impl.use_doc_defs)
             return;
         PathGuard g(path, ROBDEF_KEY);
         if (!r->is_array())
             Fail("\"$robotraconteur-robdef\" must be an array of strings");
+        std::set<std::string> names;
         for (size_t i = 0; i < r->items.size(); i++)
         {
             PathGuard g2(path, i);
@@ -2680,8 +2690,17 @@ class JsonCodecContext
             {
                 Fail(std::string("invalid service definition: ") + e.what());
             }
-            if (TryFindByName(doc_defs, d->Name))
+            if (!names.insert(d->Name).second)
                 Fail("duplicate service definition \"" + d->Name + "\"");
+            // A document must not change a definition the codec already has: the decoded value would carry the
+            // known type name with the layout of the document. The same definition is used as known.
+            RR_SHARED_PTR<ServiceDefinition> known = TryFindKnownServiceDef(d->Name);
+            if (known)
+            {
+                if (known->ToString() != d->ToString())
+                    Fail("service definition \"" + d->Name + "\" differs from the known definition");
+                continue;
+            }
             doc_defs.push_back(d);
         }
         try
@@ -3512,6 +3531,8 @@ void JsonCodec::SetIndent(int32_t indent) { impl->indent = indent < 0 ? -1 : ind
 int32_t JsonCodec::GetIndent() const { return impl->indent; }
 void JsonCodec::SetEmbedServiceDefinitions(bool embed) { impl->embed_defs = embed; }
 bool JsonCodec::GetEmbedServiceDefinitions() const { return impl->embed_defs; }
+void JsonCodec::SetUseEmbeddedServiceDefinitions(bool use) { impl->use_doc_defs = use; }
+bool JsonCodec::GetUseEmbeddedServiceDefinitions() const { return impl->use_doc_defs; }
 
 // Values
 

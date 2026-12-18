@@ -1038,6 +1038,11 @@ classdef RobotRaconteur
         %     base64_array_length_threshold  write arrays longer than this as
         %                                    $b64value. -1 (default) disables
         %     embed_service_definitions      ignored by JsonEncodeValue
+        %     use_embedded_service_definitions
+        %                                    false to ignore the service
+        %                                    definitions embedded in decoded
+        %                                    documents. true (default) uses
+        %                                    them for types that are not known
         %
         %   Named types must be registered with RobotRaconteur.RegisterServiceType,
         %   or pulled by options.client.
@@ -1104,6 +1109,11 @@ classdef RobotRaconteur
         %   [value, type] = RobotRaconteur.JsonDecodeDocument(json, options) also
         %   sets the options, as for RobotRaconteur.JsonEncodeValue. Use
         %   options.client to find named types pulled by a client.
+        %
+        %   A document may embed the service definitions of types that are not
+        %   known. A document that embeds a different definition with the name of
+        %   a known one is rejected. Set options.use_embedded_service_definitions
+        %   to false to ignore embedded definitions in untrusted documents.
         %
         %   See also RobotRaconteur.JsonEncodeDocument RobotRaconteur.JsonDecodeValue
 			if (nargin < 2)

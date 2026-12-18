@@ -255,6 +255,29 @@ def test_json_errors(node):
         RR.WrappedJsonCodec(node).DecodeValue(1, "double")
 
 
+def test_json_embedded_definition_conflict(node):
+    codec = RR.JsonCodec(node)
+    assert codec.UseEmbeddedServiceDefinitions
+    codec.EmbedServiceDefinitions = True
+    doc = codec.EncodeDocument(5, _ns + ".testenum")
+    # The same definition as the registered one is accepted
+    assert codec.DecodeDocument(doc) == (5, _ns + ".testenum")
+
+    # A document that changes a registered definition is rejected
+    root = json.loads(doc)
+    root["$robotraconteur-robdef"] = [_robdef.replace("    b = 5\n", "    b = 5,\n    c = 7\n")]
+    root["$value"] = 7
+    conflict = json.dumps(root)
+    with pytest.raises(RR.InvalidArgumentException):
+        codec.DecodeDocument(conflict)
+
+    # Ignored when disabled: the registered definition is used
+    codec.UseEmbeddedServiceDefinitions = False
+    assert not codec.UseEmbeddedServiceDefinitions
+    assert codec.DecodeDocument(doc) == (5, _ns + ".testenum")
+    assert codec.DecodeDocument(conflict)[1] == _ns + ".testenum"
+
+
 _pulled_robdef = """service experimental.json_py_pulled
 stdver 0.10
 
