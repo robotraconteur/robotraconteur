@@ -370,7 +370,7 @@ jobs:
         token: ${{ github.token }}
         # vcpkg master with boost-locale CMake 4.5 fix (microsoft/vcpkg#55069); remove after next vcpkg release
         revision: 5ad42ec00d7723dde08c0df0910d9044e54ef032
-    - uses: actions/setup-java@v5
+    - uses: actions/setup-java@v6
       with:
         java-version: 8
         java-package: jdk
@@ -674,7 +674,7 @@ jobs:
         token: ${{ github.token }}
         # vcpkg master with boost-locale CMake 4.5 fix (microsoft/vcpkg#55069); remove after next vcpkg release
         revision: 5ad42ec00d7723dde08c0df0910d9044e54ef032
-    - uses: actions/setup-java@v5
+    - uses: actions/setup-java@v6
       if: ${{ matrix.config.arch == 'x64' }}
       with:
         java-version: 8
