@@ -969,6 +969,38 @@ TEST(JsonCodec, StreamsAndJsonLines)
 
 // ---------------------------------------------------------------- messages
 
+// A map that was not read by this decoder, such as one from a binary message, can hold the same key twice. It was
+// written as an object with a duplicate property name, which the standard and this decoder reject, and of which
+// other JSON parsers keep either the first or the last value
+TEST(JsonCodec, EncodeDuplicateMapKeys)
+{
+    JsonCodec c;
+    for (int same = 0; same < 2; same++)
+    {
+        std::vector<RR_INTRUSIVE_PTR<MessageElement> > v;
+        v.push_back(CreateMessageElement(-1, ScalarToRRArray<double>(1.5)));
+        v.push_back(CreateMessageElement(same ? -1 : 7, ScalarToRRArray<double>(2.0)));
+        RR_INTRUSIVE_PTR<MessageElement> int_map =
+            CreateMessageElement("value", CreateMessageElementNestedElementList(DataTypes_vector_t, "", v));
+        std::vector<RR_INTRUSIVE_PTR<MessageElement> > d;
+        d.push_back(CreateMessageElement("a", ScalarToRRArray<double>(1.5)));
+        d.push_back(CreateMessageElement(same ? "a" : "b", ScalarToRRArray<double>(2.0)));
+        RR_INTRUSIVE_PTR<MessageElement> string_map =
+            CreateMessageElement("value", CreateMessageElementNestedElementList(DataTypes_dictionary_t, "", d));
+        if (same)
+        {
+            EXPECT_THROW(c.EncodeValue(int_map, "double{int32}"), InvalidArgumentException);
+            EXPECT_THROW(c.EncodeValue(string_map, "double{string}"), InvalidArgumentException);
+            EXPECT_THROW(c.EncodeDocument(int_map, "varvalue{int32}"), InvalidArgumentException);
+        }
+        else
+        {
+            EXPECT_EQ("{\"-1\":1.5,\"7\":2.0}", c.EncodeValue(int_map, "double{int32}"));
+            EXPECT_EQ("{\"a\":1.5,\"b\":2.0}", c.EncodeValue(string_map, "double{string}"));
+        }
+    }
+}
+
 TEST(JsonCodec, MessageExample)
 {
     JsonCodec c;

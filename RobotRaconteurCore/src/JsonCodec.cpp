@@ -1638,11 +1638,16 @@ class JsonCodecContext
         }
         case DataTypes_ContainerTypes_map_int32: {
             NestedPtr n = GetNested(el, DataTypes_vector_t);
+            // A map that did not come from this decoder can hold a key twice, which would be written as a
+            // duplicate property name
+            std::set<std::string> keys;
             w.begin_object();
             for (size_t i = 0; i < n->Elements.size(); i++)
             {
                 std::string k = FormatSigned(ElementNumber(n->Elements[i]));
                 PathGuard g(path, k);
+                if (!keys.insert(k).second)
+                    Fail("map has a duplicate key");
                 w.key(k);
                 WriteValue(w, n->Elements[i], *it, NULL);
             }
@@ -1651,11 +1656,14 @@ class JsonCodecContext
         }
         case DataTypes_ContainerTypes_map_string: {
             NestedPtr n = GetNested(el, DataTypes_dictionary_t);
+            std::set<std::string> keys;
             w.begin_object();
             for (size_t i = 0; i < n->Elements.size(); i++)
             {
                 std::string k = ElementName(n->Elements[i]);
                 PathGuard g(path, k);
+                if (!keys.insert(k).second)
+                    Fail("map has a duplicate key");
                 try
                 {
                     w.key(EscapeMapKey(k));
