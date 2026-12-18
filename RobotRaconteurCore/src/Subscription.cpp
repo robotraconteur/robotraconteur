@@ -2170,6 +2170,8 @@ void WireSubscriptionBase::SetOutValueAllBase(const RR_INTRUSIVE_PTR<RRValue>& v
 {
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(node, Subscription, -1, "", membername,
                                             "Setting out value to all connected wires");
+    // Sending encodes a MessageElement in place (string table), so each connection gets its own copy
+    RR_INTRUSIVE_PTR<MessageElement> val_element = RR_DYNAMIC_POINTER_CAST<MessageElement>(val);
     boost::mutex::scoped_lock lock(this_lock);
     BOOST_FOREACH (const RR_SHARED_PTR<detail::WireSubscription_connection>& c,
                    connections | boost::adaptors::map_values)
@@ -2179,7 +2181,14 @@ void WireSubscriptionBase::SetOutValueAllBase(const RR_INTRUSIVE_PTR<RRValue>& v
         {
             try
             {
-                c1->SetOutValueBase(val);
+                if (val_element)
+                {
+                    c1->SetOutValueBase(ShallowCopyMessageElement(val_element));
+                }
+                else
+                {
+                    c1->SetOutValueBase(val);
+                }
             }
             catch (std::exception& exp)
             {
@@ -2813,6 +2822,8 @@ void PipeSubscriptionBase::AsyncSendPacketAllBase(const RR_INTRUSIVE_PTR<RRValue
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(node, Subscription, -1, "", membername,
                                             "Sending packet to all connected pipe endpoints");
 
+    // Sending encodes a MessageElement in place (string table), so each connection gets its own copy
+    RR_INTRUSIVE_PTR<MessageElement> packet_element = RR_DYNAMIC_POINTER_CAST<MessageElement>(packet);
     boost::mutex::scoped_lock lock(this_lock);
     BOOST_FOREACH (const RR_SHARED_PTR<detail::PipeSubscription_connection>& c,
                    connections | boost::adaptors::map_values)
@@ -2821,7 +2832,14 @@ void PipeSubscriptionBase::AsyncSendPacketAllBase(const RR_INTRUSIVE_PTR<RRValue
         {
             if (c->DoSendPacket())
             {
-                c->AsyncSendPacket(packet);
+                if (packet_element)
+                {
+                    c->AsyncSendPacket(ShallowCopyMessageElement(packet_element));
+                }
+                else
+                {
+                    c->AsyncSendPacket(packet);
+                }
             }
         }
         catch (std::exception& exp)

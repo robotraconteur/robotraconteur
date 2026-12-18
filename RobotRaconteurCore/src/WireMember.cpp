@@ -1368,7 +1368,15 @@ void WireBroadcasterBase::ConnectionConnectedBase(const RR_SHARED_PTR<WireConnec
     if (out_value_valid &&
         !detail::WireConnectionBase_IsValueExpired(node, out_value_lasttime_local, out_value_lifespan))
     {
-        ep->SetOutValueBase(out_value);
+        if (!copy_element)
+        {
+            ep->SetOutValueBase(out_value);
+        }
+        else
+        {
+            // Sending encodes the element in place (string table), so send a copy and keep out_value intact
+            ep->SetOutValueBase(ShallowCopyMessageElement(rr_cast<MessageElement>(out_value)));
+        }
     }
 
     connected_wires.push_back(c);
