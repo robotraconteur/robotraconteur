@@ -1072,9 +1072,11 @@ void ManagedTransportControl::BeginStreamOp(
     streamop_callback = callback;
     streamop_timer = RR_SHARED_PTR<boost::asio::deadline_timer>(
         new boost::asio::deadline_timer(_io_context, boost::posix_time::milliseconds(10000)));
-    RR_WEAK_PTR<ASIOStreamBaseTransport> t = RR_STATIC_POINTER_CAST<ASIOStreamBaseTransport>(shared_from_this());
+    // Same as ASIOStreamBaseTransport::BeginStreamOp(): Shutdown() must take streamop_lock to cancel the timer, and
+    // the bound shared_ptr keeps the lock alive for the shutdown listener
+    RR_SHARED_PTR<ASIOStreamBaseTransport> t = RR_STATIC_POINTER_CAST<ASIOStreamBaseTransport>(shared_from_this());
     RobotRaconteurNode::asio_async_wait(
-        node, streamop_timer,
+        node, streamop_timer, streamop_lock,
         boost::bind(&ASIOStreamBaseTransport::StreamOp_timercallback, t, boost::asio::placeholders::error));
     streamop_waiting = true;
 
