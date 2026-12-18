@@ -1217,3 +1217,36 @@ TEST(RobDef, ModifierParametersNotExponential)
     std::vector<ServiceDefinitionParseException> warnings;
     EXPECT_NO_THROW(VerifyServiceDefinitions(defs, warnings));
 }
+
+TEST(RobDef, UnreliableModifierOptionsCheckedOnce)
+{
+    // Each unreliable modifier of a pipe compiled a regex for and matched every option of its object, and gave a
+    // warning for each matching option: M modifiers and N options took M*N regexes and M*N warnings. A member has
+    // at most 32 modifiers, so use the most
+    std::stringstream ss;
+    ss << "service example.unreliableoptions\n\nobject O\n";
+    for (int i = 0; i < 300; i++)
+    {
+        ss << "option pipe p unreliable\n";
+    }
+    ss << "pipe double p [";
+    for (int i = 0; i < 32; i++)
+    {
+        ss << (i ? "," : "") << "unreliable";
+    }
+    ss << "]\nend\n";
+    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+    def->FromString(ss.str());
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+    defs.push_back(def);
+    std::vector<ServiceDefinitionParseException> warnings;
+    ASSERT_NO_THROW(VerifyServiceDefinitions(defs, warnings));
+    size_t combination_warnings = 0;
+    for (size_t i = 0; i < warnings.size(); i++)
+    {
+        if (warnings[i].ShortMessage == "Invalid member modifier combination: [unreliable]")
+            combination_warnings++;
+    }
+    // One for each matching option, and one for each repeated modifier
+    EXPECT_EQ(combination_warnings, 300u + 31u);
+}

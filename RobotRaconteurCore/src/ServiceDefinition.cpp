@@ -3867,12 +3867,14 @@ void VerifyModifiers(const RR_SHARED_PTR<MemberDefinition>& m, bool readwrite, b
         {
             if (s == "unreliable")
             {
+                // The options are checked for the first unreliable modifier only, the others are already
+                // reported as repeated. Checking them for each took time and warnings quadratic in their number
                 RR_SHARED_PTR<ServiceEntryDefinition> obj = m->ServiceEntry.lock();
-                if (obj)
+                if (obj && !unreliable_found)
                 {
+                    boost::regex r("^[ \\t]*pipe[ \\t]+" + m->Name + "[ \\t]+unreliable[ \\t]*$");
                     BOOST_FOREACH (const std::string& o, obj->Options)
                     {
-                        boost::regex r("^[ \\t]*pipe[ \\t]+" + m->Name + "[ \\t]+unreliable[ \\t]*$");
                         if (boost::regex_match(o, r))
                         {
                             warnings.push_back(ServiceDefinitionParseException(
