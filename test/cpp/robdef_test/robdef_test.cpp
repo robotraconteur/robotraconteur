@@ -1,4 +1,6 @@
 
+#include <boost/date_time/posix_time/posix_time.hpp>
+#include <boost/lexical_cast.hpp>
 #include <boost/shared_array.hpp>
 
 #include <gtest/gtest.h>
@@ -790,24 +792,36 @@ TEST(RobDef, MemberParseInfoKeptAndTypeLineIsTypeText)
 
 TEST(RobDef, VerifyUniqueNamesLargeDefinition)
 {
-    // The uniqueness checks compared every name with every other name
-    std::stringstream ss;
-    ss << "service example.uniquenames\n\nstdver 0.10\n\nenum E\n";
-    for (int i = 0; i < 200000; i++)
+    // The uniqueness checks compared every name with every other name. The service definition limits now reject
+    // the 200000 enum values and 100000 properties this test used, so it checks the largest blocks that are accepted
+    // and that the large definition is rejected
+    for (int large = 0; large < 2; large++)
     {
-        ss << "v" << i << " = " << i << ",\n";
+        std::stringstream ss;
+        ss << "service example.uniquenames\n\nstdver 0.10\n\nenum E\n";
+        for (int i = 0; i < (large ? 200000 : 511); i++)
+        {
+            ss << "v" << i << " = " << i << ",\n";
+        }
+        ss << "vlast = -1\nend\n\nobject O\n";
+        for (int i = 0; i < (large ? 100000 : 512); i++)
+        {
+            ss << "property double p" << i << "\n";
+        }
+        ss << "end\n";
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        ASSERT_NO_THROW(def->FromString(ss.str()));
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        if (large)
+        {
+            EXPECT_THROW(VerifyServiceDefinitions(defs), ServiceDefinitionVerifyException);
+        }
+        else
+        {
+            EXPECT_NO_THROW(VerifyServiceDefinitions(defs));
+        }
     }
-    ss << "vlast = -1\nend\n\nobject O\n";
-    for (int i = 0; i < 100000; i++)
-    {
-        ss << "property double p" << i << "\n";
-    }
-    ss << "end\n";
-    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
-    ASSERT_NO_THROW(def->FromString(ss.str()));
-    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
-    defs.push_back(def);
-    EXPECT_NO_THROW(VerifyServiceDefinitions(defs));
 }
 
 TEST(RobDef, VerifyUniqueNamesStillChecked)
@@ -1008,4 +1022,124 @@ TEST(RobDef, VerifyNamedArrayChainNotExponential)
     EXPECT_NO_THROW(c = GetNamedArrayElementTypeAndCount(def->NamedArrays.at(29), defs));
     EXPECT_EQ(c.get<0>(), DataTypes_double_t);
     EXPECT_EQ(c.get<1>(), static_cast<size_t>(1) << 29);
+}
+
+static void RobDefTest_VerifyText(const std::string& text)
+{
+    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+    def->FromString(text);
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+    defs.push_back(def);
+    VerifyServiceDefinitions(defs);
+}
+
+static std::string RobDefTest_LimitsText(int structs, int fields, int enum_values)
+{
+    std::stringstream ss;
+    ss << "service example.limits\n\nstdver 0.10\n\n";
+    if (enum_values > 0)
+    {
+        ss << "enum E\n";
+        for (int i = 0; i < enum_values; i++)
+            ss << (i ? ",\n" : "") << "v" << i << (i ? "" : " = 0");
+        ss << "\nend\n";
+    }
+    for (int s = 0; s < structs; s++)
+    {
+        ss << "struct s" << s << "\n";
+        for (int i = 0; i < fields; i++)
+            ss << "field double f" << i << "\n";
+        ss << "end\n";
+    }
+    return ss.str();
+}
+
+TEST(RobDef, VerifyServiceDefinitionLimits)
+{
+    // Limits from the Service Definition Standard: 128 imports, 256 declarations, 512 elements in a block, 2048
+    // fields, members and parameters in a definition, and 1024 definitions verified together
+    EXPECT_NO_THROW(RobDefTest_VerifyText(RobDefTest_LimitsText(255, 1, 1)));
+    EXPECT_THROW(RobDefTest_VerifyText(RobDefTest_LimitsText(256, 1, 1)), ServiceDefinitionVerifyException);
+
+    EXPECT_NO_THROW(RobDefTest_VerifyText(RobDefTest_LimitsText(1, 512, 512)));
+    EXPECT_THROW(RobDefTest_VerifyText(RobDefTest_LimitsText(1, 513, 0)), ServiceDefinitionVerifyException);
+    EXPECT_THROW(RobDefTest_VerifyText(RobDefTest_LimitsText(1, 1, 513)), ServiceDefinitionVerifyException);
+
+    EXPECT_NO_THROW(RobDefTest_VerifyText(RobDefTest_LimitsText(4, 512, 0)));
+    EXPECT_THROW(RobDefTest_VerifyText(RobDefTest_LimitsText(4, 512, 0) + "struct t\nfield double a\nend\n"),
+                 ServiceDefinitionVerifyException);
+    // Parameters count too: 2047 fields and a function, alone (2048) or with two parameters (2050)
+    std::stringstream fields;
+    fields << "struct t\n";
+    for (int i = 0; i < 511; i++)
+        fields << "field double f" << i << "\n";
+    fields << "end\n";
+    std::string base = RobDefTest_LimitsText(3, 512, 0) + fields.str();
+    EXPECT_NO_THROW(RobDefTest_VerifyText(base + "object o\nfunction void f()\nend\n"));
+    EXPECT_THROW(RobDefTest_VerifyText(base + "object o\nfunction void f(double a, double b)\nend\n"),
+                 ServiceDefinitionVerifyException);
+
+    // 128 imports
+    for (int n = 128; n <= 129; n++)
+    {
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > idefs;
+        std::stringstream main;
+        main << "service example.importer\n\nstdver 0.10\n\n";
+        for (int i = 0; i < n; i++)
+        {
+            RR_SHARED_PTR<ServiceDefinition> d = RR_MAKE_SHARED<ServiceDefinition>();
+            d->FromString("service example.imported" + boost::lexical_cast<std::string>(i) + "\n\nstdver 0.10\n");
+            idefs.push_back(d);
+            main << "import example.imported" << i << "\n";
+        }
+        RR_SHARED_PTR<ServiceDefinition> m = RR_MAKE_SHARED<ServiceDefinition>();
+        m->FromString(main.str());
+        idefs.push_back(m);
+        if (n == 128)
+        {
+            EXPECT_NO_THROW(VerifyServiceDefinitions(idefs));
+        }
+        else
+        {
+            try
+            {
+                VerifyServiceDefinitions(idefs);
+                ADD_FAILURE() << "129 imports were accepted";
+            }
+            catch (ServiceDefinitionVerifyException& e)
+            {
+                EXPECT_NE(std::string(e.what()).find("imports"), std::string::npos) << e.what();
+            }
+        }
+    }
+
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+    for (int i = 0; i < 1025; i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> d = RR_MAKE_SHARED<ServiceDefinition>();
+        d->FromString("service example.limits" + boost::lexical_cast<std::string>(i) + "\n\nstdver 0.10\n");
+        defs.push_back(d);
+    }
+    EXPECT_THROW(VerifyServiceDefinitions(defs), ServiceDefinitionVerifyException);
+    defs.pop_back();
+    EXPECT_NO_THROW(VerifyServiceDefinitions(defs));
+
+    // The resolving cost these limits bound: N structs and N fields that name the last one took N^2 steps. Over the
+    // limits, such a definition is now rejected before any field is resolved
+    std::stringstream ss;
+    ss << "service example.namedlookup\n\nstdver 0.10\n\n";
+    for (int i = 0; i < 120000; i++)
+        ss << "struct s" << i << "\nfield double a\nend\n";
+    ss << "struct big\n";
+    for (int i = 0; i < 120000; i++)
+        ss << "field s119999 f" << i << "\n";
+    ss << "end\n";
+    RR_SHARED_PTR<ServiceDefinition> big = RR_MAKE_SHARED<ServiceDefinition>();
+    ASSERT_NO_THROW(big->FromString(ss.str()));
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > bigdefs;
+    bigdefs.push_back(big);
+    boost::posix_time::ptime start = boost::posix_time::microsec_clock::universal_time();
+    EXPECT_THROW(VerifyServiceDefinitions(bigdefs), ServiceDefinitionVerifyException);
+    double elapsed = (boost::posix_time::microsec_clock::universal_time() - start).total_milliseconds() / 1000.0;
+    EXPECT_LT(elapsed, 2.0);
 }

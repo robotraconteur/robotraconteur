@@ -1159,13 +1159,14 @@ std::string ChainDocument(int kind, size_t n, bool cycle, size_t chain = 0, bool
 
 // Verifying a chain of N namedarrays, pods, imports or struct constants walked the rest of the chain from each of
 // its entries, and copied the set of parent names at each level: time cubic and memory quadratic in N. A 58 kB
-// document with 1600 namedarrays took 28 seconds to decode
+// document with 1600 namedarrays took 28 seconds to decode. The service definition limits now reject 1600 entries,
+// so the test uses the most that are accepted
 TEST(JsonCodec, EmbeddedServiceDefinitionChains)
 {
     for (int kind = 0; kind < 4; kind++)
     {
-        // 25 chains of 64 entries, the longest chain that is accepted
-        std::string doc = ChainDocument(kind, 1600, false, 64);
+        // 3 chains of 64 entries, the longest chain that is accepted
+        std::string doc = ChainDocument(kind, 192, false, 64);
         JsonCodec codec;
         std::string type;
         std::clock_t t0 = std::clock();
@@ -1209,8 +1210,9 @@ TEST(JsonCodec, EmbeddedServiceDefinitionNestingDepth)
             JsonCodec codec;
             std::string type;
             EXPECT_NO_THROW(codec.DecodeDocument(ChainDocument(kind, 64, false, 0, reverse != 0), type));
-            // An object implements all the later ones, which makes a long chain of objects a large document
-            size_t lengths[] = {65, kind == 4 ? 200U : 3000U};
+            // An object implements all the later ones, which makes a long chain of objects a large document. The
+            // service definition limits allow at most 256 declarations
+            size_t lengths[] = {65, 200};
             for (size_t i = 0; i < 2; i++)
             {
                 try
@@ -1223,7 +1225,74 @@ TEST(JsonCodec, EmbeddedServiceDefinitionNestingDepth)
                     EXPECT_NE(std::string::npos, std::string(e.what()).find("nested too deep")) << e.what();
                 }
             }
+            if (kind != 4)
+            {
+                // Longer chains are rejected by the limits before they are walked
+                EXPECT_THROW(codec.DecodeDocument(ChainDocument(kind, 3000, false, 0, reverse != 0), type),
+                             InvalidArgumentException);
+            }
         }
+    }
+}
+
+// A document with two embedded service definitions and a double value
+static std::string TwoRobdefDocument(const std::string& robdef1, const std::string& robdef2)
+{
+    std::ostringstream doc;
+    doc << "{\"$type\":\"double\",\"$robotraconteur-robdef\":[";
+    json::WriteJsonString(doc, robdef1.data(), robdef1.size());
+    doc << ",";
+    json::WriteJsonString(doc, robdef2.data(), robdef2.size());
+    doc << "],\"$value\":1}";
+    return doc.str();
+}
+
+// Verifying a using statement collected all the names of the imported definition again each time: 20000 usings
+// of 20000 structs, a 1 MB document, took 10 seconds. A document of 80000 usings and structs is about 6 MB. The
+// service definition limits now reject it before the usings are verified; 255 usings of 256 structs are accepted
+static std::string ManyUsingDocument(size_t n)
+{
+    std::string a = "service experimental.manyusing1\nstdver 0.10\n";
+    std::string b = "service experimental.manyusing2\nstdver 0.10\nimport experimental.manyusing1\n";
+    for (size_t i = 0; i < n; i++)
+    {
+        std::string num = boost::lexical_cast<std::string>(i);
+        a += "struct s" + num + "\nfield double a\nend\n";
+        if (i + 1 < n)
+            b += "using experimental.manyusing1.s" + num + "\n";
+    }
+    b += "struct t\nfield s7 a\nend\n";
+    return TwoRobdefDocument(a, b);
+}
+
+TEST(JsonCodec, EmbeddedServiceDefinitionManyUsing)
+{
+    const std::string head2 = "service experimental.manyusing2\nstdver 0.10\nimport experimental.manyusing1\n";
+    JsonCodec codec;
+    std::string type;
+    EXPECT_NO_THROW(codec.DecodeDocument(ManyUsingDocument(256), type));
+
+    std::string doc = ManyUsingDocument(80000);
+    std::clock_t t0 = std::clock();
+    EXPECT_THROW(codec.DecodeDocument(doc, type), InvalidArgumentException);
+    double seconds = static_cast<double>(std::clock() - t0) / CLOCKS_PER_SEC;
+    // About 75 seconds before the using fix, in a Release build
+    EXPECT_LT(seconds, 20.0) << "document of " << doc.size() << " bytes";
+
+    // A using of a name that the imported definition does not have, or of a definition that is not imported, is
+    // still rejected
+    const std::string small1 = "service experimental.manyusing1\nstdver 0.10\nstruct s1\nfield double a\nend\n";
+    const std::string tail2 = "struct t\nfield double a\nend\n";
+    EXPECT_NO_THROW(
+        codec.DecodeDocument(TwoRobdefDocument(small1, head2 + "using experimental.manyusing1.s1\n" + tail2), type));
+    const char* bad[] = {"using experimental.manyusing1.nosuch\n", "using experimental.manyusing3.s1\n"};
+    for (size_t i = 0; i < 2; i++)
+    {
+        EXPECT_THROW(
+            codec.DecodeDocument(
+                TwoRobdefDocument(small1, head2 + "using experimental.manyusing1.s1\n" + bad[i] + tail2), type),
+            InvalidArgumentException)
+            << bad[i];
     }
 }
 

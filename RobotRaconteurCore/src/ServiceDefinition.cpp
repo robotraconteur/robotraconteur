@@ -4919,9 +4919,106 @@ void VerifyImports(const RR_SHARED_PTR<ServiceDefinition>& def,
     rrimports c = get_imports(def, defs, parent_defs, &checked_defs);
 }
 
+// Limits from the Service Definition Standard (Limits), far larger than any practical service definition needs. Some
+// checks scan the entries of a service definition for each field, member or parameter that names one, so without them
+// a definition received from another node could take minutes to verify
+static const size_t ServiceDefinition_MaxDefinitions = 1024;
+static const size_t ServiceDefinition_MaxImports = 128;
+static const size_t ServiceDefinition_MaxDeclarations = 256;
+static const size_t ServiceDefinition_MaxBlockElements = 512;
+static const size_t ServiceDefinition_MaxMembersAndParameters = 2048;
+
+static size_t VerifyServiceDefinitionLimits_Parameters(const RR_SHARED_PTR<MemberDefinition>& m)
+{
+    RR_SHARED_PTR<FunctionDefinition> f = RR_DYNAMIC_POINTER_CAST<FunctionDefinition>(m);
+    if (f)
+        return f->Parameters.size();
+    RR_SHARED_PTR<EventDefinition> e = RR_DYNAMIC_POINTER_CAST<EventDefinition>(m);
+    if (e)
+        return e->Parameters.size();
+    RR_SHARED_PTR<CallbackDefinition> c = RR_DYNAMIC_POINTER_CAST<CallbackDefinition>(m);
+    if (c)
+        return c->Parameters.size();
+    return 0;
+}
+
+static void VerifyServiceDefinitionLimits_Entries(const std::vector<RR_SHARED_PTR<ServiceEntryDefinition> >& entries,
+                                                  size_t& members_and_parameters)
+{
+    BOOST_FOREACH (const RR_SHARED_PTR<ServiceEntryDefinition>& e, entries)
+    {
+        if (e->Members.size() + e->Constants.size() > ServiceDefinition_MaxBlockElements)
+        {
+            throw ServiceDefinitionVerifyException(
+                "\"" + e->Name + "\" has more than " +
+                    boost::lexical_cast<std::string>(ServiceDefinition_MaxBlockElements) +
+                    " fields, members and constants",
+                e->ParseInfo);
+        }
+        BOOST_FOREACH (const RR_SHARED_PTR<MemberDefinition>& m, e->Members)
+        {
+            members_and_parameters += 1 + VerifyServiceDefinitionLimits_Parameters(m);
+        }
+    }
+}
+
+static void VerifyServiceDefinitionLimits(const std::vector<RR_SHARED_PTR<ServiceDefinition> >& defs)
+{
+    if (defs.size() > ServiceDefinition_MaxDefinitions)
+    {
+        throw ServiceDefinitionVerifyException("More than " +
+                                               boost::lexical_cast<std::string>(ServiceDefinition_MaxDefinitions) +
+                                               " service definitions to verify together");
+    }
+    BOOST_FOREACH (const RR_SHARED_PTR<ServiceDefinition>& def, defs)
+    {
+        if (def->Imports.size() > ServiceDefinition_MaxImports)
+        {
+            throw ServiceDefinitionVerifyException("Service definition " + def->Name + " has more than " +
+                                                       boost::lexical_cast<std::string>(ServiceDefinition_MaxImports) +
+                                                       " imports",
+                                                   def->ParseInfo);
+        }
+        size_t declarations = def->Using.size() + def->Exceptions.size() + def->Constants.size() + def->Enums.size() +
+                              def->Structures.size() + def->Pods.size() + def->NamedArrays.size() + def->Objects.size();
+        if (declarations > ServiceDefinition_MaxDeclarations)
+        {
+            throw ServiceDefinitionVerifyException(
+                "Service definition " + def->Name + " has more than " +
+                    boost::lexical_cast<std::string>(ServiceDefinition_MaxDeclarations) + " declarations",
+                def->ParseInfo);
+        }
+        BOOST_FOREACH (const RR_SHARED_PTR<EnumDefinition>& e, def->Enums)
+        {
+            if (e->Values.size() > ServiceDefinition_MaxBlockElements)
+            {
+                throw ServiceDefinitionVerifyException(
+                    "\"" + e->Name + "\" has more than " +
+                        boost::lexical_cast<std::string>(ServiceDefinition_MaxBlockElements) + " values",
+                    e->ParseInfo);
+            }
+        }
+        size_t members_and_parameters = 0;
+        VerifyServiceDefinitionLimits_Entries(def->Structures, members_and_parameters);
+        VerifyServiceDefinitionLimits_Entries(def->Pods, members_and_parameters);
+        VerifyServiceDefinitionLimits_Entries(def->NamedArrays, members_and_parameters);
+        VerifyServiceDefinitionLimits_Entries(def->Objects, members_and_parameters);
+        if (members_and_parameters > ServiceDefinition_MaxMembersAndParameters)
+        {
+            throw ServiceDefinitionVerifyException(
+                "Service definition " + def->Name + " has more than " +
+                    boost::lexical_cast<std::string>(ServiceDefinition_MaxMembersAndParameters) +
+                    " fields, members and parameters",
+                def->ParseInfo);
+        }
+    }
+}
+
 ROBOTRACONTEUR_CORE_API void VerifyServiceDefinitions(const std::vector<RR_SHARED_PTR<ServiceDefinition> >& def,
                                                       std::vector<ServiceDefinitionParseException>& warnings)
 {
+    VerifyServiceDefinitionLimits(def);
+
     std::map<std::string, rrimplements> checked_implements;
     std::map<std::string, size_t> checked_imports;
     VerifyStructure_checked checked_structures;
