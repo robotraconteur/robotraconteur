@@ -3160,7 +3160,8 @@ std::string EnumDefinition::ToString()
                 else
                 {
                     std::stringstream ss;
-                    ss << std::hex << -e.Value;
+                    // Negate as int64_t: -INT32_MIN overflows int32_t
+                    ss << std::hex << -static_cast<int64_t>(e.Value);
                     values.push_back(doc + "    " + e.Name + " = -0x" + ss.str());
                 }
             }

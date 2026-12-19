@@ -1,4 +1,5 @@
 
+#include <limits>
 #include <boost/date_time/posix_time/posix_time.hpp>
 #include <boost/lexical_cast.hpp>
 #include <boost/shared_array.hpp>
@@ -527,6 +528,22 @@ TEST(RobDef, OptionBeforeStdver)
         EXPECT_NO_THROW(def2->FromString(def->ToString()));
         EXPECT_EQ(def2->Options.size(), 1u);
     }
+}
+
+TEST(RobDef, EnumMinInt32HexRoundTrip)
+{
+    // The most negative hex enum value is printed by negating it, which must not overflow int32_t
+    std::string def_text = "service test.enummin\n\nenum E\n    a = -0x80000000,\n    b = 0x7fffffff\nend\n";
+    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+    def->FromString(def_text);
+    ASSERT_EQ(def->Enums.size(), 1U);
+    ASSERT_EQ(def->Enums.at(0)->Values.size(), 2U);
+    EXPECT_EQ(def->Enums.at(0)->Values.at(0).Value, (std::numeric_limits<int32_t>::min)());
+    std::string def_str = def->ToString();
+    EXPECT_NE(def_str.find("a = -0x80000000"), std::string::npos);
+    RR_SHARED_PTR<ServiceDefinition> def2 = RR_MAKE_SHARED<ServiceDefinition>();
+    def2->FromString(def_str);
+    EXPECT_EQ(def2->Enums.at(0)->Values.at(0).Value, (std::numeric_limits<int32_t>::min)());
 }
 
 int main(int argc, char* argv[])
