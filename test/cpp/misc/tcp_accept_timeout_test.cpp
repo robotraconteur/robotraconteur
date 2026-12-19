@@ -11,6 +11,9 @@
 
 #include <RobotRaconteur.h>
 
+#include <vector>
+#include <boost/foreach.hpp>
+
 using namespace RobotRaconteur;
 using boost::asio::ip::tcp;
 
@@ -124,6 +127,48 @@ TEST(TcpTransport, AcceptTimeoutDoesNotCloseEstablishedConnection)
     EXPECT_FALSE(w1.done) << "connection closed after the accept stage: " << w1.ec.message();
 
     node->Shutdown();
+}
+
+namespace
+{
+void send_magic_to_sockets(std::vector<RR_SHARED_PTR<tcp::socket> >* sockets)
+{
+    BOOST_FOREACH (RR_SHARED_PTR<tcp::socket>& s, *sockets)
+    {
+        boost::system::error_code ec;
+        boost::asio::write(*s, boost::asio::buffer("RRAC", 4), ec);
+    }
+}
+} // namespace
+
+TEST(TcpTransport, AcceptedSocketsStartDuringNodeShutdown)
+{
+    // Accepted sockets receive their first bytes while the node shuts down. The acceptors cancel their accept
+    // timers on pool threads while the shutdown thread cancels the same timers. Run under ThreadSanitizer to
+    // see the race
+    for (int i = 0; i < 50; i++)
+    {
+        RR_SHARED_PTR<RobotRaconteurNode> node = RR_MAKE_SHARED<RobotRaconteurNode>();
+        node->Init();
+        RR_SHARED_PTR<TcpTransport> t = RR_MAKE_SHARED<TcpTransport>(node);
+        node->RegisterTransport(t);
+        t->StartServer(0);
+        uint16_t port = boost::numeric_cast<uint16_t>(t->GetListenPort());
+
+        RR_BOOST_ASIO_IO_CONTEXT ioc;
+        tcp::endpoint ep(boost::asio::ip::address_v4::loopback(), port);
+        std::vector<RR_SHARED_PTR<tcp::socket> > sockets;
+        for (int j = 0; j < 64; j++)
+        {
+            RR_SHARED_PTR<tcp::socket> s(new tcp::socket(ioc));
+            s->connect(ep);
+            sockets.push_back(s);
+        }
+        boost::this_thread::sleep(boost::posix_time::milliseconds(50));
+        boost::thread sender(boost::bind(&send_magic_to_sockets, &sockets));
+        node->Shutdown();
+        sender.join();
+    }
 }
 
 namespace

@@ -1175,7 +1175,8 @@ void TcpAcceptor::AcceptSocket(
         accept_timer.reset(new boost::asio::deadline_timer(parent->GetNode()->GetThreadPool()->get_io_context()));
         // NOLINTEND(cppcoreguidelines-owning-memory)
         accept_timer->expires_from_now(boost::posix_time::milliseconds(parent->GetDefaultReceiveTimeout()));
-        RobotRaconteurNode::asio_async_wait(node, accept_timer,
+        // AcceptSocketDone() cancels the timer under accept_timer_lock, so node shutdown must take it too
+        RobotRaconteurNode::asio_async_wait(node, accept_timer, accept_timer_lock,
                                             boost::bind(&TcpAcceptor::AcceptSocketTimeout, shared_from_this(),
                                                         boost::asio::placeholders::error,
                                                         RR_WEAK_PTR<boost::asio::ip::tcp::socket>(socket)));

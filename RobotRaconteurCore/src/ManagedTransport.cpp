@@ -3125,7 +3125,8 @@ void ManagedTransportImpl::Inbound_Start(const RR_SHARED_PTR<InboundState>& stat
         // Close() or a lost broker link may have cleaned the state up as soon as it was listed
         if (!state->done)
         {
-            started = RobotRaconteurNode::asio_async_wait(node, state->timer,
+            // Inbound_Cleanup() cancels the timer under state->lock, so node shutdown must take it too
+            started = RobotRaconteurNode::asio_async_wait(node, state->timer, state->lock,
                                                           boost::bind(&ManagedTransportImpl::Inbound_Timeout,
                                                                       shared_from_this(),
                                                                       boost::asio::placeholders::error, state));
