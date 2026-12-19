@@ -666,9 +666,67 @@ TEST(JsonCodec, DimensionsOverflow)
     c2.AddServiceDefinition(d);
     ExpectDecodeFails(c2, "experimental.json_overflow.bigpod", "{\"a\":[]}");
     ExpectDecodeFails(c2, "experimental.json_overflow.bigpod", "{\"a\":{\"$b64value\":\"\"}}");
+
+    // A namedarray of 1 + (2^63 - 1) = 2^63 elements, embedded in an untrusted document. 2^63 - 1 is
+    // 649657 * 92737 * 153092023, built from nested fixed arrays. Two of them are 2^64, which wraps to zero: the
+    // buffer must not be allocated and field a written into it before b fails
+    std::string big_robdef = "service experimental.json_overflow2\\n\\nstdver 0.10\\n\\n"
+                             "namedarray m1\\n    field double[649657] v\\nend\\n\\n"
+                             "namedarray m2\\n    field m1[92737] v\\nend\\n\\n"
+                             "namedarray m3\\n    field m2[153092023] v\\nend\\n\\n"
+                             "namedarray bignamed\\n    field double a\\n    field m3 b\\nend\\n";
+    std::string big_doc = "{\"$robotraconteur-robdef\":[\"" + big_robdef +
+                          "\"],\"$type\":\"experimental.json_overflow2.bignamed[]\","
+                          "\"$value\":[{\"a\":1,\"b\":{\"v\":[]}},{\"a\":2,\"b\":{\"v\":[]}}]}";
+    JsonCodec c3;
+    std::string big_type;
+    try
+    {
+        c3.DecodeDocument(big_doc, big_type);
+        ADD_FAILURE() << "namedarray element count overflow was not detected";
+    }
+    catch (InvalidArgumentException& e)
+    {
+        // Not the later failure of field b, which comes after a has been written. Where size_t is 32 bits the
+        // definition itself is rejected first, because m2 does not fit
+        std::string what = e.what();
+        EXPECT_TRUE(what.find("namedarray array element count exceeds") != std::string::npos ||
+                    what.find("namedarray too large") != std::string::npos)
+            << what;
+    }
+
+    // 100000001 elements is below the limit, but the short document can't hold them: fail before allocating 800 MB
+    std::string long_robdef = "service experimental.json_overflow3\\n\\nstdver 0.10\\n\\n"
+                              "namedarray longnamed\\n    field double a\\n    field double[100000000] b\\nend\\n";
+    std::string long_doc = "{\"$robotraconteur-robdef\":[\"" + long_robdef +
+                           "\"],\"$type\":\"experimental.json_overflow3.longnamed\",\"$value\":{\"a\":1,\"b\":[]}}";
+    try
+    {
+        c3.DecodeDocument(long_doc, big_type);
+        ADD_FAILURE() << "namedarray longer than the document was not detected";
+    }
+    catch (InvalidArgumentException& e)
+    {
+        EXPECT_NE(std::string::npos, std::string(e.what()).find("exceeds the length of the JSON text")) << e.what();
+    }
 }
 
 // ---------------------------------------------------------------- documents
+
+// The byte size of one namedarray element must not wrap when a $b64value is read
+TEST(JsonCodec, NamedArrayBase64SizeOverflow)
+{
+    // 2^30 * 2^30 * 2 = 2^61 elements of 8 bytes
+    const std::string robdef = "service experimental.json_b64overflow\\n\\nstdver 0.10\\n\\n"
+                               "namedarray m1\\n    field double[1073741824] v\\nend\\n"
+                               "namedarray m2\\n    field m1[1073741824] v\\nend\\n"
+                               "namedarray m3\\n    field m2[2] v\\nend\\n";
+    const std::string head = "{\"$robotraconteur-robdef\":[\"" + robdef + "\"],\"$b64value\":\"\",\"$type\":\"";
+    JsonCodec c;
+    std::string type;
+    EXPECT_THROW(c.DecodeDocument(head + "experimental.json_b64overflow.m3\"}", type), InvalidArgumentException);
+    EXPECT_THROW(c.DecodeDocument(head + "experimental.json_b64overflow.m3[]\"}", type), InvalidArgumentException);
+}
 
 TEST(JsonCodec, Documents)
 {
@@ -752,6 +810,274 @@ TEST(JsonCodec, EmbeddedServiceDefinitions)
     EXPECT_NO_THROW(c2.DecodeDocument(doc3, type));
 }
 
+// A document that states type experimental.json_conflict.s and embeds robdef
+static std::string ConflictDocument(const std::string& robdef, const std::string& value)
+{
+    std::string q;
+    for (size_t i = 0; i < robdef.size(); i++)
+    {
+        if (robdef[i] == '\n')
+            q += "\\n";
+        else if (robdef[i] == '"' || robdef[i] == '\\')
+            q += std::string("\\") + robdef[i];
+        else
+            q += robdef[i];
+    }
+    return "{\"$robotraconteur-robdef\":[\"" + q +
+           "\"],\"$type\":\"experimental.json_conflict.s\",\"$value\":" + value + "}";
+}
+
+TEST(JsonCodec, EmbeddedServiceDefinitionConflicts)
+{
+    const std::string known_text = "service experimental.json_conflict\n\nstdver 0.10\n\n"
+                                   "struct s\n    field double x\nend\n";
+    const std::string other_text = "service experimental.json_conflict\n\nstdver 0.10\n\n"
+                                   "struct s\n    field string x\nend\n";
+    RR_SHARED_PTR<ServiceDefinition> known = RR_MAKE_SHARED<ServiceDefinition>();
+    known->FromString(known_text);
+    std::string type;
+
+    JsonCodec c;
+    EXPECT_TRUE(c.GetUseEmbeddedServiceDefinitions());
+    c.AddServiceDefinition(known);
+
+    // The same definition, in another layout, is accepted
+    EXPECT_NO_THROW(c.DecodeDocument(ConflictDocument(known_text, "{\"x\":1}"), type));
+    EXPECT_NO_THROW(c.DecodeDocument(ConflictDocument(known->ToString(), "{\"x\":1}"), type));
+    EXPECT_EQ("experimental.json_conflict.s", type);
+
+    // A different definition with the name of a known one is rejected, also when it would decode
+    try
+    {
+        c.DecodeDocument(ConflictDocument(other_text, "{\"x\":\"a\"}"), type);
+        ADD_FAILURE() << "conflicting embedded service definition was accepted";
+    }
+    catch (InvalidArgumentException& e)
+    {
+        EXPECT_NE(std::string::npos, std::string(e.what()).find("differs from the known definition")) << e.what();
+    }
+
+    // Without other definitions, the embedded one is used
+    JsonCodec c2;
+    EXPECT_NO_THROW(c2.DecodeDocument(ConflictDocument(other_text, "{\"x\":\"a\"}"), type));
+
+    // Ignored when disabled: the type is not found, or the known definition is used
+    c2.SetUseEmbeddedServiceDefinitions(false);
+    EXPECT_FALSE(c2.GetUseEmbeddedServiceDefinitions());
+    EXPECT_THROW(c2.DecodeDocument(ConflictDocument(other_text, "{\"x\":\"a\"}"), type), ServiceDefinitionException);
+    c.SetUseEmbeddedServiceDefinitions(false);
+    EXPECT_NO_THROW(c.DecodeDocument(ConflictDocument(other_text, "{\"x\":1}"), type));
+    EXPECT_THROW(c.DecodeDocument(ConflictDocument(other_text, "{\"x\":\"a\"}"), type), InvalidArgumentException);
+
+    // Copies keep the setting
+    JsonCodec c3(c);
+    EXPECT_FALSE(c3.GetUseEmbeddedServiceDefinitions());
+}
+
+// A document with one embedded service definition. body is the "$value" or "$b64value" property
+static std::string RobdefDocument(const std::string& robdef, const std::string& type, const std::string& body)
+{
+    std::ostringstream doc;
+    doc << "{\"$robotraconteur-robdef\":[";
+    json::WriteJsonString(doc, robdef.data(), robdef.size());
+    doc << "],\"$type\":\"" << type << "\"," << body << "}";
+    return doc.str();
+}
+
+namespace
+{
+// A service type that only has a definition, to register a definition with a node
+class DefinitionOnlyFactory : public ServiceFactory
+{
+  public:
+    DefinitionOnlyFactory(const std::string& name, const std::string& def) : name(name), def(def) {}
+    std::string GetServiceName() RR_OVERRIDE { return name; }
+    std::string DefString() RR_OVERRIDE { return def; }
+    RR_SHARED_PTR<StructureStub> FindStructureStub(boost::string_ref s) RR_OVERRIDE
+    {
+        RR_UNUSED(s);
+        throw ServiceException("not implemented");
+    }
+    RR_INTRUSIVE_PTR<MessageElementNestedElementList> PackStructure(const RR_INTRUSIVE_PTR<RRStructure>& s) RR_OVERRIDE
+    {
+        RR_UNUSED(s);
+        throw ServiceException("not implemented");
+    }
+    RR_INTRUSIVE_PTR<RRValue> UnpackStructure(const RR_INTRUSIVE_PTR<MessageElementNestedElementList>& s) RR_OVERRIDE
+    {
+        RR_UNUSED(s);
+        throw ServiceException("not implemented");
+    }
+    RR_INTRUSIVE_PTR<MessageElementNestedElementList> PackPodArray(const RR_INTRUSIVE_PTR<RRPodBaseArray>& s)
+        RR_OVERRIDE
+    {
+        RR_UNUSED(s);
+        throw ServiceException("not implemented");
+    }
+    RR_INTRUSIVE_PTR<RRPodBaseArray> UnpackPodArray(const RR_INTRUSIVE_PTR<MessageElementNestedElementList>& s)
+        RR_OVERRIDE
+    {
+        RR_UNUSED(s);
+        throw ServiceException("not implemented");
+    }
+    RR_INTRUSIVE_PTR<MessageElementNestedElementList> PackPodMultiDimArray(
+        const RR_INTRUSIVE_PTR<RRPodBaseMultiDimArray>& s) RR_OVERRIDE
+    {
+        RR_UNUSED(s);
+        throw ServiceException("not implemented");
+    }
+    RR_INTRUSIVE_PTR<RRPodBaseMultiDimArray> UnpackPodMultiDimArray(
+        const RR_INTRUSIVE_PTR<MessageElementNestedElementList>& s) RR_OVERRIDE
+    {
+        RR_UNUSED(s);
+        throw ServiceException("not implemented");
+    }
+    RR_INTRUSIVE_PTR<MessageElementNestedElementList> PackNamedArray(const RR_INTRUSIVE_PTR<RRNamedBaseArray>& s)
+        RR_OVERRIDE
+    {
+        RR_UNUSED(s);
+        throw ServiceException("not implemented");
+    }
+    RR_INTRUSIVE_PTR<RRNamedBaseArray> UnpackNamedArray(const RR_INTRUSIVE_PTR<MessageElementNestedElementList>& s)
+        RR_OVERRIDE
+    {
+        RR_UNUSED(s);
+        throw ServiceException("not implemented");
+    }
+    RR_INTRUSIVE_PTR<MessageElementNestedElementList> PackNamedMultiDimArray(
+        const RR_INTRUSIVE_PTR<RRNamedBaseMultiDimArray>& s) RR_OVERRIDE
+    {
+        RR_UNUSED(s);
+        throw ServiceException("not implemented");
+    }
+    RR_INTRUSIVE_PTR<RRNamedBaseMultiDimArray> UnpackNamedMultiDimArray(
+        const RR_INTRUSIVE_PTR<MessageElementNestedElementList>& s) RR_OVERRIDE
+    {
+        RR_UNUSED(s);
+        throw ServiceException("not implemented");
+    }
+    RR_SHARED_PTR<ServiceStub> CreateStub(boost::string_ref objecttype, boost::string_ref path,
+                                          const RR_SHARED_PTR<ClientContext>& context) RR_OVERRIDE
+    {
+        RR_UNUSED(objecttype);
+        RR_UNUSED(path);
+        RR_UNUSED(context);
+        throw ServiceException("not implemented");
+    }
+    RR_SHARED_PTR<ServiceSkel> CreateSkel(boost::string_ref objecttype, boost::string_ref path,
+                                          const RR_SHARED_PTR<RRObject>& obj,
+                                          const RR_SHARED_PTR<ServerContext>& context) RR_OVERRIDE
+    {
+        RR_UNUSED(objecttype);
+        RR_UNUSED(path);
+        RR_UNUSED(obj);
+        RR_UNUSED(context);
+        throw ServiceException("not implemented");
+    }
+    void DownCastAndThrowException(RobotRaconteurException& exp) RR_OVERRIDE { RR_UNUSED(exp); }
+    RR_SHARED_PTR<RobotRaconteurException> DownCastException(const RR_SHARED_PTR<RobotRaconteurException>& exp)
+        RR_OVERRIDE
+    {
+        return exp;
+    }
+
+  private:
+    std::string name;
+    std::string def;
+};
+} // namespace
+
+// A codec without a node unpacks with the singleton node, but does not search it for known definitions. A value
+// decoded to be unpacked must still not carry the name of one of that node's service types with another layout
+TEST(JsonCodec, EmbeddedServiceDefinitionConflictsWithUnpackNode)
+{
+    const std::string name = "experimental.json_unpack_conflict";
+    const std::string known_text = "service " + name + "\n\nstdver 0.10\n\nstruct s\n    field double x\nend\n";
+    const std::string other_text = "service " + name + "\n\nstdver 0.10\n\nstruct s\n    field string x\nend\n";
+    const std::string known_doc = RobdefDocument(known_text, "double[]", "\"$value\":[1,2]");
+    const std::string other_doc = RobdefDocument(other_text, "double[]", "\"$value\":[1,2]");
+
+    RR_SHARED_PTR<RobotRaconteurNode> node = RobotRaconteurNode::sp();
+    node->RegisterServiceType(RR_MAKE_SHARED<DefinitionOnlyFactory>(name, known_text));
+
+    JsonCodec c;
+    std::string type;
+    // The registered definition itself is accepted
+    RR_INTRUSIVE_PTR<RRArray<double> > a;
+    EXPECT_NO_THROW(a = c.DecodeDocument<RRArray<double> >(known_doc, type));
+    ASSERT_TRUE(a);
+    EXPECT_EQ(2U, a->size());
+    try
+    {
+        c.DecodeDocument<RRArray<double> >(other_doc, type);
+        ADD_FAILURE() << "conflicting embedded service definition was accepted";
+    }
+    catch (InvalidArgumentException& e)
+    {
+        EXPECT_NE(std::string::npos, std::string(e.what()).find("differs from the definition registered")) << e.what();
+    }
+    std::istringstream other_stream(other_doc);
+    EXPECT_THROW(c.DecodeDocument<RRArray<double> >(other_stream, type), InvalidArgumentException);
+
+    // A value that is not unpacked is not checked against the singleton node, which the codec does not use
+    EXPECT_NO_THROW(c.DecodeDocument(other_doc, type));
+
+    node->UnregisterServiceType(name);
+}
+
+// A known definition can import a definition the codec does not have, which a document then embeds. The namedarray
+// element count and the fields that are read must then come from the same definition
+TEST(JsonCodec, NamedArrayImportedDefinitionMismatch)
+{
+    const std::string inner_text = "service experimental.json_inner\n\nstdver 0.10\n\n"
+                                   "namedarray m\n    field double[8] a\nend\n";
+    const std::string outer_text = "service experimental.json_outer\n\nstdver 0.10\n\n"
+                                   "import experimental.json_inner\n\n"
+                                   "namedarray n\n    field experimental.json_inner.m a\n    field double b\nend\n";
+    RR_SHARED_PTR<ServiceDefinition> inner = RR_MAKE_SHARED<ServiceDefinition>();
+    inner->FromString(inner_text);
+    RR_SHARED_PTR<ServiceDefinition> outer = RR_MAKE_SHARED<ServiceDefinition>();
+    outer->FromString(outer_text);
+    // Verifying resolves the field types of outer to inner, as registering the definitions with a node does
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+    defs.push_back(inner);
+    defs.push_back(outer);
+    VerifyServiceDefinitions(defs);
+
+    // The codec is given outer, but not the definition it imports
+    JsonCodec c;
+    c.AddServiceDefinition(outer);
+    std::string type;
+    const std::string type_n = "experimental.json_outer.n";
+
+    // The document embeds another experimental.json_inner, with more or fewer elements in m
+    const size_t lengths[] = {4096, 1};
+    for (size_t k = 0; k < 2; k++)
+    {
+        const size_t len = lengths[k];
+        std::ostringstream robdef;
+        robdef << "service experimental.json_inner\n\nstdver 0.10\n\nnamedarray m\n    field double[" << len
+               << "] a\nend\n";
+        std::string items;
+        for (size_t i = 0; i < len; i++)
+            items += (i ? ",1" : "1");
+        std::string doc = RobdefDocument(robdef.str(), type_n, "\"$value\":{\"a\":{\"a\":[" + items + "]},\"b\":2}");
+        try
+        {
+            RR_INTRUSIVE_PTR<MessageElement> el = c.DecodeDocument(doc, type);
+            // If the document is accepted, the array holds exactly the elements that were read
+            RR_INTRUSIVE_PTR<RRArray<double> > a =
+                el->CastDataToNestedList(DataTypes_namedarray_array_t)->Elements.at(0)->CastData<RRArray<double> >();
+            ASSERT_EQ(len + 1, a->size());
+            for (size_t i = 0; i < len; i++)
+                EXPECT_EQ(1.0, (*a)[i]);
+            EXPECT_EQ(2.0, (*a)[len]);
+        }
+        catch (InvalidArgumentException&)
+        {}
+    }
+}
+
 TEST(JsonCodec, StreamsAndJsonLines)
 {
     JsonCodec c = MakeCodec();
@@ -783,6 +1109,38 @@ TEST(JsonCodec, StreamsAndJsonLines)
 }
 
 // ---------------------------------------------------------------- messages
+
+// A map that was not read by this decoder, such as one from a binary message, can hold the same key twice. It was
+// written as an object with a duplicate property name, which the standard and this decoder reject, and of which
+// other JSON parsers keep either the first or the last value
+TEST(JsonCodec, EncodeDuplicateMapKeys)
+{
+    JsonCodec c;
+    for (int same = 0; same < 2; same++)
+    {
+        std::vector<RR_INTRUSIVE_PTR<MessageElement> > v;
+        v.push_back(CreateMessageElement(-1, ScalarToRRArray<double>(1.5)));
+        v.push_back(CreateMessageElement(same ? -1 : 7, ScalarToRRArray<double>(2.0)));
+        RR_INTRUSIVE_PTR<MessageElement> int_map =
+            CreateMessageElement("value", CreateMessageElementNestedElementList(DataTypes_vector_t, "", v));
+        std::vector<RR_INTRUSIVE_PTR<MessageElement> > d;
+        d.push_back(CreateMessageElement("a", ScalarToRRArray<double>(1.5)));
+        d.push_back(CreateMessageElement(std::string(same ? "a" : "b"), ScalarToRRArray<double>(2.0)));
+        RR_INTRUSIVE_PTR<MessageElement> string_map =
+            CreateMessageElement("value", CreateMessageElementNestedElementList(DataTypes_dictionary_t, "", d));
+        if (same)
+        {
+            EXPECT_THROW(c.EncodeValue(int_map, "double{int32}"), InvalidArgumentException);
+            EXPECT_THROW(c.EncodeValue(string_map, "double{string}"), InvalidArgumentException);
+            EXPECT_THROW(c.EncodeDocument(int_map, "varvalue{int32}"), InvalidArgumentException);
+        }
+        else
+        {
+            EXPECT_EQ("{\"-1\":1.5,\"7\":2.0}", c.EncodeValue(int_map, "double{int32}"));
+            EXPECT_EQ("{\"a\":1.5,\"b\":2.0}", c.EncodeValue(string_map, "double{string}"));
+        }
+    }
+}
 
 TEST(JsonCodec, MessageExample)
 {

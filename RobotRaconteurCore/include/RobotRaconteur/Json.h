@@ -50,9 +50,12 @@ class JsonCodec_impl;
  * these can be encoded to JSON. The template overloads that take or return RR_INTRUSIVE_PTR<T> pack and
  * unpack with the node as generated code does, so that unpacked values, such as generated
  * structures, can be used directly. The codec uses service definitions instead of generated code
- * to find the types of values. Service definitions are taken from, in order of precedence:
- * the `$robotraconteur-robdef` of the document being decoded, the definitions added with
- * AddServiceDefinition(), and the service types registered with the node, if a node is given.
+ * to find the types of values. Service definitions are taken from the definitions added with
+ * AddServiceDefinition(), the service types registered with the node, if a node is given, and the
+ * `$robotraconteur-robdef` of the document being decoded. A document may only embed a definition the
+ * codec already has if it is the same definition: decoding a document that embeds a different
+ * definition with the same name fails. SetUseEmbeddedServiceDefinitions(false) ignores
+ * `$robotraconteur-robdef`, for documents that are not trusted to supply types.
  *
  * Messages, message entries, and message elements are encoded in the form of the JSON Message
  * Profile. These are self describing and do not need service definitions.
@@ -149,6 +152,18 @@ class ROBOTRACONTEUR_CORE_API JsonCodec
     void SetEmbedServiceDefinitions(bool embed);
     /** @brief Get whether service definitions are embedded in documents */
     bool GetEmbedServiceDefinitions() const;
+
+    /**
+     * @brief Use the `$robotraconteur-robdef` of decoded documents. Default true
+     *
+     * When true, a document may supply the definitions of types the codec does not have. A
+     * definition that has the name of one added with AddServiceDefinition() or registered with the
+     * node must be the same definition, or decoding fails. When false, `$robotraconteur-robdef` is
+     * ignored and only the definitions of the codec and the node are used.
+     */
+    void SetUseEmbeddedServiceDefinitions(bool use);
+    /** @brief Get whether the service definitions embedded in decoded documents are used */
+    bool GetUseEmbeddedServiceDefinitions() const;
 
     /**
      * @brief Encode a value as a JSON document
@@ -257,7 +272,9 @@ class ROBOTRACONTEUR_CORE_API JsonCodec
      * The value is unpacked with RobotRaconteurNode::UnpackAnyType(), using the node described for
      * EncodeDocument(const RR_INTRUSIVE_PTR<T>&, boost::string_ref). Scalars are returned as arrays
      * of length 1, as they are passed to EncodeDocument(). Use RRValue for T to get the value
-     * without a cast to a specific type.
+     * without a cast to a specific type. A `$robotraconteur-robdef` service definition with the
+     * name of a service type registered with that node must be the same definition, or decoding
+     * fails.
      *
      * @tparam T The type of the returned value, such as RRArray<double> or a generated structure
      * @param json The JSON document
@@ -267,13 +284,13 @@ class ROBOTRACONTEUR_CORE_API JsonCodec
     template <typename T>
     RR_INTRUSIVE_PTR<T> DecodeDocument(boost::string_ref json, std::string& type_out)
     {
-        return UnpackValue<T>(DecodeDocument(json, type_out, "value"));
+        return UnpackValue<T>(DecodeDocumentToUnpack(json, type_out));
     }
     /** @brief Decode a JSON document to an unpacked value, reading from a stream */
     template <typename T>
     RR_INTRUSIVE_PTR<T> DecodeDocument(std::istream& in, std::string& type_out)
     {
-        return UnpackValue<T>(DecodeDocument(in, type_out, "value"));
+        return UnpackValue<T>(DecodeDocumentToUnpack(in, type_out));
     }
 
     /**
@@ -327,6 +344,11 @@ class ROBOTRACONTEUR_CORE_API JsonCodec
   private:
     // The node used to pack and unpack values: the node given to the constructor, or the singleton node
     RR_SHARED_PTR<RobotRaconteurNode> GetPackingNode() const;
+
+    // Decode a document that is unpacked with GetPackingNode(). Its embedded service definitions are also checked
+    // against the service types registered with that node, which a codec without a node does not search
+    RR_INTRUSIVE_PTR<MessageElement> DecodeDocumentToUnpack(boost::string_ref json, std::string& type_out);
+    RR_INTRUSIVE_PTR<MessageElement> DecodeDocumentToUnpack(std::istream& in, std::string& type_out);
 
     template <typename T>
     RR_INTRUSIVE_PTR<MessageElement> PackValue(const RR_INTRUSIVE_PTR<T>& value)

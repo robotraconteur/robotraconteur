@@ -49,8 +49,10 @@ class JsonCodec_impl
     int32_t b64_array_length_threshold;
     int32_t indent;
     bool embed_defs;
+    bool use_doc_defs;
 
-    JsonCodec_impl() : use_b64(false), b64_array_length_threshold(-1), indent(-1), embed_defs(false) {}
+    JsonCodec_impl() : use_b64(false), b64_array_length_threshold(-1), indent(-1), embed_defs(false), use_doc_defs(true)
+    {}
 };
 
 namespace
@@ -412,9 +414,13 @@ struct Unwrapped
 class JsonCodecContext
 {
   public:
-    JsonCodecContext(const JsonCodec_impl& impl) : impl(impl) {}
+    JsonCodecContext(const JsonCodec_impl& impl) : impl(impl), input_size(std::numeric_limits<size_t>::max()) {}
 
     const JsonCodec_impl& impl;
+    // Length of the JSON text being decoded. Every numeric element takes at least one character of it
+    size_t input_size;
+    // The node that the decoded value will be unpacked with, if it is not the node of the codec
+    RR_SHARED_PTR<RobotRaconteurNode> unpack_node;
     std::vector<RR_SHARED_PTR<ServiceDefinition> > doc_defs;
     std::map<std::string, RR_SHARED_PTR<NamedTypeDefinition> > resolved;
     std::map<std::string, boost::tuple<DataTypes, size_t> > namedarray_info;
@@ -445,7 +451,13 @@ class JsonCodecContext
         RR_SHARED_PTR<ServiceDefinition> d = TryFindByName(doc_defs, name);
         if (d)
             return d;
-        d = TryFindByName(impl.defs, name);
+        return TryFindKnownServiceDef(name);
+    }
+
+    // A definition added to the codec or registered with the node
+    RR_SHARED_PTR<ServiceDefinition> TryFindKnownServiceDef(const std::string& name) const
+    {
+        RR_SHARED_PTR<ServiceDefinition> d = TryFindByName(impl.defs, name);
         if (d)
             return d;
         if (impl.node)
@@ -1290,7 +1302,12 @@ class JsonCodecContext
         {
             Fail(e.what());
         }
-        size_t es = RRArrayElementSize(t) * group;
+        // group is the element count of a namedarray, from a definition that can be embedded in an untrusted
+        // document, so the size is checked rather than left to wrap, to zero for 2^61 elements of 8 bytes
+        size_t es = RRArrayElementSize(t);
+        if (group == 0 || group > std::numeric_limits<size_t>::max() / es)
+            Fail("namedarray element size is too large for $b64value");
+        es *= group;
         if (bytes.size() % es != 0)
             Fail("$b64value byte count " + FormatUnsigned(bytes.size()) + " is not a whole number of elements");
         if (t == DataTypes_bool_t)
@@ -1623,11 +1640,16 @@ class JsonCodecContext
         }
         case DataTypes_ContainerTypes_map_int32: {
             NestedPtr n = GetNested(el, DataTypes_vector_t);
+            // A map that did not come from this decoder can hold a key twice, which would be written as a
+            // duplicate property name
+            std::set<std::string> keys;
             w.begin_object();
             for (size_t i = 0; i < n->Elements.size(); i++)
             {
                 std::string k = FormatSigned(ElementNumber(n->Elements[i]));
                 PathGuard g(path, k);
+                if (!keys.insert(k).second)
+                    Fail("map has a duplicate key");
                 w.key(k);
                 WriteValue(w, n->Elements[i], *it, NULL);
             }
@@ -1636,11 +1658,14 @@ class JsonCodecContext
         }
         case DataTypes_ContainerTypes_map_string: {
             NestedPtr n = GetNested(el, DataTypes_dictionary_t);
+            std::set<std::string> keys;
             w.begin_object();
             for (size_t i = 0; i < n->Elements.size(); i++)
             {
                 std::string k = ElementName(n->Elements[i]);
                 PathGuard g(path, k);
+                if (!keys.insert(k).second)
+                    Fail("map has a duplicate key");
                 try
                 {
                     w.key(EscapeMapKey(k));
@@ -1989,9 +2014,10 @@ class JsonCodecContext
     {
         const uint8_t* p = static_cast<const uint8_t*>(a->void_ptr());
         size_t es = RRArrayElementSize(info.get<0>());
+        const uint8_t* end = p + a->size() * es;
         if (!as_array)
         {
-            WriteNamedArrayFields(w, e, info.get<0>(), p, es);
+            WriteNamedArrayFields(w, e, info.get<0>(), p, es, end);
             return;
         }
         size_t count = a->size() / info.get<1>();
@@ -1999,13 +2025,16 @@ class JsonCodecContext
         for (size_t i = 0; i < count; i++)
         {
             PathGuard g(path, i);
-            WriteNamedArrayFields(w, e, info.get<0>(), p, es);
+            WriteNamedArrayFields(w, e, info.get<0>(), p, es, end);
         }
         w.end_array();
     }
 
+    // The fields are found with Resolve(), but the element count of the array comes from NamedArrayInfo(), which can
+    // resolve the type of a field to another definition. end is the end of the array, so that a namedarray with
+    // more elements than were counted is an error instead of a read past the array
     void WriteNamedArrayFields(JsonWriter& w, const RR_SHARED_PTR<ServiceEntryDefinition>& e, DataTypes et,
-                               const uint8_t*& p, size_t es)
+                               const uint8_t*& p, size_t es, const uint8_t* end)
     {
         w.begin_object();
         BOOST_FOREACH (const RR_SHARED_PTR<MemberDefinition>& m, e->Members)
@@ -2030,10 +2059,11 @@ class JsonCodecContext
             {
                 if (fe)
                 {
-                    WriteNamedArrayFields(w, fe, et, p, es);
+                    WriteNamedArrayFields(w, fe, et, p, es, end);
                 }
                 else
                 {
+                    CheckNamedArraySpace(p, es, end);
                     WriteNumber(w, et, p);
                     p += es;
                 }
@@ -2529,28 +2559,40 @@ class JsonCodecContext
             n = v.items.size();
             CheckArrayLength(t, n);
         }
-        RR_INTRUSIVE_PTR<RRBaseArray> a = AllocateRRArrayByType(info.get<0>(), n * info.get<1>());
+        // The element count of the namedarray comes from its definition, which can be embedded in an untrusted
+        // document, so the product is checked rather than left to wrap
+        uint64_t total = n;
+        if (!MultiplyElementCount(total, info.get<1>()))
+            Fail("namedarray array element count exceeds 4294967295");
+        // Check against the text before allocating: a definition can declare billions of elements that a short
+        // document never supplies
+        if (total > input_size)
+            Fail("namedarray array element count exceeds the length of the JSON text");
+        RR_INTRUSIVE_PTR<RRBaseArray> a = AllocateRRArrayByType(info.get<0>(), static_cast<size_t>(total));
         uint8_t* p = static_cast<uint8_t*>(a->void_ptr());
         size_t es = RRArrayElementSize(info.get<0>());
-        if (!items)
+        // Each namedarray must fill exactly its part of the array: see ReadNamedArrayFields()
+        const size_t element_size = info.get<1>() * es;
+        for (size_t i = 0; i < n; i++)
         {
-            ReadNamedArrayFields(v, e, info.get<0>(), p, es);
-        }
-        else
-        {
-            for (size_t i = 0; i < n; i++)
-            {
-                PathGuard g(path, i);
-                ReadNamedArrayFields(*(*items)[i], e, info.get<0>(), p, es);
-            }
+            PathGuard g(path, items ? FormatUnsigned(i) : std::string());
+            const uint8_t* element_end = p + element_size;
+            ReadNamedArrayFields(items ? *(*items)[i] : v, e, info.get<0>(), p, es, element_end);
+            if (p != element_end)
+                Fail("namedarray fields do not match the element count of its definition");
         }
         return MakeNamedArrayList(a, e);
     }
 
     // Reads the fields of a namedarray in plain form. v is never an envelope: it is a scalar already
     // taken out of its envelope, or an element of an array, which must be plain.
+    // The fields are found with Resolve(), but the array was allocated from NamedArrayInfo(), which can resolve
+    // the type of a field to another definition: one that a known definition imports and was verified with,
+    // where Resolve() finds the definition of that name embedded in the document. end is the end of the elements
+    // of this namedarray, so that a namedarray with more elements than were allocated is an error instead of a
+    // write past the array.
     void ReadNamedArrayFields(const JsonValue& v, const RR_SHARED_PTR<ServiceEntryDefinition>& e, DataTypes et,
-                              uint8_t*& p, size_t es)
+                              uint8_t*& p, size_t es, const uint8_t* end)
     {
         if (IsEnvelope(v))
             Fail("an element of an array must not be an envelope");
@@ -2575,10 +2617,11 @@ class JsonCodecContext
             {
                 if (fe)
                 {
-                    ReadNamedArrayFields(*f, fe, et, p, es);
+                    ReadNamedArrayFields(*f, fe, et, p, es, end);
                 }
                 else
                 {
+                    CheckNamedArraySpace(p, es, end);
                     ReadNumber(*f, et, p);
                     p += es;
                 }
@@ -2598,17 +2641,24 @@ class JsonCodecContext
                 PathGuard g2(path, i);
                 if (fe)
                 {
-                    ReadNamedArrayFields(*f->items[i], fe, et, p, es);
+                    ReadNamedArrayFields(*f->items[i], fe, et, p, es, end);
                 }
                 else
                 {
                     if (IsEnvelope(*f->items[i]))
                         Fail("an element of an array must not be an envelope");
+                    CheckNamedArraySpace(p, es, end);
                     ReadNumber(*f->items[i], et, p);
                     p += es;
                 }
             }
         }
+    }
+
+    void CheckNamedArraySpace(const uint8_t* p, size_t es, const uint8_t* end) const
+    {
+        if (static_cast<size_t>(end - p) < es)
+            Fail("namedarray fields do not match the element count of its definition");
     }
 
     // Documents
@@ -2650,11 +2700,12 @@ class JsonCodecContext
     void LoadEmbeddedDefs(const JsonValue& root)
     {
         const JsonValue* r = root.find(ROBDEF_KEY);
-        if (!r)
+        if (!r || !impl.use_doc_defs)
             return;
         PathGuard g(path, ROBDEF_KEY);
         if (!r->is_array())
             Fail("\"$robotraconteur-robdef\" must be an array of strings");
+        std::set<std::string> names;
         for (size_t i = 0; i < r->items.size(); i++)
         {
             PathGuard g2(path, i);
@@ -2669,8 +2720,34 @@ class JsonCodecContext
             {
                 Fail(std::string("invalid service definition: ") + e.what());
             }
-            if (TryFindByName(doc_defs, d->Name))
+            if (!names.insert(d->Name).second)
                 Fail("duplicate service definition \"" + d->Name + "\"");
+            // A document must not change a definition the codec already has: the decoded value would carry the
+            // known type name with the layout of the document. The same definition is used as known.
+            RR_SHARED_PTR<ServiceDefinition> known = TryFindKnownServiceDef(d->Name);
+            if (known)
+            {
+                if (known->ToString() != d->ToString())
+                    Fail("service definition \"" + d->Name + "\" differs from the known definition");
+                continue;
+            }
+            // The value is unpacked by the service types of unpack_node, so a definition with the name of one of
+            // them must not have another layout either
+            if (unpack_node)
+            {
+                RR_SHARED_PTR<ServiceDefinition> registered;
+                try
+                {
+                    if (unpack_node->IsServiceTypeRegistered(d->Name))
+                    {
+                        registered = unpack_node->GetServiceType(d->Name)->ServiceDef();
+                    }
+                }
+                catch (std::exception&)
+                {}
+                if (registered && registered->ToString() != d->ToString())
+                    Fail("service definition \"" + d->Name + "\" differs from the definition registered with the node");
+            }
             doc_defs.push_back(d);
         }
         try
@@ -3501,6 +3578,8 @@ void JsonCodec::SetIndent(int32_t indent) { impl->indent = indent < 0 ? -1 : ind
 int32_t JsonCodec::GetIndent() const { return impl->indent; }
 void JsonCodec::SetEmbedServiceDefinitions(bool embed) { impl->embed_defs = embed; }
 bool JsonCodec::GetEmbedServiceDefinitions() const { return impl->embed_defs; }
+void JsonCodec::SetUseEmbeddedServiceDefinitions(bool use) { impl->use_doc_defs = use; }
+bool JsonCodec::GetUseEmbeddedServiceDefinitions() const { return impl->use_doc_defs; }
 
 // Values
 
@@ -3545,13 +3624,16 @@ void JsonCodec::EncodeDocument(std::ostream& out, const RR_INTRUSIVE_PTR<Message
     }
 }
 
-RR_INTRUSIVE_PTR<MessageElement> JsonCodec::DecodeDocument(boost::string_ref json, std::string& type_out,
-                                                           boost::string_ref element_name)
+static RR_INTRUSIVE_PTR<MessageElement> DecodeDocumentWithNode(const JsonCodec_impl& impl, boost::string_ref json,
+                                                               std::string& type_out, boost::string_ref element_name,
+                                                               const RR_SHARED_PTR<RobotRaconteurNode>& unpack_node)
 {
     JsonDocument doc;
     ParseJson(doc, json);
     const JsonValue& root = doc.root();
-    JsonCodecContext ctx(*impl);
+    JsonCodecContext ctx(impl);
+    ctx.input_size = json.size();
+    ctx.unpack_node = unpack_node;
     if (!root.is_object() || !IsEnvelope(root))
         ctx.Fail("document root must be an envelope with \"$type\"");
     const JsonValue* tv = root.find("$type");
@@ -3582,6 +3664,28 @@ RR_INTRUSIVE_PTR<MessageElement> JsonCodec::DecodeDocument(boost::string_ref jso
     }
     type_out = ctx.TypeToString(*t);
     return JsonCodecContext::MakeNamed(element_name.to_string(), d);
+}
+
+RR_INTRUSIVE_PTR<MessageElement> JsonCodec::DecodeDocument(boost::string_ref json, std::string& type_out,
+                                                           boost::string_ref element_name)
+{
+    return DecodeDocumentWithNode(*impl, json, type_out, element_name, RR_SHARED_PTR<RobotRaconteurNode>());
+}
+
+RR_INTRUSIVE_PTR<MessageElement> JsonCodec::DecodeDocumentToUnpack(boost::string_ref json, std::string& type_out)
+{
+    // The node of the codec is already searched for known definitions
+    RR_SHARED_PTR<RobotRaconteurNode> unpack_node;
+    if (!impl->node)
+        unpack_node = GetPackingNode();
+    return DecodeDocumentWithNode(*impl, json, type_out, "value", unpack_node);
+}
+
+RR_INTRUSIVE_PTR<MessageElement> JsonCodec::DecodeDocumentToUnpack(std::istream& in, std::string& type_out)
+{
+    std::string s;
+    ReadAll(in, s);
+    return DecodeDocumentToUnpack(boost::string_ref(s), type_out);
 }
 
 RR_INTRUSIVE_PTR<MessageElement> JsonCodec::DecodeDocument(std::istream& in, std::string& type_out,
@@ -3622,6 +3726,7 @@ RR_INTRUSIVE_PTR<MessageElement> JsonCodec::DecodeValue(boost::string_ref json, 
     JsonDocument doc;
     ParseJson(doc, json);
     JsonCodecContext ctx(*impl);
+    ctx.input_size = json.size();
     RR_SHARED_PTR<TypeDefinition> t = ctx.ParseTypeString(type.to_string());
     DataPtr d = ctx.ReadValue(doc.root(), *t);
     return JsonCodecContext::MakeNamed(element_name.to_string(), d);
@@ -3743,6 +3848,7 @@ RR_INTRUSIVE_PTR<Message> JsonCodec::DecodeMessage(boost::string_ref json)
     JsonDocument doc;
     ParseJson(doc, json);
     JsonCodecContext ctx(*impl);
+    ctx.input_size = json.size();
     JsonMessageCodec mc(ctx);
     const JsonValue& v = DecodeMessageRoot(ctx, doc, 0);
     PathGuard g(ctx.path, "$value");
@@ -3761,6 +3867,7 @@ RR_INTRUSIVE_PTR<MessageEntry> JsonCodec::DecodeMessageEntry(boost::string_ref j
     JsonDocument doc;
     ParseJson(doc, json);
     JsonCodecContext ctx(*impl);
+    ctx.input_size = json.size();
     JsonMessageCodec mc(ctx);
     const JsonValue& v = DecodeMessageRoot(ctx, doc, 1);
     PathGuard g(ctx.path, "$value");
@@ -3779,6 +3886,7 @@ RR_INTRUSIVE_PTR<MessageElement> JsonCodec::DecodeMessageElement(boost::string_r
     JsonDocument doc;
     ParseJson(doc, json);
     JsonCodecContext ctx(*impl);
+    ctx.input_size = json.size();
     JsonMessageCodec mc(ctx);
     const JsonValue& v = DecodeMessageRoot(ctx, doc, 2);
     PathGuard g(ctx.path, "$value");

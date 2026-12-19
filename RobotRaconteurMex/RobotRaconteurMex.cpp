@@ -357,10 +357,10 @@ static boost::shared_ptr<MexServiceStub> FindJsonClientStub(const mxArray* opts)
 }
 
 // Codec for the node, with the options of an optional struct with the fields indent, use_base64,
-// base64_array_length_threshold, embed_service_definitions and client_stub. client_stub is
-// [objecttype stubid] of a client, set by RobotRaconteur.m from the client option: the service
-// definitions pulled by the client are added to the codec, and the client is returned in stub to
-// pack and unpack values
+// base64_array_length_threshold, embed_service_definitions, use_embedded_service_definitions and
+// client_stub. client_stub is [objecttype stubid] of a client, set by RobotRaconteur.m from the
+// client option: the service definitions pulled by the client are added to the codec, and the
+// client is returned in stub to pack and unpack values
 static boost::shared_ptr<JsonCodec> CreateJsonCodec(const mxArray* opts, RR_SHARED_PTR<ServiceStub>& stub)
 {
     boost::shared_ptr<JsonCodec> codec = boost::make_shared<JsonCodec>(RobotRaconteurNode::sp());
@@ -378,6 +378,8 @@ static boost::shared_ptr<JsonCodec> CreateJsonCodec(const mxArray* opts, RR_SHAR
         codec->SetBase64ArrayLengthThreshold(boost::numeric_cast<int32_t>(v));
     if (JsonOptionField(opts, "embed_service_definitions", v))
         codec->SetEmbedServiceDefinitions(v != 0);
+    if (JsonOptionField(opts, "use_embedded_service_definitions", v))
+        codec->SetUseEmbeddedServiceDefinitions(v != 0);
     boost::shared_ptr<MexServiceStub> client = FindJsonClientStub(opts);
     if (client)
     {

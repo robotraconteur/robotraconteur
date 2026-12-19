@@ -35,10 +35,12 @@ namespace RobotRaconteur
  * </para>
  * <para>
  * Types are given as type strings, with named types fully qualified, for example "double[]" or
- * "experimental.my_service.MyStruct{list}". Service definitions are taken from, in order of
- * precedence: the $robotraconteur-robdef of the document being decoded, the definitions added
- * with AddServiceDefinition(), and the service types registered with the node. Values of named
- * types are packed and unpacked with the service types registered with the node.
+ * "experimental.my_service.MyStruct{list}". Service definitions are taken from the definitions
+ * added with AddServiceDefinition(), the service types registered with the node, and the
+ * $robotraconteur-robdef of the document being decoded. A document that embeds a definition with
+ * the name of a known one must embed the same definition, or decoding fails. Set
+ * UseEmbeddedServiceDefinitions to false to ignore $robotraconteur-robdef for untrusted documents.
+ * Values of named types are packed and unpacked with the service types registered with the node.
  * </para>
  * <para>
  * Errors in the JSON text, or values that do not match their type, throw
@@ -180,6 +182,25 @@ public class JsonCodec : IDisposable
         }
         set {
             innercodec.SetEmbedServiceDefinitions(value);
+        }
+    }
+
+    /**
+     * <summary>
+     * Use the $robotraconteur-robdef of decoded documents for types the codec does not have. Default true
+     * </summary>
+     * <remarks>
+     * When false, $robotraconteur-robdef is ignored. Set it to false for documents that are not
+     * trusted to supply types.
+     * </remarks>
+     */
+    public bool UseEmbeddedServiceDefinitions
+    {
+        get {
+            return innercodec.GetUseEmbeddedServiceDefinitions();
+        }
+        set {
+            innercodec.SetUseEmbeddedServiceDefinitions(value);
         }
     }
 

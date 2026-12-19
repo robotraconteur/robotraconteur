@@ -82,6 +82,8 @@ class JsonCodec
     int32_t GetIndent() const;
     void SetEmbedServiceDefinitions(bool embed);
     bool GetEmbedServiceDefinitions() const;
+    void SetUseEmbeddedServiceDefinitions(bool use);
+    bool GetUseEmbeddedServiceDefinitions() const;
 
     RobotRaconteur::JsonText EncodeDocument(const boost::intrusive_ptr<RobotRaconteur::MessageElement>& el, boost::string_ref type);
     RobotRaconteur::JsonText EncodeValue(const boost::intrusive_ptr<RobotRaconteur::MessageElement>& el, boost::string_ref type);
