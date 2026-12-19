@@ -6,6 +6,9 @@
 #include <gtest/gtest.h>
 #include <RobotRaconteur/ServiceDefinition.h>
 #include <RobotRaconteur/RobotRaconteurNode.h>
+#include <boost/thread.hpp>
+#include <boost/thread/barrier.hpp>
+#include <boost/atomic.hpp>
 
 using namespace RobotRaconteur;
 using namespace std;
@@ -1289,5 +1292,45 @@ TEST(RobDef, TypeToStringZeroLengthArray)
         t2.FromString(t.ToString());
         EXPECT_EQ(t.ArrayVarLength, t2.ArrayVarLength) << types[i];
         EXPECT_EQ(t.ArrayLength, t2.ArrayLength) << types[i];
+    }
+}
+
+TEST(RobDef, ResolveNamedTypeConcurrent)
+{
+    // ResolveNamedType() caches its result in the type definition. Definitions are shared, for example the service
+    // types registered with a node, so several threads can resolve and copy the same type at once. The cache was read
+    // and written without a lock, a data race that ThreadSanitizer reports
+    const std::string text = "service example.concurrent\n\nstdver 0.10\n\nstruct a\nfield double x\nend\n\n"
+                             "struct b\nfield a y\nend\n";
+    for (int iteration = 0; iteration < 50; iteration++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        def->FromString(text);
+        RR_SHARED_PTR<ServiceEntryDefinition> b = def->Structures.at(1);
+        RR_SHARED_PTR<TypeDefinition> type = rr_cast<PropertyDefinition>(b->Members.at(0))->Type;
+
+        boost::barrier start(4);
+        boost::thread_group threads;
+        boost::atomic<int> resolved(0);
+        for (int i = 0; i < 4; i++)
+        {
+            threads.create_thread([&start, &resolved, type, i]() {
+                start.wait();
+                for (int j = 0; j < 20; j++)
+                {
+                    if (i == 3)
+                    {
+                        RR_SHARED_PTR<TypeDefinition> copy = type->Clone();
+                        (void)copy;
+                    }
+                    else if (type->ResolveNamedType()->Name == "a")
+                    {
+                        resolved++;
+                    }
+                }
+            });
+        }
+        threads.join_all();
+        EXPECT_EQ(60, resolved.load());
     }
 }

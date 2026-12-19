@@ -2456,6 +2456,23 @@ std::string TypeDefinition::StringFromDataType(DataTypes d)
     return "";
 }
 
+// ResolveNamedType() caches its result in ResolveNamedType_cache. Definitions are shared, for example the service
+// types registered with a node, so several threads can resolve the same type at once. A weak_ptr cannot be read and
+// written at the same time, so every access to the cache from this file holds this mutex
+static boost::mutex TypeDefinition_ResolveNamedType_cache_lock;
+
+static RR_WEAK_PTR<NamedTypeDefinition> TypeDefinition_GetResolveNamedTypeCache(const TypeDefinition& def)
+{
+    boost::mutex::scoped_lock lock(TypeDefinition_ResolveNamedType_cache_lock);
+    return def.ResolveNamedType_cache;
+}
+
+static void TypeDefinition_SetResolveNamedTypeCache(TypeDefinition& def, const RR_WEAK_PTR<NamedTypeDefinition>& cache)
+{
+    boost::mutex::scoped_lock lock(TypeDefinition_ResolveNamedType_cache_lock);
+    def.ResolveNamedType_cache = cache;
+}
+
 void TypeDefinition::Reset()
 {
     ArrayType = DataTypes_ArrayTypes_none;
@@ -2477,7 +2494,8 @@ void TypeDefinition::CopyTo(TypeDefinition& def) const
     def.ArrayLength = ArrayLength;
     def.ArrayVarLength = ArrayVarLength;
     def.member = member;
-    def.ResolveNamedType_cache = ResolveNamedType_cache;
+    RR_WEAK_PTR<NamedTypeDefinition> cache = TypeDefinition_GetResolveNamedTypeCache(*this);
+    TypeDefinition_SetResolveNamedTypeCache(def, cache);
 }
 RR_SHARED_PTR<TypeDefinition> TypeDefinition::Clone() const
 {
@@ -2556,7 +2574,7 @@ RR_SHARED_PTR<NamedTypeDefinition> TypeDefinition::ResolveNamedType(
     const std::vector<RR_SHARED_PTR<ServiceDefinition> >& imported_defs, const RR_SHARED_PTR<RobotRaconteurNode>& node,
     const RR_SHARED_PTR<RRObject>& client)
 {
-    RR_SHARED_PTR<NamedTypeDefinition> o = ResolveNamedType_cache.lock();
+    RR_SHARED_PTR<NamedTypeDefinition> o = TypeDefinition_GetResolveNamedTypeCache(*this).lock();
     if (o)
     {
         return o;
@@ -2618,31 +2636,31 @@ RR_SHARED_PTR<NamedTypeDefinition> TypeDefinition::ResolveNamedType(
     RR_SHARED_PTR<ServiceEntryDefinition> found_struct = TryFindByName(def->Structures, entry_name);
     if (found_struct)
     {
-        ResolveNamedType_cache = found_struct;
+        TypeDefinition_SetResolveNamedTypeCache(*this, found_struct);
         return found_struct;
     }
     RR_SHARED_PTR<ServiceEntryDefinition> found_pod = TryFindByName(def->Pods, entry_name);
     if (found_pod)
     {
-        ResolveNamedType_cache = found_pod;
+        TypeDefinition_SetResolveNamedTypeCache(*this, found_pod);
         return found_pod;
     }
     RR_SHARED_PTR<ServiceEntryDefinition> found_namedarray = TryFindByName(def->NamedArrays, entry_name);
     if (found_namedarray)
     {
-        ResolveNamedType_cache = found_namedarray;
+        TypeDefinition_SetResolveNamedTypeCache(*this, found_namedarray);
         return found_namedarray;
     }
     RR_SHARED_PTR<ServiceEntryDefinition> found_object = TryFindByName(def->Objects, entry_name);
     if (found_object)
     {
-        ResolveNamedType_cache = found_object;
+        TypeDefinition_SetResolveNamedTypeCache(*this, found_object);
         return found_object;
     }
     RR_SHARED_PTR<EnumDefinition> found_enum = TryFindByName(def->Enums, entry_name);
     if (found_enum)
     {
-        ResolveNamedType_cache = found_enum;
+        TypeDefinition_SetResolveNamedTypeCache(*this, found_enum);
         return found_enum;
     }
 
