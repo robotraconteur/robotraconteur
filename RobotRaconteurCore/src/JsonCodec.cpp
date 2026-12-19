@@ -1975,7 +1975,8 @@ class JsonCodecContext
             RR_INTRUSIVE_PTR<RRArray<uint32_t> > dims = GetDims(n, t, count);
             NestedPtr an = GetNested(FindChild(n, "array", 1), DataTypes_namedarray_array_t);
             RR_INTRUSIVE_PTR<RRBaseArray> a = GetArray(FindChild(an, "array", 0), info.get<0>());
-            if (a->size() != count * info.get<1>())
+            uint64_t total = count;
+            if (!MultiplyElementCount(total, info.get<1>()) || a->size() != total)
                 Fail("multidimarray array length does not match dims");
             w.begin_object();
             w.key("dims");

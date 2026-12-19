@@ -3,10 +3,12 @@
 #include <RobotRaconteur/Json.h>
 #include <RobotRaconteur/DataTypesPacking.h>
 #include <RobotRaconteur/IOUtils.h>
+#include <algorithm>
 #include <boost/foreach.hpp>
 #include <boost/filesystem.hpp>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <fstream>
 #include <iostream>
 #include <limits>
@@ -1075,6 +1077,218 @@ TEST(JsonCodec, NamedArrayImportedDefinitionMismatch)
         }
         catch (InvalidArgumentException&)
         {}
+    }
+}
+
+namespace
+{
+// A document that embeds a chain of n entries, each of which uses the next: namedarrays (kind 0), pods (1),
+// service definitions that import the next (2), struct constants (3), or objects that implement all the later
+// ones (4). With cycle, entry 0 stands alone and the last entry uses entry 1, so the cycle is not reachable from
+// the first entry. With chain, every chain-th entry ends its chain, giving n / chain separate chains. With
+// reverse, the entries are written last first, so each is verified after the entries that it uses
+std::string ChainDocument(int kind, size_t n, bool cycle, size_t chain = 0, bool reverse = false)
+{
+    std::vector<std::string> entries;
+    for (size_t i = 0; i < n; i++)
+    {
+        bool last = cycle ? i == 0 : (i + 1 == n || (chain != 0 && (i + 1) % chain == 0));
+        size_t next = (cycle && i + 1 == n) ? 1 : i + 1;
+        std::ostringstream def;
+        if (kind == 2)
+        {
+            def << "service experimental.chain" << i << "\nstdver 0.10\n";
+            if (!last)
+                def << "import experimental.chain" << next << "\n";
+            def << "struct s\nfield double a\nend\n";
+        }
+        else if (kind == 3)
+        {
+            def << "constant struct n" << i << " {a: ";
+            if (last)
+                def << "x}\n";
+            else
+                def << "n" << next << "}\n";
+        }
+        else if (kind == 4)
+        {
+            def << "object n" << i << "\n";
+            size_t end = chain != 0 ? (i / chain + 1) * chain : n;
+            for (size_t j = i + 1; j < end && j < n; j++)
+                def << "implements n" << j << "\n";
+            def << "end\n";
+        }
+        else
+        {
+            def << (kind == 0 ? "namedarray n" : "pod n") << i << "\nfield ";
+            if (last)
+                def << "double";
+            else
+                def << "n" << next;
+            def << " a\nend\n";
+        }
+        entries.push_back(def.str());
+    }
+    if (reverse)
+        std::reverse(entries.begin(), entries.end());
+
+    std::ostringstream doc;
+    doc << "{\"$type\":\"double\",\"$robotraconteur-robdef\":[";
+    if (kind == 2)
+    {
+        for (size_t i = 0; i < n; i++)
+        {
+            if (i > 0)
+                doc << ",";
+            json::WriteJsonString(doc, entries[i].data(), entries[i].size());
+        }
+    }
+    else
+    {
+        std::string text = "service experimental.chain\nstdver 0.10\n";
+        if (kind == 3)
+            text += "constant double x 1.0\n";
+        for (size_t i = 0; i < n; i++)
+            text += entries[i];
+        json::WriteJsonString(doc, text.data(), text.size());
+    }
+    doc << "],\"$value\":1}";
+    return doc.str();
+}
+} // namespace
+
+// Verifying a chain of N namedarrays, pods, imports or struct constants walked the rest of the chain from each of
+// its entries, and copied the set of parent names at each level: time cubic and memory quadratic in N. A 58 kB
+// document with 1600 namedarrays took 28 seconds to decode. The service definition limits now reject 1600 entries,
+// so the test uses the most that are accepted
+TEST(JsonCodec, EmbeddedServiceDefinitionChains)
+{
+    for (int kind = 0; kind < 4; kind++)
+    {
+        // 3 chains of 64 entries, the longest chain that is accepted
+        std::string doc = ChainDocument(kind, 192, false, 64);
+        JsonCodec codec;
+        std::string type;
+        std::clock_t t0 = std::clock();
+        EXPECT_NO_THROW(codec.DecodeDocument(doc, type)) << "kind " << kind;
+        double seconds = static_cast<double>(std::clock() - t0) / CLOCKS_PER_SEC;
+        EXPECT_LT(seconds, 10.0) << "kind " << kind << ", document of " << doc.size() << " bytes";
+
+        // Cycles are still found, including one that the first entry is not part of
+        EXPECT_THROW(codec.DecodeDocument(ChainDocument(kind, 6, true), type), InvalidArgumentException)
+            << "kind " << kind;
+        EXPECT_NO_THROW(codec.DecodeDocument(ChainDocument(kind, 6, false), type)) << "kind " << kind;
+    }
+
+    // The element counts are the same when a namedarray is counted before the namedarrays it uses are verified:
+    // v1 has 1 element, v2 has 3 and v3 has 10
+    const std::string counts = "service experimental.counts\nstdver 0.10\n"
+                               "namedarray v3\nfield v2 a\nfield v1 b\nfield v2[2] c\nend\n"
+                               "namedarray v2\nfield v1 a\nfield v1[2] b\nend\n"
+                               "namedarray v1\nfield double x\nend\n";
+    JsonCodec codec;
+    std::string type;
+    EXPECT_NO_THROW(codec.DecodeDocument(
+        RobdefDocument(counts, "experimental.counts.v3[]", "\"$b64value\":\"" + std::string(107, 'A') + "=\""), type));
+    EXPECT_THROW(
+        codec.DecodeDocument(
+            RobdefDocument(counts, "experimental.counts.v3[]", "\"$b64value\":\"" + std::string(96, 'A') + "\""), type),
+        InvalidArgumentException);
+}
+
+// The walks that verify a chain of entries recurse once per entry, so a chain of 3000 namedarrays in a 107 kB
+// document overflowed a 1 MB stack. A chain of more than 64 entries is rejected, in whatever order the entries are
+// written
+TEST(JsonCodec, EmbeddedServiceDefinitionNestingDepth)
+{
+    for (int kind = 0; kind < 5; kind++)
+    {
+        for (int reverse = 0; reverse < 2; reverse++)
+        {
+            SCOPED_TRACE("kind " + boost::lexical_cast<std::string>(kind) + " reverse " +
+                         boost::lexical_cast<std::string>(reverse));
+            JsonCodec codec;
+            std::string type;
+            EXPECT_NO_THROW(codec.DecodeDocument(ChainDocument(kind, 64, false, 0, reverse != 0), type));
+            // An object implements all the later ones, which makes a long chain of objects a large document. The
+            // service definition limits allow at most 256 declarations
+            size_t lengths[] = {65, 200};
+            for (size_t i = 0; i < 2; i++)
+            {
+                try
+                {
+                    codec.DecodeDocument(ChainDocument(kind, lengths[i], false, 0, reverse != 0), type);
+                    ADD_FAILURE() << "chain of " << lengths[i] << " entries was accepted";
+                }
+                catch (InvalidArgumentException& e)
+                {
+                    EXPECT_NE(std::string::npos, std::string(e.what()).find("nested too deep")) << e.what();
+                }
+            }
+            if (kind != 4)
+            {
+                // Longer chains are rejected by the limits before they are walked
+                EXPECT_THROW(codec.DecodeDocument(ChainDocument(kind, 3000, false, 0, reverse != 0), type),
+                             InvalidArgumentException);
+            }
+        }
+    }
+}
+
+// A document with two embedded service definitions and a double value
+static std::string TwoRobdefDocument(const std::string& robdef1, const std::string& robdef2)
+{
+    std::ostringstream doc;
+    doc << "{\"$type\":\"double\",\"$robotraconteur-robdef\":[";
+    json::WriteJsonString(doc, robdef1.data(), robdef1.size());
+    doc << ",";
+    json::WriteJsonString(doc, robdef2.data(), robdef2.size());
+    doc << "],\"$value\":1}";
+    return doc.str();
+}
+
+// Verifying a using statement collected all the names of the imported definition again each time: 20000 usings
+// of 20000 structs, a 1 MB document, took 10 seconds. The service definition limits now reject a definition with
+// more than 256 declarations before the usings are verified; 255 usings of 256 structs are accepted
+static std::string ManyUsingDocument(size_t n)
+{
+    std::string a = "service experimental.manyusing1\nstdver 0.10\n";
+    std::string b = "service experimental.manyusing2\nstdver 0.10\nimport experimental.manyusing1\n";
+    for (size_t i = 0; i < n; i++)
+    {
+        std::string num = boost::lexical_cast<std::string>(i);
+        a += "struct s" + num + "\nfield double a\nend\n";
+        if (i + 1 < n)
+            b += "using experimental.manyusing1.s" + num + "\n";
+    }
+    b += "struct t\nfield s7 a\nend\n";
+    return TwoRobdefDocument(a, b);
+}
+
+TEST(JsonCodec, EmbeddedServiceDefinitionManyUsing)
+{
+    const std::string head2 = "service experimental.manyusing2\nstdver 0.10\nimport experimental.manyusing1\n";
+    JsonCodec codec;
+    std::string type;
+    EXPECT_NO_THROW(codec.DecodeDocument(ManyUsingDocument(256), type));
+
+    std::string doc = ManyUsingDocument(2048);
+    EXPECT_THROW(codec.DecodeDocument(doc, type), InvalidArgumentException);
+
+    // A using of a name that the imported definition does not have, or of a definition that is not imported, is
+    // still rejected
+    const std::string small1 = "service experimental.manyusing1\nstdver 0.10\nstruct s1\nfield double a\nend\n";
+    const std::string tail2 = "struct t\nfield double a\nend\n";
+    EXPECT_NO_THROW(
+        codec.DecodeDocument(TwoRobdefDocument(small1, head2 + "using experimental.manyusing1.s1\n" + tail2), type));
+    const char* bad[] = {"using experimental.manyusing1.nosuch\n", "using experimental.manyusing3.s1\n"};
+    for (size_t i = 0; i < 2; i++)
+    {
+        EXPECT_THROW(
+            codec.DecodeDocument(
+                TwoRobdefDocument(small1, head2 + "using experimental.manyusing1.s1\n" + bad[i] + tail2), type),
+            InvalidArgumentException)
+            << bad[i];
     }
 }
 
@@ -2404,4 +2618,39 @@ TEST(JsonCodec, CrossCodecFiles)
             }
         }
     }
+}
+
+// Encoding a namedarray multidimarray compared the array length with dims product x element count without checking
+// the product: an element count of 2^33 and dims of 32768 x 65536 (2^31 elements) wrap to 0, so an empty array was
+// accepted and written with those dims
+TEST(JsonCodec, EncodeNamedArrayMultiDimCountWrap)
+{
+    if (sizeof(size_t) < 8)
+        GTEST_SKIP() << "needs a 64-bit size_t";
+    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+    def->FromString("service experimental.json_wrap\n\nstdver 0.10\n\n"
+                    "namedarray v1\n    field double[65536] a\nend\n\n"
+                    "namedarray v2\n    field v1[131072] b\nend\n");
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+    defs.push_back(def);
+    VerifyServiceDefinitions(defs);
+    JsonCodec c;
+    c.AddServiceDefinition(def);
+
+    const std::string type_name = "experimental.json_wrap.v2";
+    std::vector<RR_INTRUSIVE_PTR<MessageElement> > inner;
+    inner.push_back(CreateMessageElement("array", AllocateRRArray<double>(0)));
+    RR_INTRUSIVE_PTR<MessageElementNestedElementList> array =
+        CreateMessageElementNestedElementList(DataTypes_namedarray_array_t, type_name, RR_MOVE(inner));
+    RR_INTRUSIVE_PTR<RRArray<uint32_t> > dims = AllocateRRArray<uint32_t>(2);
+    (*dims)[0] = 32768;
+    (*dims)[1] = 65536;
+    std::vector<RR_INTRUSIVE_PTR<MessageElement> > outer;
+    outer.push_back(CreateMessageElement("dims", dims));
+    outer.push_back(CreateMessageElement("array", array));
+    RR_INTRUSIVE_PTR<MessageElement> el =
+        CreateMessageElement("value", CreateMessageElementNestedElementList(DataTypes_namedarray_multidimarray_t,
+                                                                            type_name, RR_MOVE(outer)));
+
+    EXPECT_THROW(c.EncodeValue(el, type_name + "[*]"), InvalidArgumentException);
 }

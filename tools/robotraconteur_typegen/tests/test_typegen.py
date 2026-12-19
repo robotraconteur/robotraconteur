@@ -110,6 +110,16 @@ def test_typegen_missing_import(stub_dir):
     assert b"experimental.does_not_exist" in err
 
 
+def test_typegen_docstring_quotes():
+    # A one-line doc ending in a double quote closed the docstring early ('"""Gripper "open""""')
+    import ast
+    from robotraconteur_typegen import _docstring
+    for doc in ['Gripper "open"', 'a """b"""', 'ends """', 'back\\', 'quote\\"', '"q"\nsecond "line"']:
+        src = "def f():\n" + "\n".join(_docstring(doc, "    ")) + "\n"
+        tree = ast.parse(src)
+        assert ast.get_docstring(tree.body[0]) == doc, src
+
+
 def _find_tool(name):
     for d in os.environ.get("PATH", "").split(os.pathsep):
         p = os.path.join(d, name)

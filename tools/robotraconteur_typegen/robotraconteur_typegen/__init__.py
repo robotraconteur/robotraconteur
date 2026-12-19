@@ -148,7 +148,8 @@ def _docstring(doc, indent):
     doc = (doc or "").strip()
     if not doc:
         return []
-    doc = doc.replace("\\", "\\\\").replace('"""', '\\"\\"\\"')
+    # Escape every double quote: a doc ending in one would otherwise close the docstring early
+    doc = doc.replace("\\", "\\\\").replace('"', '\\"')
     lines = doc.split("\n")
     out = [indent + '"""' + lines[0]]
     for l in lines[1:]:
