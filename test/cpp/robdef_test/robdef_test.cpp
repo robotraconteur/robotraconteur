@@ -1274,3 +1274,20 @@ TEST(RobDef, StringConstantRawControlCharacterRejected)
     ASSERT_NO_THROW(VerifyServiceDefinitions(defs2));
     EXPECT_EQ(def2->Constants.at(0)->ValueToString(), "a\tb\"A");
 }
+
+TEST(RobDef, TypeToStringZeroLengthArray)
+{
+    // A fixed array of length zero was written as double[], a variable length array, so two definitions that differ
+    // only there had the same text
+    const char* types[] = {"double[0] a", "double[] a", "double[3] a", "double[3-] a", "double[0,] a"};
+    for (size_t i = 0; i < sizeof(types) / sizeof(types[0]); i++)
+    {
+        TypeDefinition t;
+        t.FromString(types[i]);
+        EXPECT_EQ(types[i], t.ToString());
+        TypeDefinition t2;
+        t2.FromString(t.ToString());
+        EXPECT_EQ(t.ArrayVarLength, t2.ArrayVarLength) << types[i];
+        EXPECT_EQ(t.ArrayLength, t2.ArrayLength) << types[i];
+    }
+}

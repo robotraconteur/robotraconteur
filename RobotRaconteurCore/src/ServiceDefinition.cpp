@@ -2102,7 +2102,8 @@ std::string TypeDefinition::ToString()
     case DataTypes_ArrayTypes_none:
         break;
     case DataTypes_ArrayTypes_array: {
-        o << "[" + std::string(ArrayLength.at(0) != 0
+        // A fixed length of zero is written as [0], not as [], which is a variable length array
+        o << "[" + std::string((ArrayLength.at(0) != 0 || !ArrayVarLength)
                                    ? (boost::lexical_cast<std::string>(ArrayLength.at(0)) + (ArrayVarLength ? "-" : ""))
                                    : "")
           << "]";
