@@ -329,8 +329,7 @@ TEST(ManagedTransport, ReconnectContinuesAfterFailedStart)
     {
         // A broker that accepts but never answers the handshake
         boost::asio::io_context io;
-        boost::asio::local::stream_protocol::acceptor acceptor(io,
-                                                               boost::asio::local::stream_protocol::endpoint(path));
+        boost::asio::local::stream_protocol::acceptor acceptor(io, boost::asio::local::stream_protocol::endpoint(path));
         boost::asio::local::stream_protocol::socket peer(io);
         acceptor.accept(peer);
 
