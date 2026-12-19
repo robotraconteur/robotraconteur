@@ -3247,13 +3247,13 @@ def convert_constant(const):
         if (t.Type == RobotRaconteurPython.DataTypes_double_t or t.Type == RobotRaconteurPython.DataTypes_single_t):
             if (t.ArrayType == RobotRaconteurPython.DataTypes_ArrayTypes_array):
                 s3 = const.Value.strip().lstrip('{').rstrip('}')
-                return const.Name, [float(i) for i in s3.split(',')]
+                return const.Name, [float(i) for i in s3.split(',') if i.strip()]
             else:
                 return const.Name, float(const.Value)
         else:
             if (t.ArrayType == RobotRaconteurPython.DataTypes_ArrayTypes_array):
                 s3 = const.Value.strip().lstrip('{').rstrip('}')
-                return const.Name, [int(i, 0) for i in s3.split(',')]
+                return const.Name, [int(i, 0) for i in s3.split(',') if i.strip()]
             else:
                 return const.Name, int(const.Value.strip(), 0)
 

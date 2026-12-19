@@ -1258,3 +1258,19 @@ TEST(RobDef, UnreliableModifierOptionsCheckedOnce)
     // One for each matching option, and one for each repeated modifier
     EXPECT_EQ(combination_warnings, 300u + 31u);
 }
+
+TEST(RobDef, StringConstantRawControlCharacterRejected)
+{
+    // String constants are printable ASCII; other characters must be written as escapes. The constant check accepted
+    // a raw tab, which ValueToString then could not read. Constants are checked when the definition is parsed
+    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+    EXPECT_THROW(def->FromString("service example.stringconst\n\nconstant string tab \"a\tb\"\n"),
+                 ServiceDefinitionParseException);
+
+    RR_SHARED_PTR<ServiceDefinition> def2 = RR_MAKE_SHARED<ServiceDefinition>();
+    def2->FromString("service example.stringconst\n\nconstant string esc \"a\\tb\\\"\\u0041\"\n");
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs2;
+    defs2.push_back(def2);
+    ASSERT_NO_THROW(VerifyServiceDefinitions(defs2));
+    EXPECT_EQ(def2->Constants.at(0)->ValueToString(), "a\tb\"A");
+}

@@ -2906,9 +2906,11 @@ bool ConstantDefinition::VerifyTypeAndValue(TypeDefinition& t, boost::string_ref
             return false;
         if (t.Type == DataTypes_string_t)
         {
-            static boost::regex r_string("^[ "
-                                         "\\t]*\"(?:(?:\\\\\"|\\\\\\\\|\\\\/"
-                                         "|\\\\b|\\\\f|\\\\n|\\\\r|\\\\t|\\\\u[\\da-fA-F]{4})|[^\"\\\\])*\"[ \\t]*$");
+            // Printable ASCII only, as ValueToString reads it: other characters must be written as escapes
+            static boost::regex r_string(
+                "^[ "
+                "\\t]*\"(?:(?:\\\\\"|\\\\\\\\|\\\\/"
+                "|\\\\b|\\\\f|\\\\n|\\\\r|\\\\t|\\\\u[\\da-fA-F]{4})|(?:(?![\"\\\\])[ -~]))*\"[ \\t]*$");
             return boost::regex_match(value.begin(), value.end(), r_string);
         }
         else if (t.Type == DataTypes_namedtype_t)
