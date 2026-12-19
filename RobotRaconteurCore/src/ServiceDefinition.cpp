@@ -4639,8 +4639,14 @@ void VerifyObject(const RR_SHARED_PTR<ServiceEntryDefinition>& obj, const RR_SHA
 
     rrimplements r = get_implements(obj, def, defs, obj->ParseInfo, "", std::set<std::string>(), checked_implements);
 
+    // No limit counts implements statements, so an implemented object that is named more than once is compared
+    // once. Comparing it for each statement took time proportional to statements x members x members
+    std::set<std::string> compared_implements;
     BOOST_FOREACH (rrimplements& e, r.implements)
     {
+        if (!compared_implements.insert(e.name).second)
+            continue;
+
         BOOST_FOREACH (RR_SHARED_PTR<MemberDefinition>& ee, e.obj->Members)
         {
             RR_SHARED_PTR<MemberDefinition> m2;

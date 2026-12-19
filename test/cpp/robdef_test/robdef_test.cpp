@@ -1119,6 +1119,35 @@ static void RobDefTest_VerifyText(const std::string& text)
     VerifyServiceDefinitions(defs);
 }
 
+TEST(RobDef, VerifyDuplicateImplementsComparedOnce)
+{
+    // No limit counts implements statements. Every repeated "implements A" compared all members of A with the
+    // members of the object again, so this definition took about 20 seconds to verify
+    std::stringstream ss;
+    ss << "service example.implementsdup\n\nstdver 0.10\n\nobject A\n";
+    for (int i = 0; i < 512; i++)
+    {
+        ss << "property double p" << i << "\n";
+    }
+    ss << "end\n\nobject B\n";
+    for (int i = 0; i < 100000; i++)
+    {
+        ss << "implements A\n";
+    }
+    for (int i = 0; i < 512; i++)
+    {
+        ss << "property double p" << i << "\n";
+    }
+    ss << "end\n";
+    EXPECT_NO_THROW(RobDefTest_VerifyText(ss.str()));
+
+    // A member that does not match is still rejected when the implements statement is repeated
+    EXPECT_THROW(RobDefTest_VerifyText("service example.implementsdup2\n\nstdver 0.10\n\n"
+                                       "object A\nproperty double p\nend\n\n"
+                                       "object B\nimplements A\nimplements A\nproperty int32 p\nend\n"),
+                 ServiceDefinitionVerifyException);
+}
+
 static std::string RobDefTest_LimitsText(int structs, int fields, int enum_values)
 {
     std::stringstream ss;
