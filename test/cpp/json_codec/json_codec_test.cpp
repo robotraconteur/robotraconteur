@@ -2623,3 +2623,38 @@ TEST(JsonCodec, CrossCodecFiles)
         }
     }
 }
+
+// Encoding a namedarray multidimarray compared the array length with dims product x element count without checking
+// the product: an element count of 2^33 and dims of 32768 x 65536 (2^31 elements) wrap to 0, so an empty array was
+// accepted and written with those dims
+TEST(JsonCodec, EncodeNamedArrayMultiDimCountWrap)
+{
+    if (sizeof(size_t) < 8)
+        GTEST_SKIP() << "needs a 64-bit size_t";
+    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+    def->FromString("service experimental.json_wrap\n\nstdver 0.10\n\n"
+                    "namedarray v1\n    field double[65536] a\nend\n\n"
+                    "namedarray v2\n    field v1[131072] b\nend\n");
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+    defs.push_back(def);
+    VerifyServiceDefinitions(defs);
+    JsonCodec c;
+    c.AddServiceDefinition(def);
+
+    const std::string type_name = "experimental.json_wrap.v2";
+    std::vector<RR_INTRUSIVE_PTR<MessageElement> > inner;
+    inner.push_back(CreateMessageElement("array", AllocateRRArray<double>(0)));
+    RR_INTRUSIVE_PTR<MessageElementNestedElementList> array =
+        CreateMessageElementNestedElementList(DataTypes_namedarray_array_t, type_name, RR_MOVE(inner));
+    RR_INTRUSIVE_PTR<RRArray<uint32_t> > dims = AllocateRRArray<uint32_t>(2);
+    (*dims)[0] = 32768;
+    (*dims)[1] = 65536;
+    std::vector<RR_INTRUSIVE_PTR<MessageElement> > outer;
+    outer.push_back(CreateMessageElement("dims", dims));
+    outer.push_back(CreateMessageElement("array", array));
+    RR_INTRUSIVE_PTR<MessageElement> el =
+        CreateMessageElement("value", CreateMessageElementNestedElementList(DataTypes_namedarray_multidimarray_t,
+                                                                            type_name, RR_MOVE(outer)));
+
+    EXPECT_THROW(c.EncodeValue(el, type_name + "[*]"), InvalidArgumentException);
+}
