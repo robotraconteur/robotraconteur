@@ -774,6 +774,14 @@ TEST(RobDef, MemberParseInfoKeptAndTypeLineIsTypeText)
         line_total += f->Parameters[i]->ParseInfo.Line.size();
     }
     EXPECT_LT(line_total, def_text.size());
+    // Count the capacity too: assigning a short type text to a copy of the member line kept the member line's buffer
+    // (CORE-V140-29). Short strings report their inline capacity, so allow a small multiple of the definition size
+    size_t line_capacity = 0;
+    for (size_t i = 0; i < f->Parameters.size(); i++)
+    {
+        line_capacity += f->Parameters[i]->ParseInfo.Line.capacity();
+    }
+    EXPECT_LT(line_capacity, 4 * def_text.size());
 
     // Verify errors for members and member types report the service name and line
     const char* verify_cases[][2] = {

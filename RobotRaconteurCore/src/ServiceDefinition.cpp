@@ -2189,14 +2189,17 @@ void TypeDefinition::FromString(boost::string_ref s, const ServiceDefinitionPars
 {
     Reset();
 
-    if (parse_info)
-    {
-        ParseInfo = *parse_info;
-    }
-
     // Keep only the text of this type, not the line of the member it belongs to. Every parameter of a function
     // is a TypeDefinition, so copying the member line made the memory used quadratic in the number of parameters.
     // Errors inside a service definition are reported with the service name and line number, not with Line.
+    // Don't copy Line and then overwrite it: a short string is copied into the existing buffer, which keeps the
+    // capacity of the member line.
+    if (parse_info)
+    {
+        ParseInfo.ServiceName = parse_info->ServiceName;
+        ParseInfo.RobDefFilePath = parse_info->RobDefFilePath;
+        ParseInfo.LineNumber = parse_info->LineNumber;
+    }
     ParseInfo.Line = s.to_string();
 
     static boost::regex r("^[ "
