@@ -3862,10 +3862,13 @@ void VerifyModifier(boost::string_ref modifier_str, const RR_SHARED_PTR<MemberDe
 }
 
 void VerifyModifiers(const RR_SHARED_PTR<MemberDefinition>& m, bool readwrite, bool unreliable, bool nolock,
-                     bool nolockread, bool perclient, bool urgent,
+                     bool nolockread, bool perclient, bool urgent, bool physical,
                      std::vector<ServiceDefinitionParseException>& warnings)
 {
     bool direction_found = false;
+    bool readonly_found = false;
+    bool actuates_found = false;
+    bool influences_found = false;
     bool unreliable_found = false;
     bool nolock_found = false;
     bool perclient_found = false;
@@ -3883,6 +3886,10 @@ void VerifyModifiers(const RR_SHARED_PTR<MemberDefinition>& m, bool readwrite, b
                         "Invalid member modifier combination: [readonly,writeonly]", m->ParseInfo));
                 }
                 direction_found = true;
+                if (s == "readonly")
+                {
+                    readonly_found = true;
+                }
                 continue;
             }
         }
@@ -3973,9 +3980,37 @@ void VerifyModifiers(const RR_SHARED_PTR<MemberDefinition>& m, bool readwrite, b
             }
         }
 
+        if (physical)
+        {
+            if (s == "actuates" || s == "influences")
+            {
+                bool& found = (s == "actuates") ? actuates_found : influences_found;
+                if (found)
+                {
+                    warnings.push_back(ServiceDefinitionParseException(
+                        "Invalid member modifier combination: [" + s + "]", m->ParseInfo));
+                }
+                found = true;
+                continue;
+            }
+        }
+
         VerifyModifier(s, m, warnings);
 
         warnings.push_back(ServiceDefinitionParseException("Unknown member modifier: [" + s + "]", m->ParseInfo));
+    }
+
+    // actuates and influences describe what writing or calling a member does, so they do not apply to a member
+    // that can only be read
+    if (readonly_found && actuates_found)
+    {
+        warnings.push_back(
+            ServiceDefinitionParseException("Invalid member modifier combination: [readonly,actuates]", m->ParseInfo));
+    }
+    if (readonly_found && influences_found)
+    {
+        warnings.push_back(ServiceDefinitionParseException("Invalid member modifier combination: [readonly,influences]",
+                                                           m->ParseInfo));
     }
 }
 
@@ -3995,13 +4030,13 @@ std::string VerifyMember(const RR_SHARED_PTR<MemberDefinition>& m, const RR_SHAR
     if (p)
     {
         VerifyType(p->Type, def, defs);
-        VerifyModifiers(m, true, false, true, true, true, true, warnings);
+        VerifyModifiers(m, true, false, true, true, true, true, true, warnings);
         return p->Name;
     }
     RR_SHARED_PTR<FunctionDefinition> f = RR_DYNAMIC_POINTER_CAST<FunctionDefinition>(m);
     if (f)
     {
-        VerifyModifiers(m, false, false, true, false, false, true, warnings);
+        VerifyModifiers(m, false, false, true, false, false, true, true, warnings);
         if (!f->IsGenerator())
         {
             VerifyParameters(f->Parameters, def, defs);
@@ -4065,7 +4100,7 @@ std::string VerifyMember(const RR_SHARED_PTR<MemberDefinition>& m, const RR_SHAR
     if (e)
     {
         VerifyParameters(e->Parameters, def, defs);
-        VerifyModifiers(m, false, false, false, false, false, true, warnings);
+        VerifyModifiers(m, false, false, false, false, false, true, false, warnings);
         return e->Name;
     }
     RR_SHARED_PTR<ObjRefDefinition> o = RR_DYNAMIC_POINTER_CAST<ObjRefDefinition>(m);
@@ -4073,7 +4108,7 @@ std::string VerifyMember(const RR_SHARED_PTR<MemberDefinition>& m, const RR_SHAR
     {
 
         std::vector<std::string> modifiers;
-        VerifyModifiers(m, false, false, false, false, false, false, warnings);
+        VerifyModifiers(m, false, false, false, false, false, false, false, warnings);
 
         if (o->ObjectType == "varobject")
             return o->Name;
@@ -4122,7 +4157,7 @@ std::string VerifyMember(const RR_SHARED_PTR<MemberDefinition>& m, const RR_SHAR
     if (p2)
     {
         VerifyType(p2->Type, def, defs);
-        VerifyModifiers(m, true, true, true, false, false, false, warnings);
+        VerifyModifiers(m, true, true, true, false, false, false, true, warnings);
         return p2->Name;
     }
 
@@ -4131,7 +4166,7 @@ std::string VerifyMember(const RR_SHARED_PTR<MemberDefinition>& m, const RR_SHAR
     {
         VerifyParameters(c->Parameters, def, defs);
         VerifyReturnType(c->ReturnType, def, defs);
-        VerifyModifiers(m, false, false, false, false, false, true, warnings);
+        VerifyModifiers(m, false, false, false, false, false, true, false, warnings);
         return c->Name;
     }
 
@@ -4139,7 +4174,7 @@ std::string VerifyMember(const RR_SHARED_PTR<MemberDefinition>& m, const RR_SHAR
     if (w)
     {
         VerifyType(w->Type, def, defs);
-        VerifyModifiers(m, true, false, true, false, false, false, warnings);
+        VerifyModifiers(m, true, false, true, false, false, false, true, warnings);
         return w->Name;
     }
 
@@ -4147,7 +4182,7 @@ std::string VerifyMember(const RR_SHARED_PTR<MemberDefinition>& m, const RR_SHAR
     if (m2)
     {
         VerifyType(m2->Type, def, defs);
-        VerifyModifiers(m, true, false, true, true, false, false, warnings);
+        VerifyModifiers(m, true, false, true, true, false, false, true, warnings);
         if (!IsTypeNumeric(m2->Type->Type))
         {
             if (m2->Type->Type != DataTypes_namedtype_t)

@@ -305,6 +305,45 @@ TEST(RobDef, PipeUnreliableModifierAndOptionWarning)
     EXPECT_EQ(combination_warnings, 1u);
 }
 
+TEST(RobDef, PhysicalActionModifiers)
+{
+    std::string def_text = "service example.physicalaction\n\n"
+                           "stdver 0.10\n\n"
+                           "object obj\n"
+                           "property double p1 [actuates]\n"
+                           "property double p2 [influences, nolockread]\n"
+                           "function void f1() [actuates, influences]\n"
+                           "pipe double q1 [writeonly, actuates]\n"
+                           "wire double w1 [writeonly, actuates]\n"
+                           "memory double[] m1 [influences]\n"
+                           "property double p3 [readonly, actuates]\n"
+                           "wire double w2 [influences, readonly]\n"
+                           "function void f2() [actuates, actuates]\n"
+                           "event e1() [actuates]\n"
+                           "callback void c1() [influences]\n"
+                           "objref obj o1 [actuates]\n"
+                           "end\n";
+    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+    ASSERT_NO_THROW(def->FromString(def_text));
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+    defs.push_back(def);
+    std::vector<ServiceDefinitionParseException> warnings;
+    ASSERT_NO_THROW(VerifyServiceDefinitions(defs, warnings));
+
+    std::map<std::string, size_t> counts;
+    for (size_t i = 0; i < warnings.size(); i++)
+    {
+        counts[warnings[i].ShortMessage]++;
+    }
+    EXPECT_EQ(counts["Invalid member modifier combination: [readonly,actuates]"], 1u);
+    EXPECT_EQ(counts["Invalid member modifier combination: [readonly,influences]"], 1u);
+    EXPECT_EQ(counts["Invalid member modifier combination: [actuates]"], 1u);
+    // Events, callbacks, and objrefs do not take the physical action modifiers
+    EXPECT_EQ(counts["Unknown member modifier: [actuates]"], 2u);
+    EXPECT_EQ(counts["Unknown member modifier: [influences]"], 1u);
+    EXPECT_EQ(warnings.size(), 6u);
+}
+
 TEST(RobDef, ExceptionMessagesIncludeLocation)
 {
     ServiceDefinitionParseInfo info;
