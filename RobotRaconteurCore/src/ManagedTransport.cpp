@@ -2152,8 +2152,9 @@ void ManagedTransportImpl::ConnectFailed(const RR_SHARED_PTR<RobotRaconteurExcep
         handshake_retries = 0;
         socket.swap(connect_socket);
         handlers.swap(start_handlers);
-        // Reconnect only after the first successful start, so Start() reports the failure
-        reconnect = handlers.empty() && !closed && reconnect_period > 0 && !use_fd;
+        // Reconnect only after the first successful start, so Start() reports the failure. A Start() that
+        // waited for a reconnect attempt also gets the failure, and must not end the reconnect attempts
+        reconnect = (handlers.empty() || connect_result) && !closed && reconnect_period > 0 && !use_fd;
     }
 
     if (socket)
