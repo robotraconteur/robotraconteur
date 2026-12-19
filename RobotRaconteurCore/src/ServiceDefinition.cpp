@@ -32,6 +32,7 @@
 #include <boost/range/combine.hpp>
 #include <boost/range/numeric.hpp>
 #include <boost/tuple/tuple_comparison.hpp>
+#include <algorithm>
 
 #ifdef ROBOTRACONTEUR_EMSCRIPTEN
 #include <uchar.h>
@@ -1372,6 +1373,11 @@ static bool MemberDefinition_ParseParameters(boost::string_ref s, std::vector<T>
     return MemberDefinition_ParseCommaList(r_param, s, res, true);
 }
 
+// No real definition uses more than a few modifiers on a member, or more than a few parameters on a modifier. The
+// limits keep the modifier checks, which are not all linear in these counts, from being driven with thousands
+static const size_t ServiceDefinition_MaxModifiers = 32;
+static const size_t ServiceDefinition_MaxModifierParameters = 16;
+
 template <typename T>
 static bool MemberDefinition_ParseModifiers(boost::string_ref s, std::vector<T>& res)
 {
@@ -1380,6 +1386,20 @@ static bool MemberDefinition_ParseModifiers(boost::string_ref s, std::vector<T>&
     if (!MemberDefinition_ParseCommaList(r_modifier_element, s, res, false))
     {
         return false;
+    }
+
+    if (res.size() > ServiceDefinition_MaxModifiers)
+    {
+        return false;
+    }
+
+    // A modifier element has at most one parameter list and no nested parentheses, so its commas separate parameters
+    for (typename std::vector<T>::const_iterator e = res.begin(); e != res.end(); ++e)
+    {
+        if (static_cast<size_t>(std::count(e->begin(), e->end(), ',')) >= ServiceDefinition_MaxModifierParameters)
+        {
+            return false;
+        }
     }
 
     if (!res.empty())

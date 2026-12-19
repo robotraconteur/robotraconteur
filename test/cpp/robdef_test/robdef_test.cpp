@@ -632,6 +632,43 @@ static bool RobDefTest_ParseMember(const std::string& member, std::vector<std::s
     return true;
 }
 
+TEST(RobDef, ModifierCountLimits)
+{
+    // At most 32 modifiers on a member and 16 parameters on a modifier: the modifier checks are not all linear in
+    // these counts, and the parameter pattern backtracked exponentially on a long failing list (CORE-V140-22..24)
+    std::string mods;
+    for (int i = 0; i < 32; i++)
+    {
+        mods += (i ? "," : "") + std::string("m") + boost::lexical_cast<std::string>(i);
+    }
+    std::vector<std::string> modifiers;
+    EXPECT_TRUE(RobDefTest_ParseMember("property double p [" + mods + "]", &modifiers));
+    EXPECT_EQ(modifiers.size(), 32u);
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [" + mods + ",m32]"));
+
+    std::string params = "1";
+    for (int i = 1; i < 16; i++)
+    {
+        params += ",1";
+    }
+    EXPECT_TRUE(RobDefTest_ParseMember("property double p [x(" + params + ")]", &modifiers));
+    ASSERT_EQ(modifiers.size(), 1u);
+    EXPECT_EQ(modifiers[0], "x(" + params + ")");
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [x(" + params + ",1)]"));
+
+    // The worst failing list under the limits stays fast without relying on the pattern
+    std::string bad = "x(" + params.substr(2) + ",+)";
+    std::string bad_mods = bad;
+    for (int i = 1; i < 32; i++)
+    {
+        bad_mods += "," + bad;
+    }
+    boost::posix_time::ptime start = boost::posix_time::microsec_clock::universal_time();
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [" + bad_mods + "]"));
+    double elapsed = (boost::posix_time::microsec_clock::universal_time() - start).total_milliseconds() / 1000.0;
+    EXPECT_LT(elapsed, 2.0);
+}
+
 TEST(RobDef, MemberCommaLists)
 {
     // The accepted forms of parameter and modifier lists
@@ -677,9 +714,8 @@ TEST(RobDef, MemberCommaListsLong)
         modifiers_ss << (i ? "," : "") << "a";
     }
     modifiers_ss << "]";
-    std::vector<std::string> modifiers;
-    EXPECT_TRUE(RobDefTest_ParseMember(modifiers_ss.str(), &modifiers));
-    EXPECT_EQ(modifiers.size(), 400000u);
+    // The whole list is still parsed before the limit of 32 modifiers rejects it
+    EXPECT_FALSE(RobDefTest_ParseMember(modifiers_ss.str()));
 
     std::stringstream params_ss;
     params_ss << "function void f(";
@@ -1160,10 +1196,11 @@ TEST(RobDef, ModifierParametersNotExponential)
     double elapsed = (boost::posix_time::microsec_clock::universal_time() - start).total_milliseconds() / 1000.0;
     EXPECT_LT(elapsed, 2.0);
 
-    // The modifiers that matched still do
+    // The modifiers that matched still do, up to the limit of 16 parameters
     std::vector<std::string> modifiers;
-    EXPECT_TRUE(RobDefTest_ParseMember("property double p [x(" + ones + "2)]", &modifiers));
+    EXPECT_TRUE(RobDefTest_ParseMember("property double p [x(" + ones.substr(0, 30) + "2)]", &modifiers));
     EXPECT_EQ(modifiers.size(), 1u);
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [x(" + ones + "2)]"));
     EXPECT_TRUE(RobDefTest_ParseMember("property double p [x( 1 ,2,-3.5e2, 0x1F,+.5, abc), y(1. ,a)]", &modifiers));
     ASSERT_EQ(modifiers.size(), 2u);
     EXPECT_EQ(modifiers[0], "x( 1 ,2,-3.5e2, 0x1F,+.5, abc)");
