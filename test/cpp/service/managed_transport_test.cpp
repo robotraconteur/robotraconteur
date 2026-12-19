@@ -312,6 +312,45 @@ TEST(ManagedTransport, ConnectInBackground)
     ::close(fds[1]);
 }
 
+TEST(ManagedTransport, ReconnectContinuesAfterFailedStart)
+{
+    // The broker is lost, and Start() is called while a reconnect attempt is in its handshake. When that
+    // attempt fails, Start() reports the failure, and the transport must keep trying to reconnect.
+    std::string dir = MakeTempDir();
+    std::string path = dir + "/broker.sock";
+    std::map<std::string, std::string> fast = {{"reconnect_period", "200"}};
+    std::unique_ptr<BrokerFixture> b(new BrokerFixture(TestBrokerPolicy(), dir));
+    ManagedClient client;
+    RR_SHARED_PTR<ManagedTransport> ct = client.Attach(path, "rr+workers", fast);
+    ASSERT_TRUE(ct->IsBrokerConnected());
+    b.reset();
+    EXPECT_TRUE(WaitFor([&] { return !ct->IsBrokerConnected(); }));
+
+    {
+        // A broker that accepts but never answers the handshake
+        boost::asio::io_context io;
+        boost::asio::local::stream_protocol::acceptor acceptor(io, boost::asio::local::stream_protocol::endpoint(path));
+        boost::asio::local::stream_protocol::socket peer(io);
+        acceptor.accept(peer);
+
+        std::promise<std::string> started;
+        ct->AsyncStart([&started](const RR_SHARED_PTR<RobotRaconteurException>& err) {
+            started.set_value(err ? err->what() : "");
+        });
+        boost::system::error_code ec;
+        acceptor.close(ec);
+        ::unlink(path.c_str());
+        peer.close(ec);
+
+        std::future<std::string> f = started.get_future();
+        ASSERT_EQ(f.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+        EXPECT_NE(f.get(), "");
+    }
+
+    BrokerFixture b2(TestBrokerPolicy(), dir);
+    EXPECT_TRUE(WaitFor([&] { return ct->IsBrokerConnected(); })) << "the transport stopped reconnecting";
+}
+
 TEST(ManagedTransport, CapabilityNegotiation)
 {
     std::vector<uint32_t> caps;

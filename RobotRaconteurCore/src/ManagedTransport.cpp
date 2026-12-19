@@ -2152,8 +2152,9 @@ void ManagedTransportImpl::ConnectFailed(const RR_SHARED_PTR<RobotRaconteurExcep
         handshake_retries = 0;
         socket.swap(connect_socket);
         handlers.swap(start_handlers);
-        // Reconnect only after the first successful start, so Start() reports the failure
-        reconnect = handlers.empty() && !closed && reconnect_period > 0 && !use_fd;
+        // Reconnect only after the first successful start, so Start() reports the failure. A Start() that
+        // waited for a reconnect attempt also gets the failure, and must not end the reconnect attempts
+        reconnect = (handlers.empty() || connect_result) && !closed && reconnect_period > 0 && !use_fd;
     }
 
     if (socket)
@@ -3124,7 +3125,8 @@ void ManagedTransportImpl::Inbound_Start(const RR_SHARED_PTR<InboundState>& stat
         // Close() or a lost broker link may have cleaned the state up as soon as it was listed
         if (!state->done)
         {
-            started = RobotRaconteurNode::asio_async_wait(node, state->timer,
+            // Inbound_Cleanup() cancels the timer under state->lock, so node shutdown must take it too
+            started = RobotRaconteurNode::asio_async_wait(node, state->timer, state->lock,
                                                           boost::bind(&ManagedTransportImpl::Inbound_Timeout,
                                                                       shared_from_this(),
                                                                       boost::asio::placeholders::error, state));

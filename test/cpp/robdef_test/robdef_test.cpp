@@ -1,4 +1,5 @@
 
+#include <limits>
 #include <boost/date_time/posix_time/posix_time.hpp>
 #include <boost/lexical_cast.hpp>
 #include <boost/shared_array.hpp>
@@ -527,6 +528,22 @@ TEST(RobDef, OptionBeforeStdver)
         EXPECT_NO_THROW(def2->FromString(def->ToString()));
         EXPECT_EQ(def2->Options.size(), 1u);
     }
+}
+
+TEST(RobDef, EnumMinInt32HexRoundTrip)
+{
+    // The most negative hex enum value is printed by negating it, which must not overflow int32_t
+    std::string def_text = "service test.enummin\n\nenum E\n    a = -0x80000000,\n    b = 0x7fffffff\nend\n";
+    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+    def->FromString(def_text);
+    ASSERT_EQ(def->Enums.size(), 1U);
+    ASSERT_EQ(def->Enums.at(0)->Values.size(), 2U);
+    EXPECT_EQ(def->Enums.at(0)->Values.at(0).Value, (std::numeric_limits<int32_t>::min)());
+    std::string def_str = def->ToString();
+    EXPECT_NE(def_str.find("a = -0x80000000"), std::string::npos);
+    RR_SHARED_PTR<ServiceDefinition> def2 = RR_MAKE_SHARED<ServiceDefinition>();
+    def2->FromString(def_str);
+    EXPECT_EQ(def2->Enums.at(0)->Values.at(0).Value, (std::numeric_limits<int32_t>::min)());
 }
 
 int main(int argc, char* argv[])
@@ -1117,6 +1134,69 @@ static void RobDefTest_VerifyText(const std::string& text)
     std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
     defs.push_back(def);
     VerifyServiceDefinitions(defs);
+}
+
+TEST(RobDef, VerifyDuplicateImplementsComparedOnce)
+{
+    // No limit counts implements statements. Every repeated "implements A" compared all members of A with the
+    // members of the object again, so this definition took about 20 seconds to verify
+    std::stringstream ss;
+    ss << "service example.implementsdup\n\nstdver 0.10\n\nobject A\n";
+    for (int i = 0; i < 512; i++)
+    {
+        ss << "property double p" << i << "\n";
+    }
+    ss << "end\n\nobject B\n";
+    for (int i = 0; i < 100000; i++)
+    {
+        ss << "implements A\n";
+    }
+    for (int i = 0; i < 512; i++)
+    {
+        ss << "property double p" << i << "\n";
+    }
+    ss << "end\n";
+    EXPECT_NO_THROW(RobDefTest_VerifyText(ss.str()));
+
+    // A member that does not match is still rejected when the implements statement is repeated
+    EXPECT_THROW(RobDefTest_VerifyText("service example.implementsdup2\n\nstdver 0.10\n\n"
+                                       "object A\nproperty double p\nend\n\n"
+                                       "object B\nimplements A\nimplements A\nproperty int32 p\nend\n"),
+                 ServiceDefinitionVerifyException);
+}
+
+static std::string RobDefTest_VerifyErrorText(const std::string& text)
+{
+    try
+    {
+        RobDefTest_VerifyText(text);
+    }
+    catch (ServiceDefinitionVerifyException& e)
+    {
+        return e.ShortMessage;
+    }
+    return "";
+}
+
+TEST(RobDef, InvalidNestedPodFieldVerifyException)
+{
+    // B is invalid and is declared after A, which uses it. The check of A for recursion reached B before B was
+    // verified, and threw InternalErrorException with an empty message
+    const std::string head = "service example.nestedpod\n\nstdver 0.10\n\n"
+                             "enum E\na = 1\nend\n\nstruct S\nfield double x\nend\n\n"
+                             "pod P\nfield double x\nend\n\n";
+    EXPECT_THROW(RobDefTest_VerifyText(head + "pod A\nfield B b\nend\n\npod B\nfield S s\nend\n"),
+                 ServiceDefinitionVerifyException);
+    EXPECT_THROW(RobDefTest_VerifyText(head + "pod A\nfield B b\nend\n\npod B\nfield E e\nend\n"),
+                 ServiceDefinitionVerifyException);
+    // The same definitions in the other order were already rejected with a verify exception
+    EXPECT_THROW(RobDefTest_VerifyText(head + "pod B\nfield S s\nend\n\npod A\nfield B b\nend\n"),
+                 ServiceDefinitionVerifyException);
+
+    // A namedarray gave a verify exception with no reason
+    std::string msg =
+        RobDefTest_VerifyErrorText(head + "namedarray A\nfield B b\nend\n\nnamedarray B\nfield P p\nend\n");
+    EXPECT_NE(msg.find("numeric and namedarray"), std::string::npos) << msg;
 }
 
 static std::string RobDefTest_LimitsText(int structs, int fields, int enum_values)

@@ -3523,9 +3523,9 @@ class PipeBroadcaster(object):
 
         Asynchronous version of SendPacket()
 
-        :param packet: The packet to send
         If ``handler`` is None, returns an awaitable future.
 
+        :param packet: The packet to send
         :param handler: A handler function for when packet has been sent by all endpoints
         :type handler: Callable[[],None]
         """

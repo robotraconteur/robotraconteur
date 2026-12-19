@@ -3160,7 +3160,8 @@ std::string EnumDefinition::ToString()
                 else
                 {
                     std::stringstream ss;
-                    ss << std::hex << -e.Value;
+                    // Negate as int64_t: -INT32_MIN overflows int32_t
+                    ss << std::hex << -static_cast<int64_t>(e.Value);
                     values.push_back(doc + "    " + e.Name + " = -0x" + ss.str());
                 }
             }
@@ -4639,8 +4640,14 @@ void VerifyObject(const RR_SHARED_PTR<ServiceEntryDefinition>& obj, const RR_SHA
 
     rrimplements r = get_implements(obj, def, defs, obj->ParseInfo, "", std::set<std::string>(), checked_implements);
 
+    // No limit counts implements statements, so an implemented object that is named more than once is compared
+    // once. Comparing it for each statement took time proportional to statements x members x members
+    std::set<std::string> compared_implements;
     BOOST_FOREACH (rrimplements& e, r.implements)
     {
+        if (!compared_implements.insert(e.name).second)
+            continue;
+
         BOOST_FOREACH (RR_SHARED_PTR<MemberDefinition>& ee, e.obj->Members)
         {
             RR_SHARED_PTR<MemberDefinition> m2;
@@ -4699,12 +4706,13 @@ size_t VerifyStructure_check_recursion(const RR_SHARED_PTR<ServiceEntryDefinitio
 
         if (p->Type->Type == DataTypes_namedtype_t)
         {
+            // strut may be a pod or namedarray that has not been verified yet, when it is declared after the
+            // one that uses it
             RR_SHARED_PTR<NamedTypeDefinition> nt_def = VerifyResolveNamedType(p->Type, defs);
             RR_SHARED_PTR<ServiceEntryDefinition> et_def = RR_DYNAMIC_POINTER_CAST<ServiceEntryDefinition>(nt_def);
-            if (!et_def)
-                throw InternalErrorException("");
-            if (et_def->EntryType != entry_type && et_def->EntryType != DataTypes_namedarray_t)
-                throw InternalErrorException("");
+            if (!et_def || (et_def->EntryType != entry_type && et_def->EntryType != DataTypes_namedarray_t))
+                throw ServiceDefinitionVerifyException(
+                    "Pods and namedarrays must only contain numeric, pod, and namedarray types", e->ParseInfo);
 
             if (names.find(ServiceEntryDefinition_RecursionCheckName(et_def)) != names.end())
             {
@@ -5631,10 +5639,9 @@ boost::tuple<DataTypes, size_t, size_t> GetNamedArrayElementTypeAndCount(
         {
             RR_SHARED_PTR<NamedTypeDefinition> nt_def = p->Type->ResolveNamedType(other_defs, node, client);
             RR_SHARED_PTR<ServiceEntryDefinition> et_def = RR_DYNAMIC_POINTER_CAST<ServiceEntryDefinition>(nt_def);
-            if (!et_def)
-                throw InternalErrorException("");
-            if (et_def->EntryType != DataTypes_namedarray_t)
-                throw InternalErrorException("");
+            if (!et_def || et_def->EntryType != DataTypes_namedarray_t)
+                throw ServiceDefinitionException("namedarray must only contain numeric and namedarray types: " +
+                                                 def->Name);
 
             if (n.find(ServiceEntryDefinition_RecursionCheckName(et_def)) != n.end())
             {
