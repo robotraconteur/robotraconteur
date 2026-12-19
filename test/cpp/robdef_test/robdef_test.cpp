@@ -1148,6 +1148,40 @@ TEST(RobDef, VerifyDuplicateImplementsComparedOnce)
                  ServiceDefinitionVerifyException);
 }
 
+static std::string RobDefTest_VerifyErrorText(const std::string& text)
+{
+    try
+    {
+        RobDefTest_VerifyText(text);
+    }
+    catch (ServiceDefinitionVerifyException& e)
+    {
+        return e.ShortMessage;
+    }
+    return "";
+}
+
+TEST(RobDef, InvalidNestedPodFieldVerifyException)
+{
+    // B is invalid and is declared after A, which uses it. The check of A for recursion reached B before B was
+    // verified, and threw InternalErrorException with an empty message
+    const std::string head = "service example.nestedpod\n\nstdver 0.10\n\n"
+                             "enum E\na = 1\nend\n\nstruct S\nfield double x\nend\n\n"
+                             "pod P\nfield double x\nend\n\n";
+    EXPECT_THROW(RobDefTest_VerifyText(head + "pod A\nfield B b\nend\n\npod B\nfield S s\nend\n"),
+                 ServiceDefinitionVerifyException);
+    EXPECT_THROW(RobDefTest_VerifyText(head + "pod A\nfield B b\nend\n\npod B\nfield E e\nend\n"),
+                 ServiceDefinitionVerifyException);
+    // The same definitions in the other order were already rejected with a verify exception
+    EXPECT_THROW(RobDefTest_VerifyText(head + "pod B\nfield S s\nend\n\npod A\nfield B b\nend\n"),
+                 ServiceDefinitionVerifyException);
+
+    // A namedarray gave a verify exception with no reason
+    std::string msg =
+        RobDefTest_VerifyErrorText(head + "namedarray A\nfield B b\nend\n\nnamedarray B\nfield P p\nend\n");
+    EXPECT_NE(msg.find("numeric and namedarray"), std::string::npos) << msg;
+}
+
 static std::string RobDefTest_LimitsText(int structs, int fields, int enum_values)
 {
     std::stringstream ss;

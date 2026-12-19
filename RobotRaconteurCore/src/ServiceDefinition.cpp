@@ -4705,12 +4705,13 @@ size_t VerifyStructure_check_recursion(const RR_SHARED_PTR<ServiceEntryDefinitio
 
         if (p->Type->Type == DataTypes_namedtype_t)
         {
+            // strut may be a pod or namedarray that has not been verified yet, when it is declared after the
+            // one that uses it
             RR_SHARED_PTR<NamedTypeDefinition> nt_def = VerifyResolveNamedType(p->Type, defs);
             RR_SHARED_PTR<ServiceEntryDefinition> et_def = RR_DYNAMIC_POINTER_CAST<ServiceEntryDefinition>(nt_def);
-            if (!et_def)
-                throw InternalErrorException("");
-            if (et_def->EntryType != entry_type && et_def->EntryType != DataTypes_namedarray_t)
-                throw InternalErrorException("");
+            if (!et_def || (et_def->EntryType != entry_type && et_def->EntryType != DataTypes_namedarray_t))
+                throw ServiceDefinitionVerifyException(
+                    "Pods and namedarrays must only contain numeric, pod, and namedarray types", e->ParseInfo);
 
             if (names.find(ServiceEntryDefinition_RecursionCheckName(et_def)) != names.end())
             {
@@ -5637,10 +5638,9 @@ boost::tuple<DataTypes, size_t, size_t> GetNamedArrayElementTypeAndCount(
         {
             RR_SHARED_PTR<NamedTypeDefinition> nt_def = p->Type->ResolveNamedType(other_defs, node, client);
             RR_SHARED_PTR<ServiceEntryDefinition> et_def = RR_DYNAMIC_POINTER_CAST<ServiceEntryDefinition>(nt_def);
-            if (!et_def)
-                throw InternalErrorException("");
-            if (et_def->EntryType != DataTypes_namedarray_t)
-                throw InternalErrorException("");
+            if (!et_def || et_def->EntryType != DataTypes_namedarray_t)
+                throw ServiceDefinitionException("namedarray must only contain numeric and namedarray types: " +
+                                                 def->Name);
 
             if (n.find(ServiceEntryDefinition_RecursionCheckName(et_def)) != n.end())
             {
