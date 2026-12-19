@@ -2393,13 +2393,22 @@ jobs:
       run: |
         conda info
         conda list
+    - name: bluez headers
+      # conda-forge has no BlueZ package. Copy only the headers (the library is not linked) so that the rest of
+      # /usr/include stays out of the conda build, like the conda-forge robotraconteur feedstock does.
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libbluetooth-dev -qq
+        mkdir -p ${{ github.workspace }}/bluez/include
+        cp -r /usr/include/bluetooth ${{ github.workspace }}/bluez/include/
     - run: ./tools/build_files/generated_src/populate_generated_src.bash
       working-directory: workspace/src/robotraconteur
     - run: cp tools/build_files/ros/cmake_config_options.cmake .
       working-directory: workspace/src/robotraconteur
     - name: catkin_make_isolated
       run: |
-        catkin_make_isolated --install --use-ninja --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+        catkin_make_isolated --install --use-ninja --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
+          "-DCMAKE_CXX_FLAGS=-I${{ github.workspace }}/bluez/include"
       working-directory: workspace
     - name: test
       run: ctest --output-on-failure
