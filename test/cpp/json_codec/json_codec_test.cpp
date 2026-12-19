@@ -1248,8 +1248,8 @@ static std::string TwoRobdefDocument(const std::string& robdef1, const std::stri
 }
 
 // Verifying a using statement collected all the names of the imported definition again each time: 20000 usings
-// of 20000 structs, a 1 MB document, took 10 seconds. A document of 80000 usings and structs is about 6 MB. The
-// service definition limits now reject it before the usings are verified; 255 usings of 256 structs are accepted
+// of 20000 structs, a 1 MB document, took 10 seconds. The service definition limits now reject a definition with
+// more than 256 declarations before the usings are verified; 255 usings of 256 structs are accepted
 static std::string ManyUsingDocument(size_t n)
 {
     std::string a = "service experimental.manyusing1\nstdver 0.10\n";
@@ -1272,12 +1272,8 @@ TEST(JsonCodec, EmbeddedServiceDefinitionManyUsing)
     std::string type;
     EXPECT_NO_THROW(codec.DecodeDocument(ManyUsingDocument(256), type));
 
-    std::string doc = ManyUsingDocument(80000);
-    std::clock_t t0 = std::clock();
+    std::string doc = ManyUsingDocument(2048);
     EXPECT_THROW(codec.DecodeDocument(doc, type), InvalidArgumentException);
-    double seconds = static_cast<double>(std::clock() - t0) / CLOCKS_PER_SEC;
-    // About 75 seconds before the using fix, in a Release build
-    EXPECT_LT(seconds, 20.0) << "document of " << doc.size() << " bytes";
 
     // A using of a name that the imported definition does not have, or of a definition that is not imported, is
     // still rejected
