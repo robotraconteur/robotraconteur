@@ -17,6 +17,7 @@
 #include <boost/make_shared.hpp>
 #include <boost/foreach.hpp>
 #include <boost/range/adaptors.hpp>
+#include <limits>
 
 // cSpell: ignore objectheapid, XINCREF, sphandler, WAMCU, WMDAMCU, rrerr
 namespace RobotRaconteur
@@ -28,6 +29,52 @@ RRNativeObjectHeapSupport* RRNativeObjectHeapSupport::support = NULL;
 #ifdef RR_PYTHON
 bool RRNativeDirectorSupport::running = false;
 boost::shared_mutex RRNativeDirectorSupport::running_lock;
+
+boost::mutex PythonObjectHeap::objects_lock;
+std::map<int32_t, PyObject*> PythonObjectHeap::objects;
+int32_t PythonObjectHeap::objectcount = 0;
+
+int32_t PythonObjectHeap::AddObject(PyObject* obj)
+{
+    if (!obj)
+        throw InvalidArgumentException("Object cannot be null");
+    // The caller holds the GIL. objects_lock is never held while acquiring the GIL (see DeleteObject()), so taking
+    // it here with the GIL held cannot deadlock
+    Py_INCREF(obj);
+    boost::mutex::scoped_lock lock(objects_lock);
+    if (objectcount > (std::numeric_limits<int32_t>::max)() - 10)
+        objectcount = 0;
+    objectcount++;
+    while (objects.find(objectcount) != objects.end())
+        objectcount++;
+    objects.insert(std::make_pair(objectcount, obj));
+    return objectcount;
+}
+
+void PythonObjectHeap::DeleteObject(int32_t id)
+{
+    // Once the interpreter is shutting down, leave the object, as ReleaseDirector() leaves a director
+    if (!RRNativeDirectorSupport::IsRunning())
+        return;
+    PyObject* obj = NULL;
+    {
+        boost::mutex::scoped_lock lock(objects_lock);
+        std::map<int32_t, PyObject*>::iterator e = objects.find(id);
+        if (e == objects.end())
+            return;
+        obj = e->second;
+        objects.erase(e);
+    }
+    // ReleaseDirector() has already deleted the native director: release its Python object
+    RR_Ensure_GIL py_gil;
+    Py_DECREF(obj);
+}
+
+int32_t PythonObjectHeap::GetObjectCount()
+{
+    boost::mutex::scoped_lock lock(objects_lock);
+    return boost::numeric_cast<int32_t>(objects.size());
+}
 #endif
 
 static RR_SHARED_PTR<ServiceSubscriptionFilter> WrappedSubscribeService_LoadFilter(
