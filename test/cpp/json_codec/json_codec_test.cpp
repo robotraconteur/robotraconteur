@@ -1125,7 +1125,7 @@ TEST(JsonCodec, EncodeDuplicateMapKeys)
             CreateMessageElement("value", CreateMessageElementNestedElementList(DataTypes_vector_t, "", v));
         std::vector<RR_INTRUSIVE_PTR<MessageElement> > d;
         d.push_back(CreateMessageElement("a", ScalarToRRArray<double>(1.5)));
-        d.push_back(CreateMessageElement(same ? "a" : "b", ScalarToRRArray<double>(2.0)));
+        d.push_back(CreateMessageElement(std::string(same ? "a" : "b"), ScalarToRRArray<double>(2.0)));
         RR_INTRUSIVE_PTR<MessageElement> string_map =
             CreateMessageElement("value", CreateMessageElementNestedElementList(DataTypes_dictionary_t, "", d));
         if (same)
