@@ -5,6 +5,7 @@ channels:
 dependencies:
 - python=3.12
 - ros-noetic-catkin
+- ros-noetic-ros-environment
 - compilers
 - cmake
 - ninja

@@ -2405,10 +2405,36 @@ jobs:
       working-directory: workspace/src/robotraconteur
     - run: cp tools/build_files/ros/cmake_config_options.cmake .
       working-directory: workspace/src/robotraconteur
+    - name: downstream catkin package
+      # A catkin package built after robotraconteur, as in a real workspace. Its setup script puts
+      # lib/python3.X/site-packages on PYTHONPATH. When robotraconteur is the only package, the setup script generated
+      # by RoboStack's catkin_make_isolated adds lib/python3/dist-packages on Debian hosts instead.
+      run: |
+        mkdir -p src/rr_downstream_test
+        cat > src/rr_downstream_test/package.xml <<'EOF'
+        <?xml version="1.0"?>
+        <package format="2">
+          <name>rr_downstream_test</name>
+          <version>0.0.0</version>
+          <description>Downstream package for CI</description>
+          <maintainer email="wason@wasontech.com">John Wason</maintainer>
+          <license>Apache 2.0</license>
+          <buildtool_depend>catkin</buildtool_depend>
+          <depend>robotraconteur</depend>
+        </package>
+        EOF
+        cat > src/rr_downstream_test/CMakeLists.txt <<'EOF'
+        cmake_minimum_required(VERSION 3.10)
+        project(rr_downstream_test)
+        find_package(catkin REQUIRED)
+        catkin_package()
+        EOF
+      working-directory: workspace
     - name: catkin_make_isolated
       run: |
+        echo "ROS_DISTRO=$ROS_DISTRO"
         catkin_make_isolated --install --use-ninja --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
-          "-DCMAKE_CXX_FLAGS=-I${{ github.workspace }}/bluez/include"
+          "-DCMAKE_CXX_FLAGS=-I${{ github.workspace }}/bluez/include" "-DPython3_EXECUTABLE=$CONDA_PREFIX/bin/python"
       working-directory: workspace
     - name: test
       run: ctest --output-on-failure
