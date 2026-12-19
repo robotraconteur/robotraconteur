@@ -204,7 +204,9 @@ endif()
 set(enable_setuptools_deb_layout OFF)
 if(ROBOTRACONTEUR_ROS)
     if("$ENV{ROS_DISTRO}" STREQUAL "noetic")
-        if(EXISTS "/etc/debian_version")
+        # Conda (RoboStack) setuptools has no --install-layout option, and RoboStack's catkin turns the Debian layout
+        # off, so only use it for the system Python on Debian
+        if(EXISTS "/etc/debian_version" AND "$ENV{CONDA_PREFIX}" STREQUAL "")
             set(enable_setuptools_deb_layout ON)
         endif()
     else()
