@@ -1295,6 +1295,33 @@ TEST(RobDef, TypeToStringZeroLengthArray)
     }
 }
 
+// Resolves or copies a shared type definition from one thread of RobDef.ResolveNamedTypeConcurrent. A functor, since
+// tests also build as C++03
+struct RobDefTest_ResolveNamedTypeWorker
+{
+    boost::barrier* start;
+    boost::atomic<int>* resolved;
+    RR_SHARED_PTR<TypeDefinition> type;
+    bool copy;
+
+    void operator()() const
+    {
+        start->wait();
+        for (int j = 0; j < 20; j++)
+        {
+            if (copy)
+            {
+                RR_SHARED_PTR<TypeDefinition> c = type->Clone();
+                (void)c;
+            }
+            else if (type->ResolveNamedType()->Name == "a")
+            {
+                (*resolved)++;
+            }
+        }
+    }
+};
+
 TEST(RobDef, ResolveNamedTypeConcurrent)
 {
     // ResolveNamedType() caches its result in the type definition. Definitions are shared, for example the service
@@ -1314,21 +1341,12 @@ TEST(RobDef, ResolveNamedTypeConcurrent)
         boost::atomic<int> resolved(0);
         for (int i = 0; i < 4; i++)
         {
-            threads.create_thread([&start, &resolved, type, i]() {
-                start.wait();
-                for (int j = 0; j < 20; j++)
-                {
-                    if (i == 3)
-                    {
-                        RR_SHARED_PTR<TypeDefinition> copy = type->Clone();
-                        (void)copy;
-                    }
-                    else if (type->ResolveNamedType()->Name == "a")
-                    {
-                        resolved++;
-                    }
-                }
-            });
+            RobDefTest_ResolveNamedTypeWorker worker;
+            worker.start = &start;
+            worker.resolved = &resolved;
+            worker.type = type;
+            worker.copy = (i == 3);
+            threads.create_thread(worker);
         }
         threads.join_all();
         EXPECT_EQ(60, resolved.load());
