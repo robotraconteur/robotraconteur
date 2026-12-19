@@ -4205,6 +4205,8 @@ struct rrimplements
     RR_SHARED_PTR<ServiceEntryDefinition> obj;
     std::vector<rrimplements> implements;
     size_t height;
+
+    rrimplements() : height(0) {}
 };
 
 rrimplements get_implements(const RR_SHARED_PTR<ServiceEntryDefinition>& obj,
@@ -4892,6 +4894,8 @@ struct rrimports
     size_t height;
     RR_SHARED_PTR<ServiceDefinition> def;
     std::vector<rrimports> imported;
+
+    rrimports() : height(0) {}
 };
 
 rrimports get_imports(const RR_SHARED_PTR<ServiceDefinition>& def,
