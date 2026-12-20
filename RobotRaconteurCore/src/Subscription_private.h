@@ -117,6 +117,10 @@ class WireSubscription_connection : public RR_ENABLE_SHARED_FROM_THIS<WireSubscr
     RR_WEAK_PTR<RRObject> client;
     RR_WEAK_PTR<RobotRaconteurNode> node;
 
+    // close_lock protects closed and retry_timer, and orders storing connection against Close(). Close() is called
+    // without the subscription's this_lock (WireSubscriptionBase::Close()), so this_lock does not protect them. Never
+    // hold close_lock while calling into the connection.
+    boost::mutex close_lock;
     RR_SHARED_PTR<Timer> retry_timer;
     bool closed;
 };
@@ -170,6 +174,10 @@ class PipeSubscription_connection : public RR_ENABLE_SHARED_FROM_THIS<PipeSubscr
     static void pipe_packet_send_handler(RR_WEAK_PTR<PipeSubscription_connection> connection, int32_t pnum,
                                          const RR_SHARED_PTR<RobotRaconteurException>& err, int32_t send_key);
 
+    // close_lock protects closed and retry_timer, and orders storing connection against Close(). Close() is called
+    // without the subscription's this_lock (PipeSubscriptionBase::Close()), so this_lock does not protect them. Never
+    // hold close_lock while calling into the connection.
+    boost::mutex close_lock;
     RR_SHARED_PTR<Timer> retry_timer;
     bool closed;
 };
