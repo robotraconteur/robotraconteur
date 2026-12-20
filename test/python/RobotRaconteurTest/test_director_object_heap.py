@@ -73,7 +73,9 @@ def test_director_object_heap_released():
     url = "rr+intra:///?nodename=director_object_heap_server&service=test_service"
     with client_setup, server_setup:
         c = client_node.ConnectService(url)
-        assert RRN.PythonObjectHeap.GetObjectCount() > heap_count
+        # The stub's director is in the heap. The heap count can't show this: directors left by earlier tests in the
+        # same process are still being released on other threads, so the count may drop below heap_count meanwhile.
+        assert c.rrinnerstub.GetObjectHeapID() != 0
 
         ep = c.testpipe.Connect(-1)
         conn = c.testwire.Connect()
