@@ -148,6 +148,12 @@ add_custom_command(
     TARGET ${SWIG_MODULE_RobotRaconteurPython3_REAL_NAME} POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/RobotRaconteurPythonError.py
             $<TARGET_FILE_DIR:${SWIG_MODULE_RobotRaconteurPython3_REAL_NAME}>/)
+if(NOT EMSCRIPTEN)
+    add_custom_command(
+        TARGET ${SWIG_MODULE_RobotRaconteurPython3_REAL_NAME} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/RobotRaconteurPythonError.pyi
+                $<TARGET_FILE_DIR:${SWIG_MODULE_RobotRaconteurPython3_REAL_NAME}>/)
+endif()
 
 # Copy the Python sources in a target that runs on every build (copy_if_different), not in a POST_BUILD step of the
 # module: POST_BUILD only runs when the module is relinked, so a change to a .py file alone left a stale copy in the
@@ -198,7 +204,9 @@ endif()
 set(enable_setuptools_deb_layout OFF)
 if(ROBOTRACONTEUR_ROS)
     if("$ENV{ROS_DISTRO}" STREQUAL "noetic")
-        if(EXISTS "/etc/debian_version")
+        # Conda (RoboStack) setuptools has no --install-layout option, and RoboStack's catkin turns the Debian layout
+        # off, so only use it for the system Python on Debian
+        if(EXISTS "/etc/debian_version" AND "$ENV{CONDA_PREFIX}" STREQUAL "")
             set(enable_setuptools_deb_layout ON)
         endif()
     else()

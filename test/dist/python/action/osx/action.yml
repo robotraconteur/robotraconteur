@@ -15,10 +15,24 @@ runs:
   using: "composite"
   steps:
   - uses: actions/setup-python@v5
+    if: ${{ inputs.arch != 'x64' }}
     id: python3
     with:
       python-version: '${{ inputs.python_version }}'
       architecture: ${{ inputs.arch }}
+  - name: python arm64
+    if: ${{ inputs.arch != 'x64' }}
+    run: |
+      echo "RR_DISTTEST_PY=${{ steps.python3.outputs.python-path }}" >> $GITHUB_ENV
+    shell: bash
+  # x86_64-only python-build-standalone build from uv, run under Rosetta 2 on the arm64 runner
+  - name: python x64
+    if: ${{ inputs.arch == 'x64' }}
+    run: |
+      command -v uv || brew install uv
+      uv venv --seed --python cpython-${{ inputs.python_version }}-macos-x86_64 "$RUNNER_TEMP/disttest-py${{ inputs.python_version }}-x64"
+      echo "RR_DISTTEST_PY=$RUNNER_TEMP/disttest-py${{ inputs.python_version }}-x64/bin/python" >> $GITHUB_ENV
+    shell: bash
   - name: Find Wheel File
     working-directory: artifacts/distfiles
     shell: bash
@@ -34,10 +48,10 @@ runs:
   - name: pip3
     working-directory: artifacts/distfiles
     run: |
-      python -m pip install ${{ env.WHEEL_FILENAME }}
+      "$RR_DISTTEST_PY" -m pip install ${{ env.WHEEL_FILENAME }}
     shell: bash
   - name: test
     working-directory: ${{ github.workspace }}/robotraconteur/test/dist/python
     run: |
-      python python_distfiles_test.py
+      "$RR_DISTTEST_PY" python_distfiles_test.py
     shell: bash

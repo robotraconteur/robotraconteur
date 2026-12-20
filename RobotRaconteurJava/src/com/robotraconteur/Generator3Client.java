@@ -2,15 +2,41 @@ package com.robotraconteur;
 
 import com.robotraconteur.ServiceStub.AsyncRequestDirectorImpl;
 
+/**
+ * Client side implementation of a Robot Raconteur generator.
+ *
+ * <p>This is the client-side implementation returned by the generated stub when calling a function
+ * member that returns a generator. Calls are forwarded to the service. See {@link Generator3} for
+ * more information on generators.</p>
+ *
+ * @param <ParamType> the type of the parameter passed to {@code next()} and {@code asyncNext()}
+ */
 public class Generator3Client<ParamType> implements Generator3<ParamType>
 {
+    /**
+     * Internal use only. The wrapped native generator client.
+     */
     protected WrappedGeneratorClient inner_gen;
 
+    /**
+     * Internal use only; called by generated code.
+     *
+     * @param inner_gen the wrapped generator client
+     */
     public Generator3Client(WrappedGeneratorClient inner_gen)
     {
         this.inner_gen = inner_gen;
     }
 
+    /**
+     * Advance the generator.
+     *
+     * <p>Advances the generator, passing a parameter to the generator. This version of the
+     * generator does not return a value. Throws {@code StopIterationException} if the generator
+     * does not accept any more values.</p>
+     *
+     * @param param parameter to pass to the generator
+     */
     public void next(ParamType param)
     {
         Object param1 = RobotRaconteurNode.s().packVarType(param);
@@ -35,6 +61,18 @@ public class Generator3Client<ParamType> implements Generator3<ParamType>
             }
         }
     }
+    /**
+     * Asynchronously advance the generator.
+     *
+     * <p>Same as {@code next(param)}, but async. The handler receives {@code null} on success, or
+     * the exception on failure.</p>
+     *
+     * @param param parameter to pass to the generator
+     * @param handler a handler function receiving {@code null} on success, or the exception if the
+     *        operation failed
+     * @param timeout timeout in milliseconds, or {@code RobotRaconteurNode.RR_TIMEOUT_INFINITE} for no
+     *        timeout
+     */
     public void asyncNext(ParamType param, Action1<RuntimeException> handler, int timeout)
     {
         Object param1 = RobotRaconteurNode.s().packVarType(param);
@@ -62,8 +100,18 @@ public class Generator3Client<ParamType> implements Generator3<ParamType>
         }
     }
 
+    /**
+     * Internal use only. Completion handler for asynchronous next operations.
+     */
     protected class endAsyncNext implements Action3<MessageElement, RuntimeException, Object>
     {
+        /**
+         * Internal use only.
+         *
+         * @param m the returned message element
+         * @param err the error, or {@code null}
+         * @param p the user handler
+         */
         public void action(MessageElement m, RuntimeException err, Object p)
         {
             Action1<RuntimeException> h = (Action1<RuntimeException>)p;
@@ -71,10 +119,28 @@ public class Generator3Client<ParamType> implements Generator3<ParamType>
         }
     }
 
+    /**
+     * Abort the generator.
+     *
+     * <p>Aborts and destroys the generator. This is assumed to be an error condition.
+     * {@code next()} should throw {@code OperationAbortedException} if called after abort. Any
+     * ongoing operations should be terminated with an error condition, for example a moving robot
+     * should be immediately halted.</p>
+     */
     public void abort()
     {
         inner_gen.abort();
     }
+    /**
+     * Asynchronously abort the generator.
+     *
+     * <p>Same as {@code abort()}, but async.</p>
+     *
+     * @param handler a handler function receiving {@code null} on success, or the exception if the
+     *        operation failed
+     * @param timeout timeout in milliseconds, or {@code RobotRaconteurNode.RR_TIMEOUT_INFINITE} for no
+     *        timeout
+     */
     public void asyncAbort(Action1<RuntimeException> handler, int timeout)
     {
         AsyncVoidReturnDirectorImpl h = new AsyncVoidReturnDirectorImpl(handler);
@@ -82,10 +148,28 @@ public class Generator3Client<ParamType> implements Generator3<ParamType>
         inner_gen.asyncAbort(timeout, h, id);
     }
 
+    /**
+     * Close the generator.
+     *
+     * <p>Closes the generator. Closing the generator terminates iteration and destroys the
+     * generator. This operation cleanly closes the generator, and is not considered to be an error
+     * condition. {@code next()} should throw {@code StopIterationException} if called after
+     * close.</p>
+     */
     public void close()
     {
         inner_gen.close();
     }
+    /**
+     * Asynchronously close the generator.
+     *
+     * <p>Same as {@code close()}, but async.</p>
+     *
+     * @param handler a handler function receiving {@code null} on success, or the exception if the
+     *        operation failed
+     * @param timeout timeout in milliseconds, or {@code RobotRaconteurNode.RR_TIMEOUT_INFINITE} for no
+     *        timeout
+     */
     public void asyncClose(Action1<RuntimeException> handler, int timeout)
     {
         AsyncVoidReturnDirectorImpl h = new AsyncVoidReturnDirectorImpl(handler);

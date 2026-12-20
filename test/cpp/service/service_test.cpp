@@ -673,6 +673,41 @@ TEST_F(ServiceTest, WireBroadcasterDuplicateConnect)
     EXPECT_NO_THROW(RobotRaconteurNode::s()->DisconnectService(r));
 }
 
+// A second Connect on a connected wire client must throw without dropping the live connection: it keeps receiving
+// values and a third Connect still throws
+TEST_F(ServiceTest, WireClientSecondConnectKeepsConnection)
+{
+    RobotRaconteurNode::s()->SetLogLevelFromEnvVariable();
+
+    RR_SHARED_PTR<com::robotraconteur::testing::TestService1::testroot> r;
+    ASSERT_NO_THROW(r = rr_cast<com::robotraconteur::testing::TestService1::testroot>(
+                        RobotRaconteurNode::s()->ConnectService(service_url)));
+    RR_SHARED_PTR<Wire<double> > w = r->get_broadcastwire();
+    RR_SHARED_PTR<WireConnection<double> > c;
+    ASSERT_NO_THROW(c = w->Connect());
+
+    // The service sends 100 values every 100 ms
+    ASSERT_TRUE(c->WaitInValueValid(5000));
+
+    EXPECT_THROW(w->Connect(), InvalidOperationException);
+
+    double value = 0;
+    TimeSpec ts1;
+    ASSERT_TRUE(c->TryGetInValue(value, ts1));
+    TimeSpec ts2 = ts1;
+    for (int i = 0; i < 50 && ts2 == ts1; i++)
+    {
+        boost::this_thread::sleep(boost::posix_time::milliseconds(100));
+        ASSERT_TRUE(c->TryGetInValue(value, ts2));
+    }
+    EXPECT_FALSE(ts1 == ts2) << "connection stopped receiving after the second Connect";
+
+    EXPECT_THROW(w->Connect(), InvalidOperationException);
+
+    EXPECT_NO_THROW(c->Close());
+    EXPECT_NO_THROW(RobotRaconteurNode::s()->DisconnectService(r));
+}
+
 // SetIgnoreInValue while wire packets arrive. The packet handler must read the flag under the lock that guards it
 // (ThreadSanitizer reports the race otherwise), and once ignoring, no new in value is stored
 TEST_F(ServiceTest, WireSetIgnoreInValueWhileReceiving)

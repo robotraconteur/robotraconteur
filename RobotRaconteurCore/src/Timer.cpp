@@ -172,8 +172,9 @@ void WallTimer::timer_handler2(const boost::system::error_code& ec,
                 remaining = boost::posix_time::time_duration(0, 0, 0, 0);
             }
             timer->expires_from_now(remaining);
+            // Shutdown() cancels the timer from another thread, so it must take running_lock too
             RobotRaconteurNode::asio_async_wait(
-                node, timer,
+                node, timer, running_lock,
                 boost::bind(&WallTimer::timer_handler2, shared_from_this(), boost::asio::placeholders::error, timer));
         }
     }
@@ -224,7 +225,7 @@ void WallTimer::Start()
     // Relative expiry: the deadline timer runs on the wall clock, not node time
     timer->expires_from_now(period);
     if (!RobotRaconteurNode::asio_async_wait(
-            node, timer,
+            node, timer, running_lock,
             boost::bind(&WallTimer::timer_handler2, shared_from_this(), boost::asio::placeholders::error, timer)))
     {
         throw InvalidOperationException("Node released");

@@ -78,6 +78,79 @@ public class RobotRaconteurJavaTest
                 return;
             }
 
+            if (command.equals("managed"))
+            {
+                // ManagedTransport wrapper test. With no further arguments, checks argument validation
+                // and CreateFromEnvironment. With "<broker socket> <scheme> <server nodename>", runs the
+                // full service test against a test server attached to an external broker.
+                RobotRaconteurNode.s().setLogLevelFromEnvVariable();
+                String[][] bad_schemes = {{}, {"Bad Scheme"}, {"rr+tcp"}, {"rr+a", "rr+a"}};
+                for (String[] s : bad_schemes)
+                {
+                    vectorstring v = new vectorstring();
+                    for (String s1 : s)
+                    {
+                        v.add(s1);
+                    }
+                    try
+                    {
+                        ManagedTransport t =
+                            new ManagedTransport(RobotRaconteurNode.s(), "/nonexistent/broker.sock", v);
+                        t.start();
+                        throw new RuntimeException("ManagedTransport accepted invalid schemes");
+                    }
+                    catch (IllegalArgumentException e)
+                    {}
+                    catch (RobotRaconteurException e)
+                    {
+                        // Native InvalidArgument errors are not mapped to IllegalArgumentException
+                        if (!"RobotRaconteur.InvalidArgument".equals(e.error))
+                        {
+                            throw e;
+                        }
+                    }
+                }
+                if (System.getenv("ROBOTRACONTEUR_MANAGED_BROKERS") == null &&
+                    ManagedTransport.createFromEnvironment(RobotRaconteurNode.s()).size() != 0)
+                {
+                    throw new RuntimeException("CreateFromEnvironment returned transports");
+                }
+
+                if (args.length >= 4)
+                {
+                    RobotRaconteurNode.s().registerServiceType(new com__robotraconteur__testing__TestService1Factory());
+                    RobotRaconteurNode.s().registerServiceType(new com__robotraconteur__testing__TestService2Factory());
+                    RobotRaconteurNode.s().registerServiceType(new com__robotraconteur__testing__TestService3Factory());
+                    vectorstring v = new vectorstring();
+                    v.add(args[2]);
+                    map_strstr opts = new map_strstr();
+                    opts.put("role", "client");
+                    ManagedTransport t = new ManagedTransport(RobotRaconteurNode.s(), args[1], v, opts);
+                    RobotRaconteurNode.s().registerTransport(t);
+                    t.start();
+                    if (!t.isBrokerConnected())
+                    {
+                        throw new RuntimeException("ManagedTransport not connected to broker");
+                    }
+                    String url = args[2] + ":///?nodename=" + args[3] + "&service=RobotRaconteurTestService";
+                    ServiceTestClient stest = new ServiceTestClient();
+                    stest.RunFullTest(url, url + "_auth");
+
+                    Object o = RobotRaconteurNode.s().connectService(url);
+                    if (!t.isSecurePeerIdentityVerified(o))
+                    {
+                        throw new RuntimeException("Managed peer identity not verified");
+                    }
+                    System.out.println("Managed peer: " + t.getSecurePeerIdentity(o) + " " +
+                                       t.getConnectionAttributes(o).get("mode"));
+                    RobotRaconteurNode.s().disconnectService(o);
+                    t.close();
+                }
+                RobotRaconteurNode.s().shutdown();
+                System.out.println("Managed test completed");
+                return;
+            }
+
             if (command.equals("loopback2"))
             {
 
@@ -573,6 +646,17 @@ public class RobotRaconteurJavaTest
                 sc2.nextLine();
                 sc2.close();
 
+                RobotRaconteurNode.s().shutdown();
+                return;
+            }
+
+            if (command.equals("json"))
+            {
+                RobotRaconteurNode.s().registerServiceType(new com__robotraconteur__testing__TestService1Factory());
+                RobotRaconteurNode.s().registerServiceType(new com__robotraconteur__testing__TestService2Factory());
+                RobotRaconteurNode.s().registerServiceType(new com__robotraconteur__testing__TestService3Factory());
+                JsonTest.run();
+                System.out.println("Test completed");
                 RobotRaconteurNode.s().shutdown();
                 return;
             }

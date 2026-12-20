@@ -414,6 +414,106 @@ class Program
             return;
         }
 
+        if (command == "json")
+        {
+            RobotRaconteurNode.s.RegisterServiceType(
+                new com.robotraconteur.testing.TestService1.com__robotraconteur__testing__TestService1Factory());
+            RobotRaconteurNode.s.RegisterServiceType(
+                new com.robotraconteur.testing.TestService2.com__robotraconteur__testing__TestService2Factory());
+            RobotRaconteurNode.s.RegisterServiceType(
+                new com.robotraconteur.testing.TestService3.com__robotraconteur__testing__TestService3Factory());
+
+            using (var codec = new JsonCodec())
+            {
+                RRAssert.AreEqual(codec.EncodeValue<double>(1.5, "double"), "1.5");
+                RRAssert.AreEqual(codec.DecodeValue<double>("1.5", "double"), 1.5);
+
+                var d = new double[] { 1, 2.5 };
+                string j = codec.EncodeValue(d, "double[]");
+                RRAssert.AreEqual(j, "[1.0,2.5]");
+                RRAssert.IsTrue(d.SequenceEqual(codec.DecodeValue<double[]>(j, "double[]")));
+
+                // Non-ASCII text, including a character outside the BMP: string values cross as UTF-8,
+                // not in the ANSI code page
+                string su = "hello \u00e9 \u65e5\u672c \U0001F600";
+                RRAssert.AreEqual(codec.DecodeValue<string>(codec.EncodeValue(su, "string"), "string"), su);
+                string su_type;
+                RRAssert.AreEqual(codec.DecodeDocument<string>(codec.EncodeDocument(su, "string"), out su_type), su);
+
+                var l = new List<string> { "a", "b" };
+                var l2 = codec.DecodeValue<List<string>>(codec.EncodeValue(l, "string{list}"), "string{list}");
+                RRAssert.IsTrue(l.SequenceEqual(l2));
+
+                var m = new Dictionary<int, string> { { 1, "a" }, { 5, "b" } };
+                var m2 =
+                    codec.DecodeValue<Dictionary<int, string>>(codec.EncodeValue(m, "string{int32}"), "string{int32}");
+                RRAssert.AreEqual(m2.Count, 2);
+                RRAssert.AreEqual(m2[5], "b");
+
+                string type_s = "com.robotraconteur.testing.TestService1.teststruct2";
+                var s1 = new teststruct2();
+                s1.mydat = new double[] { 3, 4 };
+                var s2 = codec.DecodeValue<teststruct2>(codec.EncodeValue(s1, type_s), type_s);
+                RRAssert.IsTrue(s1.mydat.SequenceEqual(s2.mydat));
+
+                string type_v = "com.robotraconteur.testing.TestService3.vector3";
+                var v = new vector3();
+                v.x = 1;
+                v.z = 3;
+                var v2 = codec.DecodeValue<vector3>(codec.EncodeValue(v, type_v), type_v);
+                RRAssert.AreEqual(v2.x, 1.0);
+                RRAssert.AreEqual(v2.z, 3.0);
+
+                string type_e = "com.robotraconteur.testing.TestService3.testenum1";
+                RRAssert.AreEqual(codec.EncodeValue(testenum1.anothervalue2, type_e), "-2");
+                RRAssert.IsTrue(codec.DecodeValue<testenum1>("-2", type_e) == testenum1.anothervalue2);
+
+                object vv = new int[] { 1, 2 };
+                var vv2 = (int[])codec.DecodeValue<object>(codec.EncodeValue(vv, "int32[]"), "int32[]");
+                RRAssert.IsTrue(vv2.SequenceEqual(new int[] { 1, 2 }));
+
+                string doc = codec.EncodeDocument(s1, type_s);
+                string doc_type;
+                var s3 = codec.DecodeDocument<teststruct2>(doc, out doc_type);
+                RRAssert.AreEqual(doc_type, type_s);
+                RRAssert.IsTrue(s1.mydat.SequenceEqual(s3.mydat));
+                var s4 = (teststruct2)codec.DecodeDocument<object>(doc, out doc_type);
+                RRAssert.IsTrue(s1.mydat.SequenceEqual(s4.mydat));
+
+                codec.UseBase64 = true;
+                RRAssert.IsTrue(codec.UseBase64);
+                RRAssert.IsTrue(codec.EncodeValue(d, "double[]").Contains("$b64value"));
+                RRAssert.IsTrue(
+                    d.SequenceEqual(codec.DecodeValue<double[]>(codec.EncodeValue(d, "double[]"), "double[]")));
+                codec.UseBase64 = false;
+                codec.Base64ArrayLengthThreshold = 1;
+                RRAssert.IsTrue(codec.EncodeValue(d, "double[]").Contains("$b64value"));
+                codec.Base64ArrayLengthThreshold = -1;
+                codec.Indent = 2;
+                RRAssert.IsTrue(codec.EncodeDocument(d, "double[]").Contains("\n"));
+                codec.Indent = -1;
+                codec.EmbedServiceDefinitions = true;
+                RRAssert.IsTrue(codec.EncodeDocument(s1, type_s).Contains("$robotraconteur-robdef"));
+
+                bool failed = false;
+                try
+                {
+                    codec.DecodeValue<double[]>("[1,", "double[]");
+                }
+                catch (ArgumentException)
+                {
+                    failed = true;
+                }
+                RRAssert.IsTrue(failed);
+            }
+
+            RRAssert.IsTrue(RobotRaconteurNET.IsStringName("abc"));
+
+            RobotRaconteurNode.s.Shutdown();
+            Console.WriteLine("Test completed");
+            return;
+        }
+
         if (command == "version_equals")
         {
             var v1 = new RobotRaconteurVersion(1, 2, 3, 4);
@@ -552,6 +652,66 @@ class Program
 
             RobotRaconteurNode.s.Shutdown();
             Console.WriteLine("Test completed");
+            return;
+        }
+
+        if (command == "managed")
+        {
+            // ManagedTransport wrapper test. With no further arguments, checks argument validation
+            // and CreateFromEnvironment. With "<broker socket> <scheme> <server nodename>", runs the
+            // full service test against a test server attached to an external broker.
+            RobotRaconteurNode.s.SetLogLevelFromEnvVariable();
+            string[][] bad_schemes = { new string[] {}, new string[] { "Bad Scheme" }, new string[] { "rr+tcp" },
+                                       new string[] { "rr+a", "rr+a" } };
+            foreach (var s in bad_schemes)
+            {
+                try
+                {
+                    var t = new ManagedTransport(RobotRaconteurNode.s, "/nonexistent/broker.sock", new vectorstring(s));
+                    t.Start();
+                    throw new Exception("ManagedTransport accepted invalid schemes");
+                }
+                catch (ArgumentException)
+                {}
+            }
+            if (Environment.GetEnvironmentVariable("ROBOTRACONTEUR_MANAGED_BROKERS") == null &&
+                ManagedTransport.CreateFromEnvironment(RobotRaconteurNode.s).Count != 0)
+            {
+                throw new Exception("CreateFromEnvironment returned transports");
+            }
+
+            if (args.Length >= 4)
+            {
+                RobotRaconteurNode.s.RegisterServiceType(
+                    new com.robotraconteur.testing.TestService1.com__robotraconteur__testing__TestService1Factory());
+                RobotRaconteurNode.s.RegisterServiceType(
+                    new com.robotraconteur.testing.TestService2.com__robotraconteur__testing__TestService2Factory());
+                RobotRaconteurNode.s.RegisterServiceType(
+                    new com.robotraconteur.testing.TestService3.com__robotraconteur__testing__TestService3Factory());
+                RobotRaconteurNode.s.RegisterServiceType(
+                    new com.robotraconteur.testing.TestService5.com__robotraconteur__testing__TestService5Factory());
+                var opts = new map_strstr();
+                opts["role"] = "client";
+                var t = new ManagedTransport(RobotRaconteurNode.s, args[1], new vectorstring(new string[] { args[2] }),
+                                             opts);
+                RobotRaconteurNode.s.RegisterTransport(t);
+                t.Start();
+                if (!t.IsBrokerConnected())
+                    throw new Exception("ManagedTransport not connected to broker");
+                string url = args[2] + ":///?nodename=" + args[3] + "&service=RobotRaconteurTestService";
+                var stest = new ServiceTestClient();
+                stest.RunFullTest(url, url + "_auth");
+
+                object o = RobotRaconteurNode.s.ConnectService(url);
+                if (!t.IsSecurePeerIdentityVerified(o))
+                    throw new Exception("Managed peer identity not verified");
+                Console.WriteLine("Managed peer: " + t.GetSecurePeerIdentity(o) + " " +
+                                  t.GetConnectionAttributes(o)["mode"]);
+                RobotRaconteurNode.s.DisconnectService(o);
+                t.Close();
+            }
+            RobotRaconteurNode.s.Shutdown();
+            Console.WriteLine("Managed test completed");
             return;
         }
 

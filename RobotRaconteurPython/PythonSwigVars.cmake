@@ -71,7 +71,15 @@ if(NOT EMSCRIPTEN)
         "${CMAKE_CURRENT_LIST_DIR}/Client.py"
         "${CMAKE_CURRENT_LIST_DIR}/NamedClient.py"
         "${CMAKE_CURRENT_LIST_DIR}/RobotRaconteurPythonDataTypes.py"
-        "${CMAKE_CURRENT_LIST_DIR}/RobotRaconteurPythonUtil.py")
+        "${CMAKE_CURRENT_LIST_DIR}/RobotRaconteurPythonUtil.py"
+        # Type stubs (PEP 561)
+        "${CMAKE_CURRENT_LIST_DIR}/py.typed"
+        "${CMAKE_CURRENT_LIST_DIR}/__init__.pyi"
+        "${CMAKE_CURRENT_LIST_DIR}/Client.pyi"
+        "${CMAKE_CURRENT_LIST_DIR}/NamedClient.pyi"
+        "${CMAKE_CURRENT_LIST_DIR}/RobotRaconteurPython.pyi"
+        "${CMAKE_CURRENT_LIST_DIR}/RobotRaconteurPythonDataTypes.pyi"
+        "${CMAKE_CURRENT_LIST_DIR}/RobotRaconteurPythonUtil.pyi")
 else()
     set(RR_PY_SOURCES
         "${CMAKE_CURRENT_LIST_DIR}/__init__.py" "${CMAKE_CURRENT_LIST_DIR}/classproperty.py"

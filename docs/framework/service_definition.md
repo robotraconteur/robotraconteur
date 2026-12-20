@@ -168,7 +168,7 @@ A property is defined within an object with the keyword `property` followed by t
 
     property double myvar
 
-Properties can use modifiers `readonly`, `writeonly`, `urgent`, and/or `perclient`. See \ref modifiers.
+Properties can use modifiers `readonly`, `writeonly`, `nolock`, `nolockread`, `urgent`, `perclient`, `actuates`, and `influences`. See \ref modifiers.
 
 ### Functions {#service_definition_function}
 
@@ -201,7 +201,7 @@ Generators clients must call `Close` or `Abort` on a generator if a `StopIterati
 
 Generators that represent long running operations should return from `Next` with updated status information at least every 10 seconds to prevent timeout errors.
 
-Functions can use the `urgent` modifier. See \ref modifiers.
+Functions can use modifiers `nolock`, `urgent`, `actuates`, and `influences`. See \ref modifiers.
 
 ### Events
 
@@ -233,7 +233,7 @@ Pipes provide full-duplex first-in, first-out (FIFO) connections between the cli
 
     pipe double[] sensordata
 
-Pipes can use modifiers `readonly`, `writeonly`, and `unreliable`. See \ref modifiers. Pipes are normally reliable, with packets guaranteed to arrive in order without loss, as long as the transport connection is active. Pipes marked `unreliable` do not guarantee delivery or order of packets. Pipes marked `readonly` are often used with `PipeBroadcaster` to send packets to all connected clients.
+Pipes can use modifiers `readonly`, `writeonly`, `unreliable`, `nolock`, `actuates`, and `influences`. See \ref modifiers. Pipes are normally reliable, with packets guaranteed to arrive in order without loss, as long as the transport connection is active. Pipes marked `unreliable` do not guarantee delivery or order of packets. Pipes marked `readonly` are often used with `PipeBroadcaster` to send packets to all connected clients.
 
 ### Callbacks
 
@@ -257,7 +257,7 @@ An example wire member definition:
 
     wire double[2] currentposition
 
-Wires can use modifiers `readonly` or `writeonly`. See \ref modifiers.
+Wires can use modifiers `readonly`, `writeonly`, `nolock`, `actuates`, and `influences`. See \ref modifiers.
 
 ### Memories
 
@@ -267,7 +267,44 @@ Memories represent a random-access segment of numeric primitive arrays, numeric 
 
     memory double[] datahistory
 
-Memories can use modifiers `readonly` or `writeonly`. See \ref modifiers.
+Memories can use modifiers `readonly`, `writeonly`, `nolock`, `nolockread`, `actuates`, and `influences`. See \ref modifiers.
+
+## Member Modifiers {#modifiers}
+
+Member modifiers change or describe the behavior of a member. They are listed in square brackets at the end of the member declaration, separated by commas:
+
+    property double speed_ratio [influences]
+    function void jog_joint(double[] joint_velocity, double timeout, bool wait) [actuates]
+    wire RobotState robot_state [readonly, nolock]
+
+Unknown modifiers are ignored with a warning, so a service definition that uses a newer modifier can still be used by older software.
+
+| Modifier | Members | Effect |
+| --- | --- | --- |
+| `readonly` | property, pipe, wire, memory | Data only flows from the service to the client. Properties and memories cannot be written. A readonly wire or pipe defaults to a `WireBroadcaster` or `PipeBroadcaster` |
+| `writeonly` | property, pipe, wire, memory | Data only flows from the client to the service. Properties and memories cannot be read. A writeonly wire defaults to a `WireUnicastReceiver` |
+| `unreliable` | pipe | Packets may be lost or arrive out of order. Cannot be used with a `PipeBroadcaster` that has a backlog set |
+| `nolock` | property, function, pipe, wire, memory | The member can be used by other clients while the object is locked |
+| `nolockread` | property, memory | The member can be read by other clients while the object is locked. Writes are still blocked |
+| `urgent` | property, function, event, callback | Semantic. The member should be given high priority delivery, for operations such as aborting a motion. It is not an emergency stop |
+| `perclient` | property | Semantic. The value of the property belongs to each client, such as a per client setting |
+| `actuates` | property, function, pipe, wire, memory | Semantic. Using the member may cause physical action. See \ref physical_action_modifiers |
+| `influences` | property, function, pipe, wire, memory | Semantic. Using the member changes whether or how the device physically acts. See \ref physical_action_modifiers |
+
+Semantic modifiers do not change how Robot Raconteur handles the member. They describe the member to clients, user interfaces, and tools, and the service implements any behavior they imply.
+
+### Physical Action Modifiers {#physical_action_modifiers}
+
+The `actuates` and `influences` modifiers describe the physical effect of using a member. They allow clients, user interfaces, and automated agents such as AI tools to identify members that may cause physical action, for example to ask an operator for confirmation before using them.
+
+* `actuates`: Using the member may cause the device, or equipment the device controls, to physically act. Physical action includes motion, gripping, switching an output, and applying energy. Members that start an operation that later causes physical action, such as a generator function that executes a trajectory or a wire that receives setpoints, are `actuates` members. Members that stop physical action, such as a halt function, are not `actuates` members.
+* `influences`: Using the member changes whether or how the device will physically act, without causing physical action itself. Examples include selecting a command mode, enabling drive power, resetting errors, and changing a speed limit or a payload model. Settings that do not affect physical action are not `influences` members.
+
+These modifiers apply to writing a property, wire, pipe, or memory, and to calling a function. They should not be used with `readonly` members. A member may have both.
+
+An object that uses these modifiers on any member is *classified*, and should use them on every member that actuates or influences. A member without these modifiers in a classified object is declared not to cause or influence physical action. If an object does not use these modifiers on any member, its members are unclassified, and the absence of the modifiers does not indicate that they do not cause physical action. How clients treat members of unclassified objects is defined by the client.
+
+**These modifiers are not safety functions.** They must not be relied upon to provide safety, and are not a replacement for safety-rated stops, interlocks, or risk assessment.
 
 ## Constants {#constants}
 

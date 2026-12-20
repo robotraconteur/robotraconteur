@@ -13,6 +13,17 @@ struct WallTimer_initstruct
 
 %typemap("javacode") RobotRaconteur::WallTimer
 %{
+	/**
+	 * Constructs a timer that uses the singleton node.
+	 *
+	 * <p>{@link RobotRaconteurNode#createTimer(int, Action1, boolean)} is normally used to create
+	 * timers instead of this constructor. {@code start()} must be called after the timer is
+	 * created.</p>
+	 *
+	 * @param period the period of the timer in milliseconds
+	 * @param handler the handler to call when the timer expires
+	 * @param oneshot {@code true} for a one-shot timer, {@code false} for a repeating timer
+	 */
 	public WallTimer(int period, Action1<TimerEvent> handler, boolean oneshot)
 	{
              this(period,oneshot,null,attachHandler(handler));
@@ -22,6 +33,18 @@ struct WallTimer_initstruct
 
         }
 
+	/**
+	 * Constructs a timer that uses the specified node.
+	 *
+	 * <p>{@link RobotRaconteurNode#createTimer(int, Action1, boolean)} is normally used to create
+	 * timers instead of this constructor. {@code start()} must be called after the timer is
+	 * created.</p>
+	 *
+	 * @param period the period of the timer in milliseconds
+	 * @param handler the handler to call when the timer expires
+	 * @param oneshot {@code true} for a one-shot timer, {@code false} for a repeating timer
+	 * @param node the node to use for the timer, or {@code null} for the singleton node
+	 */
 	public WallTimer(int period, Action1<TimerEvent> handler, boolean oneshot, RobotRaconteurNode node)
 	{
             this(period,oneshot,node,attachHandler(handler));

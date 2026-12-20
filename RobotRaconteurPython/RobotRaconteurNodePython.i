@@ -61,7 +61,7 @@ def ConnectService(self,*args):
         args2[2]=PackMessageElement(args[2],"varvalue{string}",None,self).GetData()
     if (len(args)>=4):
         args2[3]=WrappedClientServiceListenerDirector(args[3])
-        args2[3].__disown__()
+        args2[3].objectheapid=_AddDirectorToObjectHeap(args2[3])
     if (len(args2) > 4):
         args2=args2[0:4]
     res=self._ConnectService(*args2)
@@ -103,7 +103,7 @@ def AsyncConnectService(self, url, username, credentials, listener, handler, tim
     listener2=None
     if (listener is not None):
         listener2=WrappedClientServiceListenerDirector(listener)
-        listener2.__disown__()
+        listener2.objectheapid=_AddDirectorToObjectHeap(listener2)
 
     return async_call(self._AsyncConnectService,(url, username, credentials, listener2, "", adjust_timeout(timeout)), AsyncStubReturnDirectorImpl, handler, directorargs=(listener2,))
 
@@ -622,8 +622,7 @@ def RegisterService(self, name, objecttype, obj, securitypolicy=None):
     """
     from .RobotRaconteurPythonUtil import WrappedServiceSkelDirectorPython, SplitQualifiedName
     director=WrappedServiceSkelDirectorPython(obj)
-    rrobj=WrappedRRObject(objecttype,director,0)
-    director.__disown__()
+    rrobj=WrappedRRObject(objecttype,director,_AddDirectorToObjectHeap(director))
     return self._RegisterService(name,SplitQualifiedName(objecttype)[0],rrobj,securitypolicy)
 
 NodeID = property(lambda self: self._NodeID(),
@@ -832,8 +831,7 @@ def SetExceptionHandler(self, handler):
         self._ClearExceptionHandler()
     else:
         d=ExceptionHandlerDirectorImpl(handler)
-        d.__disown__()
-        self._SetExceptionHandler(d,0)
+        self._SetExceptionHandler(d,_AddDirectorToObjectHeap(d))
 
 
 def CreateTimer(self,period,handler,oneshot=False):
@@ -856,8 +854,7 @@ def CreateTimer(self,period,handler,oneshot=False):
     from .RobotRaconteurPythonUtil import AsyncTimerEventReturnDirectorImpl
 
     handler2=AsyncTimerEventReturnDirectorImpl(handler)
-    handler2.__disown__()
-    ret= self._CreateTimer(period,oneshot,handler2,0)
+    ret= self._CreateTimer(period,oneshot,handler2,_AddDirectorToObjectHeap(handler2))
 
     return ret
 
@@ -884,7 +881,7 @@ def NowUTC(self):
     use simulation time in certain circumstances
 
     :return: The current time in UTC
-    :rtype: datetime.DateTime
+    :rtype: datetime.datetime
     """
     return self._NowUTC()
 
@@ -911,7 +908,7 @@ def NowNodeTime(self):
 	seconds.
 
     :return: The current node time
-    :rtype: datetime.DateTime
+    :rtype: datetime.datetime
     """
     return self._NowNodeTime()
 
@@ -922,7 +919,7 @@ def NodeSyncTimeUTC(self):
     See NowNodeTime()
 
     :return: The node sync time as a TimeSpec
-    :rtype: datetime.DateTime
+    :rtype: datetime.datetime
     """
     return self._NodeSyncTimeUTC()
 

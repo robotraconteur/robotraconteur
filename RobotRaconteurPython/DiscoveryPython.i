@@ -134,7 +134,7 @@ def AsyncFindNodeByID(self,id,transportschemes,handler,timeout=5):
 	:param transportschemes: A list of transport types to search, ie \"rr+tcp\", \"rr+local\", \"rrs+tcp\", etc
 	:type transportschemes: List[str]
 	:param handler: Handler to call on completion
-	:type handler: Callable[List[NodeInfo2],None]
+	:type handler: Callable[[List[NodeInfo2]],None]
 	:param timeout: Timeout in seconds. Using a timeout greater than 5 seconds is not recommended.
 	:type timeout: float
 	"""
@@ -169,7 +169,7 @@ def AsyncFindNodeByName(self,name,transportschemes,handler,timeout=5):
 	:param transportschemes: A list of transport types to search, ie \"rr+tcp\", \"rr+local\", \"rrs+tcp\", etc
 	:type transportschemes: List[str]
 	:param handler: Handler to call on completion
-	:type handler: Callable[List[NodeInfo2],None]
+	:type handler: Callable[[List[NodeInfo2]],None]
 	:param timeout: Timeout in seconds. Using a timeout greater than 5 seconds is not recommended.
 	:type timeout: float
 	"""

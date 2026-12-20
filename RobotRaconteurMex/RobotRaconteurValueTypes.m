@@ -19,7 +19,9 @@
 %    | uint32          | uint32               |
 %    | int64           | int64                |
 %    | uint64          | uint64               |
-%    | int8            | int8                 |
+%    | bool            | logical              |
+%    | cdouble         | double (complex)     |
+%    | csingle         | single (complex)     |
 %    | string          | char[]               | Old-style MATLAB strings
 %    | T{int32}        | containers.Map       | See below
 %    | T{string}       | containers.Map       | See below
@@ -33,7 +35,7 @@
 %
 %    In MATLAB, the default is for numbers to be type double. When passing
 %    numeric arguments to Robot Raconteur it is necessary to match the
-%    expected type. THis is easily done using the type name as a function,
+%    expected type. This is easily done using the type name as a function,
 %    for example:
 %
 %      bytevalue=uint8([10;20]);
@@ -46,7 +48,7 @@
 %
 %      mymap=containers.Map(int32({1;2}), {[10; 20]; [30; 40]})
 %
-%    Robot Raconteur structures may directly to MATLAB structures without
+%    Robot Raconteur structures map directly to MATLAB structures without
 %    any extra work. The structures must have matching fields and types. A
 %    structure can be created dynamically. For instance, to create a
 %    SensorPacket structure as defined in experimental.create2:
@@ -59,16 +61,24 @@
 %
 %    Pods behave exactly like structures, except they may also be indexed,
 %    if the pod type is either an array or a multi-dimensional array.
+%    Arrays of pods are MATLAB struct arrays.
 %
 %    Namedarrays are mapped to their base numeric type and passed as an
 %    array with one additional dimension. This additional dimension
 %    represents the named portion of the array, but in a flattened form.
 %
-%    null values are represented using `missing` in MATLAB.
+%    null values are represented using `missing` in MATLAB. Structures,
+%    maps, lists, varvalue, and varobject may be null. Numbers, arrays,
+%    strings, pods, namedarrays, and enums may not be null.
 %
 %    varvalue uses the RobotRaconteurVarValue type to represent a
 %    dynamically typed value. The type can be determined using the
 %    `datatype` property. The value can be accessed using the `data`
 %    property. The datatypes will be in the same format used
 %    for Robot Raconteur service definition types. RobotRaconteurVarValue
-%    can be constructed passing data and datatype as arguments.
+%    can be constructed passing data and datatype as arguments:
+%
+%      v = RobotRaconteurVarValue(int32([1;2]), 'int32[]');
+%
+%    See also RobotRaconteurVarValue, RobotRaconteur.CreateStructure,
+%      RobotRaconteurObject

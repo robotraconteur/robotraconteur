@@ -1,4 +1,4 @@
-%RobotRaconteurAsyncOps
+%RobotRaconteurAsyncOps Overview of asynchronous operations in Robot Raconteur MATLAB
 %
 %    See <a href="matlab:help RobotRaconteurObject">RobotRaconteurObject</a> before this section.
 %
@@ -18,7 +18,7 @@
 %
 %      The asynchronous property gets are accessed by prepending
 %      "async_get_" to the member name and passing the asynchronous
-%      parameter. The form is:
+%      parameters. The form is:
 %
 %        obj.async_get_propertyname(handler,param,timeout)
 %
@@ -27,9 +27,9 @@
 %
 %        function myhandler(param, value, error)
 %
-%      param is any value that you want to passfrom the call to the handler,
+%      param is any value that you want to pass from the call to the handler,
 %      and timeout is the timeout for the call in seconds. error will be
-%      empty if no error occurs or will be astring containing the error
+%      empty if no error occurs or will be a string containing the error
 %      message if an error does occur. An example of getting
 %      DistanceTraveled asynchronously:
 %
@@ -37,8 +37,8 @@
 %
 %    async property set
 %
-%      The asynchronous property sets are accessed by prepending "async_set"
-%      to the member name and possing the asynchronous parameters. The form
+%      The asynchronous property sets are accessed by prepending "async_set_"
+%      to the member name and passing the asynchronous parameters. The form
 %      is:
 %
 %        obj.async_set_propertyname(value,handler,param,timeout)
@@ -51,12 +51,12 @@
 %      param is any value that you want to pass from the call to the
 %      handler, and timeout is the timeout for the call in seconds. error
 %      will be empty if no error occurs or will be a string containing
-%      containing the error message if an error does occur. An example
+%      the error message if an error does occur. An example
 %      of setting DistanceTraveled asynchronously:
 %
 %        obj.async_set_DistanceTraveled(10, @myhandler,1,0.5)
 %
-%     In this case the operation will fail since the property is readonly.
+%     In this case the operation will fail since the property is read only.
 %
 %    async function
 %
@@ -66,7 +66,7 @@
 %
 %        obj.async_functionname(<parameters>,handler,param,timeout)
 %
-%      where functioname is the name of the function, <parameters> are
+%      where functionname is the name of the function, <parameters> are
 %      the zero or more parameters that are part of the original function
 %      call, handler is a function of the form:
 %
@@ -99,7 +99,7 @@
 % 	     activekeys=[];
 %
 % 	     for i=1:N
-% 		    c1=connections{i};
+% 		    c1=c{i};
 % 		    c1.async_ReadSensor(@myhandler,i,timeout);
 % 		    activekeys=[activekeys;i];
 % 	     end

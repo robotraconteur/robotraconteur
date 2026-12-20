@@ -1,5 +1,14 @@
 package com.robotraconteur;
 
+/**
+ * Class to manage multiple subscriptions to services.
+ *
+ * <p>{@code ServiceSubscriptionManager} is used to manage multiple subscriptions to services. Subscriptions are
+ * created using information contained in {@link ServiceSubscriptionManagerDetails} structures. The subscriptions can
+ * connect using URLs or service types. The subscriptions can be enabled or disabled, and can be closed. Each
+ * subscription is identified by a local name, and the resulting {@link ServiceSubscription} can be retrieved using
+ * {@link #getSubscription(String)}.</p>
+ */
 public class ServiceSubscriptionManager
 {
     WrappedServiceSubscriptionManager _subscription_manager;
@@ -41,11 +50,19 @@ public class ServiceSubscriptionManager
         return details2;
     }
 
+    /**
+     * Construct a new {@code ServiceSubscriptionManager} with no subscriptions.
+     */
     public ServiceSubscriptionManager()
     {
         _subscription_manager = new WrappedServiceSubscriptionManager();
     }
 
+    /**
+     * Construct a new {@code ServiceSubscriptionManager} and initialize the specified subscriptions.
+     *
+     * @param details The subscriptions to initialize, or {@code null}
+     */
     public ServiceSubscriptionManager(ServiceSubscriptionManagerDetails[] details)
     {
         vector_wrappedservicesubscriptionmanagerdetails details2 =
@@ -61,16 +78,34 @@ public class ServiceSubscriptionManager
         _subscription_manager = new WrappedServiceSubscriptionManager(details2);
     }
 
+    /**
+     * Add a subscription to the manager.
+     *
+     * @param details The subscription details
+     */
     public void addSubscription(ServiceSubscriptionManagerDetails details)
     {
         _subscription_manager.addSubscription(_ServiceSubscriptionManager_LoadDetails(details));
     }
 
+    /**
+     * Remove a subscription from the manager and close it.
+     *
+     * <p>Same as {@link #removeSubscription(String, boolean)} with {@code close} set to true.</p>
+     *
+     * @param name The local name of the subscription to remove
+     */
     public void removeSubscription(String name)
     {
         removeSubscription(name, true);
     }
 
+    /**
+     * Remove a subscription from the manager.
+     *
+     * @param name The local name of the subscription to remove
+     * @param close If true, close the subscription
+     */
     public void removeSubscription(String name, boolean close)
     {
         synchronized (this)
@@ -83,26 +118,59 @@ public class ServiceSubscriptionManager
         }
     }
 
+    /**
+     * Enable a subscription.
+     *
+     * @param name The local name of the subscription to enable
+     */
     public void enableSubscription(String name)
     {
         _subscription_manager.enableSubscription(name);
     }
 
+    /**
+     * Disable a subscription and close it.
+     *
+     * <p>Same as {@link #disableSubscription(String, boolean)} with {@code close} set to true.</p>
+     *
+     * @param name The local name of the subscription to disable
+     */
     public void disableSubscription(String name)
     {
         disableSubscription(name, true);
     }
 
+    /**
+     * Disable a subscription.
+     *
+     * @param name The local name of the subscription to disable
+     * @param close If true, close the subscription
+     */
     public void disableSubscription(String name, boolean close)
     {
         _subscription_manager.disableSubscription(name, close);
     }
 
+    /**
+     * Get a subscription by name.
+     *
+     * <p>Same as {@link #getSubscription(String, boolean)} with {@code force_create} set to false.</p>
+     *
+     * @param name The local name of the subscription
+     * @return The subscription, or {@code null} if it does not exist
+     */
     public ServiceSubscription getSubscription(String name)
     {
         return getSubscription(name, false);
     }
 
+    /**
+     * Get a subscription by name.
+     *
+     * @param name The local name of the subscription
+     * @param force_create If true, create the subscription if it does not exist
+     * @return The subscription, or {@code null} if it does not exist
+     */
     public ServiceSubscription getSubscription(String name, boolean force_create)
     {
         synchronized (this)
@@ -124,21 +192,43 @@ public class ServiceSubscriptionManager
         }
     }
 
+    /**
+     * Get if a subscription is connected.
+     *
+     * @param name The local name of the subscription
+     * @return true if the subscription is connected
+     */
     public boolean isConnected(String name)
     {
         return _subscription_manager.isConnected(name);
     }
 
+    /**
+     * Get if a subscription is enabled.
+     *
+     * @param name The local name of the subscription
+     * @return true if the subscription is enabled
+     */
     public boolean isEnabled(String name)
     {
         return _subscription_manager.isEnabled(name);
     }
 
+    /**
+     * Close the subscription manager and all subscriptions.
+     *
+     * <p>Same as {@link #close(boolean)} with {@code close_subscriptions} set to true.</p>
+     */
     public void close()
     {
         close(true);
     }
 
+    /**
+     * Close the subscription manager.
+     *
+     * @param close_subscriptions If true, close all subscriptions
+     */
     public void close(boolean close_subscriptions)
     {
         _subscription_manager.close(close_subscriptions);
@@ -148,6 +238,11 @@ public class ServiceSubscriptionManager
         }
     }
 
+    /**
+     * Get the local names of all subscriptions.
+     *
+     * @return The local names of the subscriptions
+     */
     public String[] getSubscriptionNames()
     {
         vectorstring s = _subscription_manager.getSubscriptionNames();
@@ -159,6 +254,14 @@ public class ServiceSubscriptionManager
         return s2;
     }
 
+    /**
+     * Get the details of all subscriptions.
+     *
+     * <p>The returned details contain the name, connection method, URLs, service types and enabled state of each
+     * subscription. The username, credentials and filter are not returned.</p>
+     *
+     * @return The subscription details
+     */
     public ServiceSubscriptionManagerDetails[] getSubscriptionDetails()
     {
         vector_wrappedservicesubscriptionmanagerdetails details = _subscription_manager.getSubscriptionDetails();

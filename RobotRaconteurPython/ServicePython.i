@@ -12,7 +12,7 @@
 		"""
 		from .RobotRaconteurPythonUtil import WrappedServerServiceListenerDirector
 		s=WrappedServerServiceListenerDirector(listener,self)
-		s.__disown__()
+		s.objectheapid=_AddDirectorToObjectHeap(s)
 		self._AddServerServiceListener(s)
 
 	def SetServiceAttributes(self,attributes):

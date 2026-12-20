@@ -1,0 +1,22 @@
+name: robostack-noetic
+channels:
+- conda-forge
+- robostack-noetic
+dependencies:
+- python=3.12
+- ros-noetic-catkin
+- ros-noetic-ros-environment
+- compilers
+- cmake
+- ninja
+- make
+- pkg-config
+- swig
+- libboost-devel
+- openssl
+- libusb
+- dbus
+- zlib
+- numpy
+- setuptools
+- gtest

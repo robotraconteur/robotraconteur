@@ -1,0 +1,147 @@
+# Builds the Robot Raconteur Java documentation (guides + Javadoc API reference)
+# cSpell: ignore Xdoclint
+#
+# Configured by RobotRaconteurJava/CMakeLists.txt and run with "cmake -P" by the
+# RobotRaconteurJava_doc target. The Markdown guides in docs/java are converted to
+# HTML with pandoc and placed in the javadoc "doc-files" directory of the
+# com.robotraconteur package. overview.md becomes the javadoc overview page.
+
+set(JAVA_DOC_SOURCE_DIR "@CMAKE_SOURCE_DIR@/docs/java")
+set(JAVA_SRC_DIR "@CMAKE_CURRENT_SOURCE_DIR@/src")
+set(JAVA_SWIG_SRC_DIR "@CMAKE_SWIG_OUTDIR@")
+set(JAVA_EXCEPTION_SRC_DIR "@CMAKE_CURRENT_BINARY_DIR@/exceptionsrc/com/robotraconteur")
+set(JAVA_DOC_STAGING_DIR "@CMAKE_BINARY_DIR@/docs/java_build")
+set(JAVA_DOC_OUTPUT_DIR "@CMAKE_BINARY_DIR@/docs/java")
+set(PANDOC_EXECUTABLE "@PANDOC_EXECUTABLE@")
+set(JAVADOC_EXECUTABLE "@Java_JAVADOC_EXECUTABLE@")
+set(ROBOTRACONTEUR_VERSION "@ROBOTRACONTEUR_VERSION@")
+# Set to ON (cmake -DJAVA_DOC_REPORT_MISSING=ON -P ...) to report undocumented public members
+if(NOT DEFINED JAVA_DOC_REPORT_MISSING)
+    set(JAVA_DOC_REPORT_MISSING OFF)
+endif()
+
+file(REMOVE_RECURSE "${JAVA_DOC_STAGING_DIR}" "${JAVA_DOC_OUTPUT_DIR}")
+set(_pkg_stage "${JAVA_DOC_STAGING_DIR}/src/com/robotraconteur")
+file(MAKE_DIRECTORY "${_pkg_stage}/doc-files")
+
+# Copy the Java sources selected for the public API reference into the staging directory.
+# All other sources are still available to javadoc through -sourcepath so links resolve,
+# but they are not documented.
+file(STRINGS "${JAVA_DOC_SOURCE_DIR}/javadoc_classes.txt" _classes REGEX "^[A-Za-z0-9_]+$")
+set(_staged_files)
+foreach(_class IN LISTS _classes)
+    set(_found)
+    foreach(_dir "${JAVA_SRC_DIR}/com/robotraconteur" "${JAVA_SWIG_SRC_DIR}" "${JAVA_EXCEPTION_SRC_DIR}")
+        if(EXISTS "${_dir}/${_class}.java")
+            set(_found "${_dir}/${_class}.java")
+            break()
+        endif()
+    endforeach()
+    if(NOT _found)
+        message(FATAL_ERROR "Java documentation class ${_class} listed in javadoc_classes.txt was not found")
+    endif()
+    file(COPY "${_found}" DESTINATION "${_pkg_stage}")
+    list(APPEND _staged_files "${_pkg_stage}/${_class}.java")
+endforeach()
+
+# Package description
+file(COPY "${JAVA_DOC_SOURCE_DIR}/package-info.java" DESTINATION "${_pkg_stage}")
+list(APPEND _staged_files "${_pkg_stage}/package-info.java")
+
+# javadoc parses doc-files and the overview like doc comments, so "@" (for example Java
+# annotations in code samples) must be escaped to avoid being read as block tags
+#
+# javadoc also treats heading anchors as shared between all doc-files of a package, so
+# pandoc ids are prefixed with the page name (pandoc --id-prefix) and links are rewritten
+function(escape_javadoc_html _file)
+    file(READ "${_file}" _contents)
+    string(REPLACE "@" "&#64;" _contents "${_contents}")
+    # Links to anchors in other guide pages: java_xxx.html#anchor -> java_xxx.html#java_xxx-anchor
+    string(REGEX REPLACE "href=\"(java_[a-z_]+)\\.html#" "href=\"\\1.html#\\1-" _contents "${_contents}")
+    file(WRITE "${_file}" "${_contents}")
+endfunction()
+
+# Convert the Markdown guides to HTML doc-files
+file(GLOB _guides "${JAVA_DOC_SOURCE_DIR}/java_*.md")
+foreach(_guide IN LISTS _guides)
+    get_filename_component(_name "${_guide}" NAME_WE)
+    file(STRINGS "${_guide}" _title LIMIT_COUNT 1 REGEX "^# ")
+    string(REGEX REPLACE "^# +" "" _title "${_title}")
+    execute_process(
+        COMMAND "${PANDOC_EXECUTABLE}" -f gfm -t html5 --no-highlight --id-prefix=${_name}- --metadata
+                "pagetitle=${_title}" --template
+                "${JAVA_DOC_SOURCE_DIR}/pandoc_template.html" -o "${_pkg_stage}/doc-files/${_name}.html" "${_guide}"
+        RESULT_VARIABLE _res)
+    if(NOT _res EQUAL 0)
+        message(FATAL_ERROR "pandoc failed converting ${_guide}")
+    endif()
+    escape_javadoc_html("${_pkg_stage}/doc-files/${_name}.html")
+endforeach()
+
+# Overview page
+execute_process(
+    COMMAND "${PANDOC_EXECUTABLE}" -f gfm -t html5 --no-highlight --metadata "pagetitle=Overview" --template
+            "${JAVA_DOC_SOURCE_DIR}/pandoc_template.html" --shift-heading-level-by=1 -o "${JAVA_DOC_STAGING_DIR}/overview.html" "${JAVA_DOC_SOURCE_DIR}/overview.md"
+    RESULT_VARIABLE _res)
+if(NOT _res EQUAL 0)
+    message(FATAL_ERROR "pandoc failed converting overview.md")
+endif()
+escape_javadoc_html("${JAVA_DOC_STAGING_DIR}/overview.html")
+
+set(_sourcepath
+    "${JAVA_DOC_STAGING_DIR}/src:${JAVA_SRC_DIR}:${JAVA_SWIG_SRC_DIR}/../..:${JAVA_EXCEPTION_SRC_DIR}/../..")
+if(WIN32)
+    string(REPLACE ":" ";" _sourcepath "${_sourcepath}")
+    string(REPLACE ";/" ":/" _sourcepath "${_sourcepath}")
+endif()
+
+if(JAVA_DOC_REPORT_MISSING)
+    set(_doclint "-Xdoclint:all,-accessibility")
+else()
+    set(_doclint "-Xdoclint:all,-missing,-accessibility")
+endif()
+
+# Write the javadoc argument file
+set(_argfile "${JAVA_DOC_STAGING_DIR}/javadoc_args.txt")
+file(WRITE "${_argfile}" "")
+foreach(
+    _arg
+    -encoding
+    UTF-8
+    -docencoding
+    UTF-8
+    -charset
+    UTF-8
+    -public
+    -quiet
+    -notimestamp
+    -Xmaxwarns
+    10000
+    -Xmaxerrs
+    10000
+    ${_doclint}
+    -sourcepath
+    "${_sourcepath}"
+    -overview
+    "${JAVA_DOC_STAGING_DIR}/overview.html"
+    -doctitle
+    "Robot Raconteur Java ${ROBOTRACONTEUR_VERSION}"
+    -windowtitle
+    "Robot Raconteur Java ${ROBOTRACONTEUR_VERSION}"
+    -header
+    "Robot Raconteur ${ROBOTRACONTEUR_VERSION}"
+    -bottom
+    "Copyright &#169; Wason Technology, LLC. Licensed under the Apache License, Version 2.0."
+    -d
+    "${JAVA_DOC_OUTPUT_DIR}"
+    ${_staged_files})
+    string(REPLACE "\\" "/" _arg_esc "${_arg}")
+    file(APPEND "${_argfile}" "\"${_arg_esc}\"\n")
+endforeach()
+
+execute_process(COMMAND "${JAVADOC_EXECUTABLE}" "@${_argfile}" RESULT_VARIABLE _res)
+if(NOT _res EQUAL 0)
+    message(FATAL_ERROR "javadoc failed")
+endif()
+
+message(STATUS "Java documentation written to ${JAVA_DOC_OUTPUT_DIR}")

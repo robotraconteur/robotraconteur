@@ -1,7 +1,7 @@
 function c=RobotRaconteurWireConnection(objecttype,stubid)
 %RobotRaconteurWireConnection Wire connection used to transmit "most recent" values
 %    Wire connections are used to transmit "most recent" values between connected
-%    wire members. Wire connectios are created using a client connection returned
+%    wire members. Wire connections are created using a client connection returned
 %    from RobotRaconteur.ConnectService() using the wire's Connect() function.
 %    The following example connects to the "robot_state" wire of a robot:
 %
@@ -20,7 +20,7 @@ function c=RobotRaconteurWireConnection(objecttype,stubid)
 %
 %    Wire clients may also optionally "peek" and "poke" the wire without forming a streaming
 %    connection. This is useful if the client needs to read the InValue or set the OutValue
-%    instantaniously, but does not need continuous updating. PeekInValue() will retrieve the client's
+%    instantaneously, but does not need continuous updating. PeekInValue() will retrieve the client's
 %    current InValue. PokeOutValue() will send a new client OutValue to the service. PeekOutValue() will
 %    retrieve the last client OutValue received by the service. Peek and poke operations are done using
 %    the wire directly instead of connecting a wire connection. See below for more information.
@@ -50,6 +50,7 @@ function c=RobotRaconteurWireConnection(objecttype,stubid)
 %    client.wire_name.PeekOutValue() - Peek the current OutValue synchronously from the service
 %    client.wire_name.PokeOutValue(new_value) - Poke the OutValue synchronously to the service
 %
+%    See also RobotRaconteurObject, RobotRaconteurWireSubscription
 
 c=struct;
 c.rrobjecttype=objecttype;

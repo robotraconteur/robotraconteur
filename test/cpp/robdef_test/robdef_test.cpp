@@ -1,9 +1,15 @@
 
+#include <limits>
+#include <boost/date_time/posix_time/posix_time.hpp>
+#include <boost/lexical_cast.hpp>
 #include <boost/shared_array.hpp>
 
 #include <gtest/gtest.h>
 #include <RobotRaconteur/ServiceDefinition.h>
 #include <RobotRaconteur/RobotRaconteurNode.h>
+#include <boost/thread.hpp>
+#include <boost/thread/barrier.hpp>
+#include <boost/atomic.hpp>
 
 using namespace RobotRaconteur;
 using namespace std;
@@ -300,6 +306,45 @@ TEST(RobDef, PipeUnreliableModifierAndOptionWarning)
     EXPECT_EQ(combination_warnings, 1u);
 }
 
+TEST(RobDef, PhysicalActionModifiers)
+{
+    std::string def_text = "service example.physicalaction\n\n"
+                           "stdver 0.10\n\n"
+                           "object obj\n"
+                           "property double p1 [actuates]\n"
+                           "property double p2 [influences, nolockread]\n"
+                           "function void f1() [actuates, influences]\n"
+                           "pipe double q1 [writeonly, actuates]\n"
+                           "wire double w1 [writeonly, actuates]\n"
+                           "memory double[] m1 [influences]\n"
+                           "property double p3 [readonly, actuates]\n"
+                           "wire double w2 [influences, readonly]\n"
+                           "function void f2() [actuates, actuates]\n"
+                           "event e1() [actuates]\n"
+                           "callback void c1() [influences]\n"
+                           "objref obj o1 [actuates]\n"
+                           "end\n";
+    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+    ASSERT_NO_THROW(def->FromString(def_text));
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+    defs.push_back(def);
+    std::vector<ServiceDefinitionParseException> warnings;
+    ASSERT_NO_THROW(VerifyServiceDefinitions(defs, warnings));
+
+    std::map<std::string, size_t> counts;
+    for (size_t i = 0; i < warnings.size(); i++)
+    {
+        counts[warnings[i].ShortMessage]++;
+    }
+    EXPECT_EQ(counts["Invalid member modifier combination: [readonly,actuates]"], 1u);
+    EXPECT_EQ(counts["Invalid member modifier combination: [readonly,influences]"], 1u);
+    EXPECT_EQ(counts["Invalid member modifier combination: [actuates]"], 1u);
+    // Events, callbacks, and objrefs do not take the physical action modifiers
+    EXPECT_EQ(counts["Unknown member modifier: [actuates]"], 2u);
+    EXPECT_EQ(counts["Unknown member modifier: [influences]"], 1u);
+    EXPECT_EQ(warnings.size(), 6u);
+}
+
 TEST(RobDef, ExceptionMessagesIncludeLocation)
 {
     ServiceDefinitionParseInfo info;
@@ -485,6 +530,22 @@ TEST(RobDef, OptionBeforeStdver)
     }
 }
 
+TEST(RobDef, EnumMinInt32HexRoundTrip)
+{
+    // The most negative hex enum value is printed by negating it, which must not overflow int32_t
+    std::string def_text = "service test.enummin\n\nenum E\n    a = -0x80000000,\n    b = 0x7fffffff\nend\n";
+    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+    def->FromString(def_text);
+    ASSERT_EQ(def->Enums.size(), 1U);
+    ASSERT_EQ(def->Enums.at(0)->Values.size(), 2U);
+    EXPECT_EQ(def->Enums.at(0)->Values.at(0).Value, (std::numeric_limits<int32_t>::min)());
+    std::string def_str = def->ToString();
+    EXPECT_NE(def_str.find("a = -0x80000000"), std::string::npos);
+    RR_SHARED_PTR<ServiceDefinition> def2 = RR_MAKE_SHARED<ServiceDefinition>();
+    def2->FromString(def_str);
+    EXPECT_EQ(def2->Enums.at(0)->Values.at(0).Value, (std::numeric_limits<int32_t>::min)());
+}
+
 int main(int argc, char* argv[])
 {
     testing::InitGoogleTest(&argc, argv);
@@ -630,6 +691,43 @@ static bool RobDefTest_ParseMember(const std::string& member, std::vector<std::s
     return true;
 }
 
+TEST(RobDef, ModifierCountLimits)
+{
+    // At most 32 modifiers on a member and 16 parameters on a modifier: the modifier checks are not all linear in
+    // these counts, and the parameter pattern backtracked exponentially on a long failing list (CORE-V140-22..24)
+    std::string mods;
+    for (int i = 0; i < 32; i++)
+    {
+        mods += (i ? "," : "") + std::string("m") + boost::lexical_cast<std::string>(i);
+    }
+    std::vector<std::string> modifiers;
+    EXPECT_TRUE(RobDefTest_ParseMember("property double p [" + mods + "]", &modifiers));
+    EXPECT_EQ(modifiers.size(), 32u);
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [" + mods + ",m32]"));
+
+    std::string params = "1";
+    for (int i = 1; i < 16; i++)
+    {
+        params += ",1";
+    }
+    EXPECT_TRUE(RobDefTest_ParseMember("property double p [x(" + params + ")]", &modifiers));
+    ASSERT_EQ(modifiers.size(), 1u);
+    EXPECT_EQ(modifiers[0], "x(" + params + ")");
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [x(" + params + ",1)]"));
+
+    // The worst failing list under the limits stays fast without relying on the pattern
+    std::string bad = "x(" + params.substr(2) + ",+)";
+    std::string bad_mods = bad;
+    for (int i = 1; i < 32; i++)
+    {
+        bad_mods += "," + bad;
+    }
+    boost::posix_time::ptime start = boost::posix_time::microsec_clock::universal_time();
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [" + bad_mods + "]"));
+    double elapsed = (boost::posix_time::microsec_clock::universal_time() - start).total_milliseconds() / 1000.0;
+    EXPECT_LT(elapsed, 2.0);
+}
+
 TEST(RobDef, MemberCommaLists)
 {
     // The accepted forms of parameter and modifier lists
@@ -675,9 +773,8 @@ TEST(RobDef, MemberCommaListsLong)
         modifiers_ss << (i ? "," : "") << "a";
     }
     modifiers_ss << "]";
-    std::vector<std::string> modifiers;
-    EXPECT_TRUE(RobDefTest_ParseMember(modifiers_ss.str(), &modifiers));
-    EXPECT_EQ(modifiers.size(), 400000u);
+    // The whole list is still parsed before the limit of 32 modifiers rejects it
+    EXPECT_FALSE(RobDefTest_ParseMember(modifiers_ss.str()));
 
     std::stringstream params_ss;
     params_ss << "function void f(";
@@ -736,6 +833,14 @@ TEST(RobDef, MemberParseInfoKeptAndTypeLineIsTypeText)
         line_total += f->Parameters[i]->ParseInfo.Line.size();
     }
     EXPECT_LT(line_total, def_text.size());
+    // Count the capacity too: assigning a short type text to a copy of the member line kept the member line's buffer
+    // (CORE-V140-29). Short strings report their inline capacity, so allow a small multiple of the definition size
+    size_t line_capacity = 0;
+    for (size_t i = 0; i < f->Parameters.size(); i++)
+    {
+        line_capacity += f->Parameters[i]->ParseInfo.Line.capacity();
+    }
+    EXPECT_LT(line_capacity, 4 * def_text.size());
 
     // Verify errors for members and member types report the service name and line
     const char* verify_cases[][2] = {
@@ -790,24 +895,36 @@ TEST(RobDef, MemberParseInfoKeptAndTypeLineIsTypeText)
 
 TEST(RobDef, VerifyUniqueNamesLargeDefinition)
 {
-    // The uniqueness checks compared every name with every other name
-    std::stringstream ss;
-    ss << "service example.uniquenames\n\nstdver 0.10\n\nenum E\n";
-    for (int i = 0; i < 200000; i++)
+    // The uniqueness checks compared every name with every other name. The service definition limits now reject
+    // the 200000 enum values and 100000 properties this test used, so it checks the largest blocks that are accepted
+    // and that the large definition is rejected
+    for (int large = 0; large < 2; large++)
     {
-        ss << "v" << i << " = " << i << ",\n";
+        std::stringstream ss;
+        ss << "service example.uniquenames\n\nstdver 0.10\n\nenum E\n";
+        for (int i = 0; i < (large ? 200000 : 511); i++)
+        {
+            ss << "v" << i << " = " << i << ",\n";
+        }
+        ss << "vlast = -1\nend\n\nobject O\n";
+        for (int i = 0; i < (large ? 100000 : 512); i++)
+        {
+            ss << "property double p" << i << "\n";
+        }
+        ss << "end\n";
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        ASSERT_NO_THROW(def->FromString(ss.str()));
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        if (large)
+        {
+            EXPECT_THROW(VerifyServiceDefinitions(defs), ServiceDefinitionVerifyException);
+        }
+        else
+        {
+            EXPECT_NO_THROW(VerifyServiceDefinitions(defs));
+        }
     }
-    ss << "vlast = -1\nend\n\nobject O\n";
-    for (int i = 0; i < 100000; i++)
-    {
-        ss << "property double p" << i << "\n";
-    }
-    ss << "end\n";
-    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
-    ASSERT_NO_THROW(def->FromString(ss.str()));
-    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
-    defs.push_back(def);
-    EXPECT_NO_THROW(VerifyServiceDefinitions(defs));
 }
 
 TEST(RobDef, VerifyUniqueNamesStillChecked)
@@ -835,6 +952,58 @@ TEST(RobDef, VerifyUniqueNamesStillChecked)
             VerifyServiceDefinitions(defs);
         }
         catch (ServiceDefinitionException&)
+        {
+            rejected = true;
+        }
+        EXPECT_TRUE(rejected) << invalid_defs[i];
+    }
+}
+
+// A varvalue cannot be an array or a multidimensional array. A sequence of varvalues is a varvalue{list}.
+
+TEST(RobDef, VarValueArrayRejected)
+{
+    const char* valid_defs[] = {
+        "struct S\nfield varvalue a\nend\n",
+        "struct S\nfield varvalue{list} a\nend\n",
+        "struct S\nfield varvalue{int32} a\nend\n",
+        "struct S\nfield varvalue{string} a\nend\n",
+        "object O\nproperty varvalue{list} a\nfunction varvalue f(varvalue{list} b)\nend\n",
+    };
+    const char* invalid_defs[] = {
+        "struct S\nfield varvalue[] a\nend\n",
+        "struct S\nfield varvalue[3] a\nend\n",
+        "struct S\nfield varvalue[3-] a\nend\n",
+        "struct S\nfield varvalue[*] a\nend\n",
+        "struct S\nfield varvalue[2,2] a\nend\n",
+        "struct S\nfield varvalue[]{list} a\nend\n",
+        "object O\nproperty varvalue[] a\nend\n",
+        "object O\nfunction varvalue[] f()\nend\n",
+        "object O\nfunction void f(varvalue[] b)\nend\n",
+        "object O\nwire varvalue[] w\nend\n",
+    };
+    for (size_t i = 0; i < sizeof(valid_defs) / sizeof(valid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        EXPECT_NO_THROW({
+            def->FromString(std::string("service example.varvaluearray\n\nstdver 0.10\n\n") + valid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }) << valid_defs[i];
+    }
+    for (size_t i = 0; i < sizeof(invalid_defs) / sizeof(invalid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        bool rejected = false;
+        try
+        {
+            def->FromString(std::string("service example.varvaluearray\n\nstdver 0.10\n\n") + invalid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }
+        catch (ServiceDefinitionVerifyException&)
         {
             rejected = true;
         }
@@ -956,4 +1125,349 @@ TEST(RobDef, VerifyNamedArrayChainNotExponential)
     EXPECT_NO_THROW(c = GetNamedArrayElementTypeAndCount(def->NamedArrays.at(29), defs));
     EXPECT_EQ(c.get<0>(), DataTypes_double_t);
     EXPECT_EQ(c.get<1>(), static_cast<size_t>(1) << 29);
+}
+
+static void RobDefTest_VerifyText(const std::string& text)
+{
+    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+    def->FromString(text);
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+    defs.push_back(def);
+    VerifyServiceDefinitions(defs);
+}
+
+TEST(RobDef, VerifyDuplicateImplementsComparedOnce)
+{
+    // No limit counts implements statements. Every repeated "implements A" compared all members of A with the
+    // members of the object again, so this definition took about 20 seconds to verify
+    std::stringstream ss;
+    ss << "service example.implementsdup\n\nstdver 0.10\n\nobject A\n";
+    for (int i = 0; i < 512; i++)
+    {
+        ss << "property double p" << i << "\n";
+    }
+    ss << "end\n\nobject B\n";
+    for (int i = 0; i < 100000; i++)
+    {
+        ss << "implements A\n";
+    }
+    for (int i = 0; i < 512; i++)
+    {
+        ss << "property double p" << i << "\n";
+    }
+    ss << "end\n";
+    EXPECT_NO_THROW(RobDefTest_VerifyText(ss.str()));
+
+    // A member that does not match is still rejected when the implements statement is repeated
+    EXPECT_THROW(RobDefTest_VerifyText("service example.implementsdup2\n\nstdver 0.10\n\n"
+                                       "object A\nproperty double p\nend\n\n"
+                                       "object B\nimplements A\nimplements A\nproperty int32 p\nend\n"),
+                 ServiceDefinitionVerifyException);
+}
+
+static std::string RobDefTest_VerifyErrorText(const std::string& text)
+{
+    try
+    {
+        RobDefTest_VerifyText(text);
+    }
+    catch (ServiceDefinitionVerifyException& e)
+    {
+        return e.ShortMessage;
+    }
+    return "";
+}
+
+TEST(RobDef, InvalidNestedPodFieldVerifyException)
+{
+    // B is invalid and is declared after A, which uses it. The check of A for recursion reached B before B was
+    // verified, and threw InternalErrorException with an empty message
+    const std::string head = "service example.nestedpod\n\nstdver 0.10\n\n"
+                             "enum E\na = 1\nend\n\nstruct S\nfield double x\nend\n\n"
+                             "pod P\nfield double x\nend\n\n";
+    EXPECT_THROW(RobDefTest_VerifyText(head + "pod A\nfield B b\nend\n\npod B\nfield S s\nend\n"),
+                 ServiceDefinitionVerifyException);
+    EXPECT_THROW(RobDefTest_VerifyText(head + "pod A\nfield B b\nend\n\npod B\nfield E e\nend\n"),
+                 ServiceDefinitionVerifyException);
+    // The same definitions in the other order were already rejected with a verify exception
+    EXPECT_THROW(RobDefTest_VerifyText(head + "pod B\nfield S s\nend\n\npod A\nfield B b\nend\n"),
+                 ServiceDefinitionVerifyException);
+
+    // A namedarray gave a verify exception with no reason
+    std::string msg =
+        RobDefTest_VerifyErrorText(head + "namedarray A\nfield B b\nend\n\nnamedarray B\nfield P p\nend\n");
+    EXPECT_NE(msg.find("numeric and namedarray"), std::string::npos) << msg;
+}
+
+static std::string RobDefTest_LimitsText(int structs, int fields, int enum_values)
+{
+    std::stringstream ss;
+    ss << "service example.limits\n\nstdver 0.10\n\n";
+    if (enum_values > 0)
+    {
+        ss << "enum E\n";
+        for (int i = 0; i < enum_values; i++)
+            ss << (i ? ",\n" : "") << "v" << i << (i ? "" : " = 0");
+        ss << "\nend\n";
+    }
+    for (int s = 0; s < structs; s++)
+    {
+        ss << "struct s" << s << "\n";
+        for (int i = 0; i < fields; i++)
+            ss << "field double f" << i << "\n";
+        ss << "end\n";
+    }
+    return ss.str();
+}
+
+TEST(RobDef, VerifyServiceDefinitionLimits)
+{
+    // Limits from the Service Definition Standard: 128 imports, 256 declarations, 512 elements in a block, 2048
+    // fields, members and parameters in a definition, and 1024 definitions verified together
+    EXPECT_NO_THROW(RobDefTest_VerifyText(RobDefTest_LimitsText(255, 1, 1)));
+    EXPECT_THROW(RobDefTest_VerifyText(RobDefTest_LimitsText(256, 1, 1)), ServiceDefinitionVerifyException);
+
+    EXPECT_NO_THROW(RobDefTest_VerifyText(RobDefTest_LimitsText(1, 512, 512)));
+    EXPECT_THROW(RobDefTest_VerifyText(RobDefTest_LimitsText(1, 513, 0)), ServiceDefinitionVerifyException);
+    EXPECT_THROW(RobDefTest_VerifyText(RobDefTest_LimitsText(1, 1, 513)), ServiceDefinitionVerifyException);
+
+    EXPECT_NO_THROW(RobDefTest_VerifyText(RobDefTest_LimitsText(4, 512, 0)));
+    EXPECT_THROW(RobDefTest_VerifyText(RobDefTest_LimitsText(4, 512, 0) + "struct t\nfield double a\nend\n"),
+                 ServiceDefinitionVerifyException);
+    // Parameters count too: 2047 fields and a function, alone (2048) or with two parameters (2050)
+    std::stringstream fields;
+    fields << "struct t\n";
+    for (int i = 0; i < 511; i++)
+        fields << "field double f" << i << "\n";
+    fields << "end\n";
+    std::string base = RobDefTest_LimitsText(3, 512, 0) + fields.str();
+    EXPECT_NO_THROW(RobDefTest_VerifyText(base + "object o\nfunction void f()\nend\n"));
+    EXPECT_THROW(RobDefTest_VerifyText(base + "object o\nfunction void f(double a, double b)\nend\n"),
+                 ServiceDefinitionVerifyException);
+
+    // 128 imports
+    for (int n = 128; n <= 129; n++)
+    {
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > idefs;
+        std::stringstream main;
+        main << "service example.importer\n\nstdver 0.10\n\n";
+        for (int i = 0; i < n; i++)
+        {
+            RR_SHARED_PTR<ServiceDefinition> d = RR_MAKE_SHARED<ServiceDefinition>();
+            d->FromString("service example.imported" + boost::lexical_cast<std::string>(i) + "\n\nstdver 0.10\n");
+            idefs.push_back(d);
+            main << "import example.imported" << i << "\n";
+        }
+        RR_SHARED_PTR<ServiceDefinition> m = RR_MAKE_SHARED<ServiceDefinition>();
+        m->FromString(main.str());
+        idefs.push_back(m);
+        if (n == 128)
+        {
+            EXPECT_NO_THROW(VerifyServiceDefinitions(idefs));
+        }
+        else
+        {
+            try
+            {
+                VerifyServiceDefinitions(idefs);
+                ADD_FAILURE() << "129 imports were accepted";
+            }
+            catch (ServiceDefinitionVerifyException& e)
+            {
+                EXPECT_NE(std::string(e.what()).find("imports"), std::string::npos) << e.what();
+            }
+        }
+    }
+
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+    for (int i = 0; i < 1025; i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> d = RR_MAKE_SHARED<ServiceDefinition>();
+        d->FromString("service example.limits" + boost::lexical_cast<std::string>(i) + "\n\nstdver 0.10\n");
+        defs.push_back(d);
+    }
+    EXPECT_THROW(VerifyServiceDefinitions(defs), ServiceDefinitionVerifyException);
+    defs.pop_back();
+    EXPECT_NO_THROW(VerifyServiceDefinitions(defs));
+
+    // The resolving cost these limits bound: N structs and N fields that name the last one took N^2 steps. Over the
+    // limits, such a definition is now rejected before any field is resolved
+    std::stringstream ss;
+    ss << "service example.namedlookup\n\nstdver 0.10\n\n";
+    for (int i = 0; i < 120000; i++)
+        ss << "struct s" << i << "\nfield double a\nend\n";
+    ss << "struct big\n";
+    for (int i = 0; i < 120000; i++)
+        ss << "field s119999 f" << i << "\n";
+    ss << "end\n";
+    RR_SHARED_PTR<ServiceDefinition> big = RR_MAKE_SHARED<ServiceDefinition>();
+    ASSERT_NO_THROW(big->FromString(ss.str()));
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > bigdefs;
+    bigdefs.push_back(big);
+    boost::posix_time::ptime start = boost::posix_time::microsec_clock::universal_time();
+    EXPECT_THROW(VerifyServiceDefinitions(bigdefs), ServiceDefinitionVerifyException);
+    double elapsed = (boost::posix_time::microsec_clock::universal_time() - start).total_milliseconds() / 1000.0;
+    EXPECT_LT(elapsed, 2.0);
+}
+
+TEST(RobDef, ModifierParametersNotExponential)
+{
+    // An integer modifier parameter matched both the integer and the floating point number in the modifier regex, so
+    // a list that did not match was tried in 2^N ways until Boost.Regex gave up: seconds per kilobyte of definition.
+    // The blanks after the first parameter could also be split two ways, quadratic in their number
+    std::string ones;
+    for (int i = 0; i < 5000; i++)
+    {
+        ones += "1,";
+    }
+    boost::posix_time::ptime start = boost::posix_time::microsec_clock::universal_time();
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [x(" + ones + "+)]"));
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [x(1" + std::string(80000, ' ') + "+)]"));
+    double elapsed = (boost::posix_time::microsec_clock::universal_time() - start).total_milliseconds() / 1000.0;
+    EXPECT_LT(elapsed, 2.0);
+
+    // The modifiers that matched still do, up to the limit of 16 parameters
+    std::vector<std::string> modifiers;
+    EXPECT_TRUE(RobDefTest_ParseMember("property double p [x(" + ones.substr(0, 30) + "2)]", &modifiers));
+    EXPECT_EQ(modifiers.size(), 1u);
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [x(" + ones + "2)]"));
+    EXPECT_TRUE(RobDefTest_ParseMember("property double p [x( 1 ,2,-3.5e2, 0x1F,+.5, abc), y(1. ,a)]", &modifiers));
+    ASSERT_EQ(modifiers.size(), 2u);
+    EXPECT_EQ(modifiers[0], "x( 1 ,2,-3.5e2, 0x1F,+.5, abc)");
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [x(1,2 ,3)]"));
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [x(1e,2)]"));
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [x(0x,2)]"));
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [x(01)]"));
+
+    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+    def->FromString("service example.modifierparams\n\nstdver 0.10\n\nobject O\nconstant int32 c 1\n"
+                    "property double p [x(1, 2.5, 0x1f, c)]\nend\n");
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+    defs.push_back(def);
+    std::vector<ServiceDefinitionParseException> warnings;
+    EXPECT_NO_THROW(VerifyServiceDefinitions(defs, warnings));
+}
+
+TEST(RobDef, UnreliableModifierOptionsCheckedOnce)
+{
+    // Each unreliable modifier of a pipe compiled a regex for and matched every option of its object, and gave a
+    // warning for each matching option: M modifiers and N options took M*N regexes and M*N warnings. A member has
+    // at most 32 modifiers, so use the most
+    std::stringstream ss;
+    ss << "service example.unreliableoptions\n\nobject O\n";
+    for (int i = 0; i < 300; i++)
+    {
+        ss << "option pipe p unreliable\n";
+    }
+    ss << "pipe double p [";
+    for (int i = 0; i < 32; i++)
+    {
+        ss << (i ? "," : "") << "unreliable";
+    }
+    ss << "]\nend\n";
+    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+    def->FromString(ss.str());
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+    defs.push_back(def);
+    std::vector<ServiceDefinitionParseException> warnings;
+    ASSERT_NO_THROW(VerifyServiceDefinitions(defs, warnings));
+    size_t combination_warnings = 0;
+    for (size_t i = 0; i < warnings.size(); i++)
+    {
+        if (warnings[i].ShortMessage == "Invalid member modifier combination: [unreliable]")
+            combination_warnings++;
+    }
+    // One for each matching option, and one for each repeated modifier
+    EXPECT_EQ(combination_warnings, 300u + 31u);
+}
+
+TEST(RobDef, StringConstantRawControlCharacterRejected)
+{
+    // String constants are printable ASCII; other characters must be written as escapes. The constant check accepted
+    // a raw tab, which ValueToString then could not read. Constants are checked when the definition is parsed
+    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+    EXPECT_THROW(def->FromString("service example.stringconst\n\nconstant string tab \"a\tb\"\n"),
+                 ServiceDefinitionParseException);
+
+    RR_SHARED_PTR<ServiceDefinition> def2 = RR_MAKE_SHARED<ServiceDefinition>();
+    def2->FromString("service example.stringconst\n\nconstant string esc \"a\\tb\\\"\\u0041\"\n");
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs2;
+    defs2.push_back(def2);
+    ASSERT_NO_THROW(VerifyServiceDefinitions(defs2));
+    EXPECT_EQ(def2->Constants.at(0)->ValueToString(), "a\tb\"A");
+}
+
+TEST(RobDef, TypeToStringZeroLengthArray)
+{
+    // A fixed array of length zero was written as double[], a variable length array, so two definitions that differ
+    // only there had the same text
+    const char* types[] = {"double[0] a", "double[] a", "double[3] a", "double[3-] a", "double[0,] a"};
+    for (size_t i = 0; i < sizeof(types) / sizeof(types[0]); i++)
+    {
+        TypeDefinition t;
+        t.FromString(types[i]);
+        EXPECT_EQ(types[i], t.ToString());
+        TypeDefinition t2;
+        t2.FromString(t.ToString());
+        EXPECT_EQ(t.ArrayVarLength, t2.ArrayVarLength) << types[i];
+        EXPECT_EQ(t.ArrayLength, t2.ArrayLength) << types[i];
+    }
+}
+
+// Resolves or copies a shared type definition from one thread of RobDef.ResolveNamedTypeConcurrent. A functor, since
+// tests also build as C++03
+struct RobDefTest_ResolveNamedTypeWorker
+{
+    boost::barrier* start;
+    boost::atomic<int>* resolved;
+    RR_SHARED_PTR<TypeDefinition> type;
+    bool copy;
+
+    void operator()() const
+    {
+        start->wait();
+        for (int j = 0; j < 20; j++)
+        {
+            if (copy)
+            {
+                RR_SHARED_PTR<TypeDefinition> c = type->Clone();
+                (void)c;
+            }
+            else if (type->ResolveNamedType()->Name == "a")
+            {
+                (*resolved)++;
+            }
+        }
+    }
+};
+
+TEST(RobDef, ResolveNamedTypeConcurrent)
+{
+    // ResolveNamedType() caches its result in the type definition. Definitions are shared, for example the service
+    // types registered with a node, so several threads can resolve and copy the same type at once. The cache was read
+    // and written without a lock, a data race that ThreadSanitizer reports
+    const std::string text = "service example.concurrent\n\nstdver 0.10\n\nstruct a\nfield double x\nend\n\n"
+                             "struct b\nfield a y\nend\n";
+    for (int iteration = 0; iteration < 50; iteration++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        def->FromString(text);
+        RR_SHARED_PTR<ServiceEntryDefinition> b = def->Structures.at(1);
+        RR_SHARED_PTR<TypeDefinition> type = rr_cast<PropertyDefinition>(b->Members.at(0))->Type;
+
+        boost::barrier start(4);
+        boost::thread_group threads;
+        boost::atomic<int> resolved(0);
+        for (int i = 0; i < 4; i++)
+        {
+            RobDefTest_ResolveNamedTypeWorker worker;
+            worker.start = &start;
+            worker.resolved = &resolved;
+            worker.type = type;
+            worker.copy = (i == 3);
+            threads.create_thread(worker);
+        }
+        threads.join_all();
+        EXPECT_EQ(60, resolved.load());
+    }
 }

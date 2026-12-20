@@ -1,7 +1,7 @@
 function c=RobotRaconteurObject(objecttype,stubid)
 %RobotRaconteurObject Robot Raconteur client connection object
 %    Robot Raconteur returns RobotRaconteurObject instances from
-%    RobotRaconteur.ConnectClient, objref members, and ServiceSubscription.
+%    RobotRaconteur.ConnectService, objref members, and ServiceSubscription.
 %    These instances are "object references", sometimes referred to as
 %    "object proxies". These instances provide access to client members,
 %    which access the service. See <a href="matlab:help RobotRaconteur">RobotRaconteur</a>
@@ -69,7 +69,7 @@ function c=RobotRaconteurObject(objecttype,stubid)
 %      to execute the event pump.
 %
 %        RobotRaconteur.EnableEvents(obj);
-%        addlistener(c,'Bump',@Bump); % Bump is a function
+%        addlistener(obj,'Bump',@Bump); % Bump is a function
 %        RobotRaconteur.ProcessRequests(); %Run repeatedly to process events
 %
 %    objref
@@ -112,7 +112,7 @@ function c=RobotRaconteurObject(objecttype,stubid)
 %    wire
 %
 %      Wires have a special syntax that allows connecting
-%      RobotRaconteurWireConnection objects. Replace packets with the name
+%      RobotRaconteurWireConnection objects. Replace frame with the name
 %      of the wire being connected. wc is the connected
 %      RobotRaconteurWireConnection.
 %

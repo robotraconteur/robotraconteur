@@ -1,6 +1,13 @@
 
 %typemap (javacode) RobotRaconteur::MessageElement
 %{
+/**
+ * Constructs a message element with a name and data.
+ *
+ * @param name the name of the element
+ * @param data the data of the element. Numeric arrays, strings and packed data such as the
+ *     return value of {@link RobotRaconteurNode#packVarType(Object)} are supported.
+ */
 public MessageElement(String name, Object data)
   {
 	  this();
@@ -8,6 +15,15 @@ public MessageElement(String name, Object data)
       setData(data);
   }
 
+  /**
+   * Returns the data of the element.
+   *
+   * <p>Numeric data is returned as a Java array or an unsigned array type such as
+   * {@link UnsignedInts}, strings as {@code String}, and nested data as a
+   * {@link MessageElementData} subclass that must be unpacked.</p>
+   *
+   * @return the element data, or {@code null} if the element has no data
+   */
   public Object getData()
   {
     MessageElementData val=null;
@@ -132,6 +148,13 @@ public MessageElement(String name, Object data)
 
   }
 
+  /**
+   * Returns the data of the element cast to the requested type.
+   *
+   * @param <T> the expected type of the data
+   * @return the element data, or {@code null} if the element has no data
+   * @throws RuntimeException a {@code DataTypeException} if the data cannot be cast
+   */
   public <T> T castData()
 	{
 		if (getData() == null)
@@ -154,6 +177,13 @@ public MessageElement(String name, Object data)
 %typemap("javacode") RobotRaconteur::MessageEntry
 %{
 
+	/**
+	 * Adds a new element with a name and data to this message entry.
+	 *
+	 * @param name the name of the element
+	 * @param data the data of the element
+	 * @return the new element
+	 */
 	public final MessageElement addElement(String name, Object data)
 	{
 		MessageElement m = new MessageElement(name, data);
@@ -380,6 +410,17 @@ public static Object rRBaseArrayToArray(RRBaseArray a)
 
 %typemap("javacode") MemberDefinitionUtil %{
 
+/**
+ * Casts a member definition to its specific type.
+ *
+ * <p>Returns the definition as a {@link PropertyDefinition}, {@link FunctionDefinition},
+ * {@link EventDefinition}, {@link ObjRefDefinition}, {@link PipeDefinition},
+ * {@link CallbackDefinition}, {@link WireDefinition} or {@link MemoryDefinition}.</p>
+ *
+ * @param i the member definition to cast
+ * @return the member definition, as an instance of its specific type
+ * @throws RuntimeException if the member definition type is not valid
+ */
 public static MemberDefinition swigCast(MemberDefinition i)
 {
 	MemberDefinition o=null;

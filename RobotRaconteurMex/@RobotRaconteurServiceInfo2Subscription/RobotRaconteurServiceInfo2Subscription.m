@@ -12,7 +12,10 @@ function c=RobotRaconteurServiceInfo2Subscription(objecttype,stubid)
 %    The following functions are available:
 %
 %    service_info2_sub.Close()          - Close the subscription
-%    service_info2_sub.GetDetectedServiceInfo2() - Get currently detected services
+%    service_info2_sub.GetDetectedServiceInfo2() - Get currently detected services. Returns a containers.Map.
+%                                                  The keys are strings in the form '<NodeID>,<ServiceName>'.
+%                                                  The values are structs with the same fields as the services
+%                                                  returned by RobotRaconteur.FindServiceByType().
 %
 %    See also RobotRaconteur.SubscribeServiceInfo2, RobotRaconteurServiceSubscription
 

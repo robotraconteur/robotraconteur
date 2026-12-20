@@ -34,7 +34,7 @@ setup(name='robotraconteur',
       url='http://robotraconteur.com/',
       packages=['RobotRaconteur'],
       @ROBOTRACONTEUR_PYTHON3_SETUPPY_EXTRA@
-      package_data={'RobotRaconteur': ['_RobotRaconteurPython.pyd', '_RobotRaconteurPython.so']},
+      package_data={'RobotRaconteur': ['_RobotRaconteurPython.pyd', '_RobotRaconteurPython.so', '*.pyi', 'py.typed']},
 	  distclass=BinaryDistribution,
 	  license='Apache-2.0',
 	  install_requires=['numpy'],

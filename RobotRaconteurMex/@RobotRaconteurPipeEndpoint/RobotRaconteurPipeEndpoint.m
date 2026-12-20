@@ -16,7 +16,7 @@ function c=RobotRaconteurPipeEndpoint(objecttype,stubid)
 %    Pipes send reliable packet streams between connected client/service endpoint pairs.
 %    Packets are sent using the SendPacket() functions. Packets
 %    are read from the receive queue using the ReceivePacket(), ReceivePacketWait(),
-%    TryReceivePacketWait(), TryReceivePacketWait(), or PeekNextPacket(). The endpoint is closed
+%    PeekNextPacketWait(), TryReceivePacketWait(), or PeekNextPacket(). The endpoint is closed
 %    using the Close() function.
 %
 %    PipeEndpoint has the following read-only properties:
@@ -27,7 +27,7 @@ function c=RobotRaconteurPipeEndpoint(objecttype,stubid)
 %
 %    The following functions are available:
 %
-%    pipe_ep.ReceivePacket() - Receive the next pipe in the receive queue. Throws an error
+%    pipe_ep.ReceivePacket() - Receive the next packet in the receive queue. Throws an error
 %                              if receive queue is empty. Use pipe_ep.Available to check
 %                              how many packets are available to receive.
 %    pipe_ep.PeekNextPacket() - Same as pipe_ep.ReceivePacket(), but leaves the packet in
@@ -44,6 +44,8 @@ function c=RobotRaconteurPipeEndpoint(objecttype,stubid)
 %                               receive queue.
 %    pipe_ep.SendPacket(packet) - Send a packet to the service
 %    pipe_ep.Close()          - Close the pipe endpoint
+%
+%    See also RobotRaconteurObject, RobotRaconteurPipeSubscription
 
 c=struct;
 c.rrobjecttype=objecttype;

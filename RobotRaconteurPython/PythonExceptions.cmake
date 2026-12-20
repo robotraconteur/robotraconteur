@@ -57,5 +57,30 @@ rr_swig_replace_errors(
     RR_ERRORS_CATCH
     OVERRIDE_ONLY)
 
+# Type stub declarations for RobotRaconteurPythonError.pyi
+set(RR_PYTHON_ERR_STUB_DECL_M
+    "
+class @RR_ERROR_TYPE@(RobotRaconteurException):
+    def __init__(self, message: str = \"\", subname: str | None = None, param_: _t.Any = None) -> None: ...
+")
+
+set(RR_PYTHON_ERR_STUB_DECL_M2
+    "
+class @RR_ERROR_TYPE@(RobotRaconteurException):
+    def __init__(self, name: str, message: str, subname: str | None = None, param_: _t.Any = None) -> None: ...
+")
+
+rr_swig_replace_errors(
+    "${RR_PYTHON_ERR_STUB_DECL_M}"
+    "${RR_PYTHON_ERR_STUB_DECL_M2}"
+    ""
+    "${RR_ERRORS}"
+    "${RR_PYTHON_ERR_OVERRIDE}"
+    RR_ERRORS_STUB_DECL
+    REMOVE_OVERRIDE)
+
+configure_file("${PYTHON2_SOURCE_DIR}/RobotRaconteurPythonError.pyi.in"
+               "${CMAKE_CURRENT_BINARY_DIR}/RobotRaconteurPythonError.pyi" @ONLY)
+
 configure_file("${PYTHON2_SOURCE_DIR}/RobotRaconteurPythonError.py.in"
                "${CMAKE_CURRENT_BINARY_DIR}/RobotRaconteurPythonError.py" @ONLY)

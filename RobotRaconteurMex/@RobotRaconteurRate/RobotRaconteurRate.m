@@ -1,7 +1,8 @@
 classdef RobotRaconteurRate < handle
 	% RobotRaconteurRate Rate to stabilize a loop
     %    Rate is used to stabilize the period of a loop. Use
-	%    RobotRaconteur.CreateRate() to create rates.
+	%    RobotRaconteur.CreateRate() to create rates. Call r.Sleep() once
+	%    each loop iteration to sleep until the current period ends.
 	%
 	%    See also RobotRaconteur.CreateRate
 	properties (Access = private)
@@ -14,7 +15,7 @@ classdef RobotRaconteurRate < handle
 		end
 
 		function Sleep(obj)
-			% Sleep the calling thread until the current loop period expires
+			% Sleep Sleep the calling thread until the current loop period expires
 			RobotRaconteurMex('SleepRate',obj.id);
 		end
 

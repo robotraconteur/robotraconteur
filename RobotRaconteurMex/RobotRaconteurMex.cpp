@@ -304,6 +304,95 @@ RR_INTRUSIVE_PTR<RRMap<std::string, RRValue> > mxArrayToRRMap(const mxArray* in)
     return o;
 }
 
+// JSON text is UTF-8. mxArrayToString and mxCreateString use the platform's default encoding
+static std::string mxToJsonString(const mxArray* str) { return RRArrayToString(mxToStringRRArray(str)); }
+
+static mxArray* JsonStringToMx(const std::string& json)
+{
+    std::basic_string<char16_t> data_utf16 = boost::locale::conv::utf_to_utf<char16_t>(json);
+    mwSize data_size[2];
+    data_size[0] = 1;
+    data_size[1] = data_utf16.size();
+    mxArray* mx_str = mxCreateCharArray(2, data_size);
+    if (!data_utf16.empty())
+        memcpy(mxGetData(mx_str), data_utf16.c_str(), data_size[1] * sizeof(char16_t));
+    return mx_str;
+}
+
+static boost::shared_ptr<TypeDefinition> JsonValueTypeDefinition(const std::string& type)
+{
+    boost::shared_ptr<TypeDefinition> tdef = boost::make_shared<TypeDefinition>();
+    tdef->FromString(type + " value");
+    return tdef;
+}
+
+static bool JsonOptionField(const mxArray* opts, const char* name, double& value)
+{
+    const mxArray* f = mxGetField(opts, 0, name);
+    if (!f || mxIsEmpty(f))
+        return false;
+    if (!(mxIsNumeric(f) || mxIsLogical(f)) || mxGetNumberOfElements(f) != 1)
+        throw InvalidArgumentException(std::string("JSON option ") + name + " must be a scalar");
+    value = mxGetScalar(f);
+    return true;
+}
+
+// The client of the client_stub JSON option, or null. client_stub is double([objecttype stubid])
+static boost::shared_ptr<MexServiceStub> FindJsonClientStub(const mxArray* opts)
+{
+    const mxArray* f = mxGetField(opts, 0, "client_stub");
+    if (!f || mxIsEmpty(f))
+        return boost::shared_ptr<MexServiceStub>();
+    if (!mxIsDouble(f) || mxIsComplex(f) || mxGetNumberOfElements(f) != 2)
+        throw InvalidArgumentException("JSON option client must be a Robot Raconteur client object");
+    const double* d = mxGetPr(f);
+    if (boost::numeric_cast<int32_t>(d[0]) != RR_MEX_STUB)
+        throw InvalidArgumentException("JSON option client must be a Robot Raconteur client object");
+    int32_t stubid = boost::numeric_cast<int32_t>(d[1]);
+    boost::recursive_mutex::scoped_lock lock(stubs_lock);
+    std::map<int32_t, RR_SHARED_PTR<MexServiceStub> >::iterator e1 = stubs.find(stubid);
+    if (e1 == stubs.end())
+        throw InvalidArgumentException("Cannot find stub");
+    return e1->second;
+}
+
+// Codec for the node, with the options of an optional struct with the fields indent, use_base64,
+// base64_array_length_threshold, embed_service_definitions, use_embedded_service_definitions and
+// client_stub. client_stub is [objecttype stubid] of a client, set by RobotRaconteur.m from the
+// client option: the service definitions pulled by the client are added to the codec, and the
+// client is returned in stub to pack and unpack values
+static boost::shared_ptr<JsonCodec> CreateJsonCodec(const mxArray* opts, RR_SHARED_PTR<ServiceStub>& stub)
+{
+    boost::shared_ptr<JsonCodec> codec = boost::make_shared<JsonCodec>(RobotRaconteurNode::sp());
+    stub.reset();
+    if (!opts || mxIsEmpty(opts))
+        return codec;
+    if (!mxIsStruct(opts) || mxGetNumberOfElements(opts) != 1)
+        throw InvalidArgumentException("JSON options must be a struct");
+    double v = 0;
+    if (JsonOptionField(opts, "indent", v))
+        codec->SetIndent(boost::numeric_cast<int32_t>(v));
+    if (JsonOptionField(opts, "use_base64", v))
+        codec->SetUseBase64(v != 0);
+    if (JsonOptionField(opts, "base64_array_length_threshold", v))
+        codec->SetBase64ArrayLengthThreshold(boost::numeric_cast<int32_t>(v));
+    if (JsonOptionField(opts, "embed_service_definitions", v))
+        codec->SetEmbedServiceDefinitions(v != 0);
+    if (JsonOptionField(opts, "use_embedded_service_definitions", v))
+        codec->SetUseEmbeddedServiceDefinitions(v != 0);
+    boost::shared_ptr<MexServiceStub> client = FindJsonClientStub(opts);
+    if (client)
+    {
+        std::vector<std::string> types = RobotRaconteurNode::s()->GetPulledServiceTypes(client);
+        BOOST_FOREACH (const std::string& t, types)
+        {
+            codec->AddServiceDefinition(RobotRaconteurNode::s()->GetPulledServiceType(client, t)->ServiceDef());
+        }
+        stub = client;
+    }
+    return codec;
+}
+
 // NOLINTNEXTLINE(readability-function-size)
 void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[])
 {
@@ -1150,7 +1239,7 @@ void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[])
             {
                 ::mxSetCell(mo, i, mxCreateString(o[i].c_str()));
             }
-            prhs[0] = mo;
+            plhs[0] = mo;
             return;
         }
         else if (command == "RegisterServiceType")
@@ -1699,6 +1788,49 @@ void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[])
             }
             else
                 throw InvalidArgumentException("Unknown RobotRaconteur structure type");
+            return;
+        }
+        else if (command == "JsonEncodeValue" || command == "JsonEncodeDocument")
+        {
+            if (nlhs != 1 || (nrhs != 3 && nrhs != 4))
+                throw InvalidArgumentException("RobotRaconteurMex " + command +
+                                               " requires 3 or 4 input and 1 output arguments");
+            std::string type = mxToString(prhs[2]);
+            RR_SHARED_PTR<ServiceStub> stub;
+            boost::shared_ptr<JsonCodec> codec = CreateJsonCodec(nrhs == 4 ? prhs[3] : NULL, stub);
+            RR_INTRUSIVE_PTR<MessageElement> el =
+                PackMxArrayToMessageElement(prhs[1], JsonValueTypeDefinition(type), stub);
+            std::string json =
+                command == "JsonEncodeValue" ? codec->EncodeValue(el, type) : codec->EncodeDocument(el, type);
+            plhs[0] = JsonStringToMx(json);
+            return;
+        }
+        else if (command == "JsonDecodeValue")
+        {
+            if (nlhs != 1 || (nrhs != 3 && nrhs != 4))
+                throw InvalidArgumentException(
+                    "RobotRaconteurMex JsonDecodeValue requires 3 or 4 input and 1 output arguments");
+            std::string json = mxToJsonString(prhs[1]);
+            std::string type = mxToString(prhs[2]);
+            RR_SHARED_PTR<ServiceStub> stub;
+            boost::shared_ptr<JsonCodec> codec = CreateJsonCodec(nrhs == 4 ? prhs[3] : NULL, stub);
+            RR_INTRUSIVE_PTR<MessageElement> el = codec->DecodeValue(json, type);
+            plhs[0] = UnpackMessageElementToMxArray(el, JsonValueTypeDefinition(type), stub);
+            return;
+        }
+        else if (command == "JsonDecodeDocument")
+        {
+            if (nlhs < 1 || nlhs > 2 || (nrhs != 2 && nrhs != 3))
+                throw InvalidArgumentException(
+                    "RobotRaconteurMex JsonDecodeDocument requires 2 or 3 input and 1 or 2 output arguments");
+            std::string json = mxToJsonString(prhs[1]);
+            RR_SHARED_PTR<ServiceStub> stub;
+            boost::shared_ptr<JsonCodec> codec = CreateJsonCodec(nrhs == 3 ? prhs[2] : NULL, stub);
+            std::string type;
+            RR_INTRUSIVE_PTR<MessageElement> el = codec->DecodeDocument(json, type);
+            plhs[0] = UnpackMessageElementToMxArray(el, JsonValueTypeDefinition(type), stub);
+            if (nlhs == 2)
+                plhs[1] = mxCreateString(type.c_str());
             return;
         }
         else

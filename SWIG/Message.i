@@ -14,7 +14,8 @@
 
 //DataTypes
 
-
+// String values cross as UTF-8: requires boost_string_ref.i
+%include "Utf8String.i"
 
 %rr_intrusive_ptr(RobotRaconteur::Message)
 %rr_intrusive_ptr(RobotRaconteur::MessageEntry)
@@ -172,7 +173,8 @@ public:
 
 
 #ifdef RR_MESSAGE_ELEMENT_DATA_UTIL_EXTRAS
-	static std::string RRBaseArrayToString(const boost::intrusive_ptr<RobotRaconteur::RRBaseArray>& rrarray)
+	// UTF-8 in and out: see Utf8String.i and boost_string_ref.i
+	static RobotRaconteur::Utf8String RRBaseArrayToString(const boost::intrusive_ptr<RobotRaconteur::RRBaseArray>& rrarray)
 	{
 		return RRArrayToString(rr_cast<RRArray<char> >(rrarray));
 	}
@@ -277,7 +279,7 @@ public:
 		memcpy(array_out,rrarray->void_ptr(),len*sizeof(int8_t));
 	}
 
-	static boost::intrusive_ptr<RobotRaconteur::RRBaseArray> stringToRRBaseArray(const std::string& str)
+	static boost::intrusive_ptr<RobotRaconteur::RRBaseArray> stringToRRBaseArray(boost::string_ref str)
 	{
 		return stringToRRArray(str);
 	}
