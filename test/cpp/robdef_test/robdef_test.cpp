@@ -496,6 +496,85 @@ TEST(RobDef, ExceptionDefinitionKeepsService)
     EXPECT_EQ(def->Exceptions[0]->service.lock(), def);
 }
 
+// A type must not be aliased more than once. A repeated import is only a warning, since released
+// service definitions contain them
+TEST(RobDef, DuplicateImportAndAliasRejected)
+{
+    const char* extra_defs[] = {
+        "service example.imported\n\nstdver 0.10\n\nstruct A\nfield int32 a\nend\nstruct B\nfield int32 b\nend\n",
+    };
+    const char* valid_defs[] = {
+        "import example.imported\n\nusing example.imported.A\nusing example.imported.B as C\n\nstruct S\nfield A "
+        "a\nfield C c\nend\n",
+    };
+    const char* invalid_defs[] = {
+        "import example.imported\n\nusing example.imported.A\nusing example.imported.A as C\n\nstruct S\nfield int32 "
+        "a\nend\n",
+        "import example.imported\n\nusing example.imported.A as C\nusing example.imported.A as D\n\nstruct S\nfield "
+        "int32 a\nend\n",
+    };
+    for (size_t i = 0; i < sizeof(valid_defs) / sizeof(valid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        for (size_t j = 0; j < sizeof(extra_defs) / sizeof(extra_defs[0]); j++)
+        {
+            RR_SHARED_PTR<ServiceDefinition> d2 = RR_MAKE_SHARED<ServiceDefinition>();
+            d2->FromString(extra_defs[j]);
+            defs.push_back(d2);
+        }
+        defs.push_back(def);
+        EXPECT_NO_THROW({
+            def->FromString(std::string("service example.dupimport\n\nstdver 0.10\n\n") + valid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }) << valid_defs[i];
+    }
+    for (size_t i = 0; i < sizeof(invalid_defs) / sizeof(invalid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        for (size_t j = 0; j < sizeof(extra_defs) / sizeof(extra_defs[0]); j++)
+        {
+            RR_SHARED_PTR<ServiceDefinition> d2 = RR_MAKE_SHARED<ServiceDefinition>();
+            d2->FromString(extra_defs[j]);
+            defs.push_back(d2);
+        }
+        defs.push_back(def);
+        bool rejected = false;
+        try
+        {
+            def->FromString(std::string("service example.dupimport\n\nstdver 0.10\n\n") + invalid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }
+        catch (ServiceDefinitionVerifyException&)
+        {
+            rejected = true;
+        }
+        EXPECT_TRUE(rejected) << invalid_defs[i];
+    }
+}
+
+TEST(RobDef, DuplicateImportWarning)
+{
+    RR_SHARED_PTR<ServiceDefinition> imported = RR_MAKE_SHARED<ServiceDefinition>();
+    imported->FromString("service example.imported\n\nstdver 0.10\n\nstruct A\nfield int32 a\nend\n");
+    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+    def->FromString("service example.dupimport\n\nstdver 0.10\n\nimport example.imported\nimport "
+                    "example.imported\n\nstruct S\nfield example.imported.A a\nend\n");
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+    defs.push_back(imported);
+    defs.push_back(def);
+    std::vector<ServiceDefinitionParseException> warnings;
+    EXPECT_NO_THROW(VerifyServiceDefinitions(defs, warnings));
+    bool found = false;
+    for (size_t i = 0; i < warnings.size(); i++)
+    {
+        if (std::string(warnings[i].what()).find("more than once") != std::string::npos)
+            found = true;
+    }
+    EXPECT_TRUE(found);
+}
+
 TEST(RobDef, UsingAsMultipleBlanks)
 {
     RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();

@@ -5183,8 +5183,17 @@ ROBOTRACONTEUR_CORE_API void VerifyServiceDefinitions(const std::vector<RR_SHARE
         }
 
         std::vector<RR_SHARED_PTR<ServiceDefinition> > importeddefs;
+        std::set<std::string> import_names;
         BOOST_FOREACH (std::string& ee, e->Imports)
         {
+            // A repeated import is a warning and not an error: released service definitions contain them, and
+            // service definitions are verified when they are received from other nodes
+            if (!import_names.insert(ee).second)
+            {
+                warnings.push_back(ServiceDefinitionParseException(
+                    "Service definition \"" + e->Name + "\" imports \"" + ee + "\" more than once", e->ParseInfo));
+                continue;
+            }
             BOOST_FOREACH (const RR_SHARED_PTR<ServiceDefinition>& ee2, def)
             {
                 if (ee == ee2->Name)
@@ -5214,12 +5223,17 @@ ROBOTRACONTEUR_CORE_API void VerifyServiceDefinitions(const std::vector<RR_SHARE
                                  "Service definition standard version 0.9 or greater required for \"using\" keyword");
         }
 
+        std::set<std::string> using_qualified_names;
         BOOST_FOREACH (RR_SHARED_PTR<UsingDefinition>& ee, e->Using)
         {
             std::string name = ee->UnqualifiedName;
             if (names.count(name) != 0)
                 throw ServiceDefinitionVerifyException("Service definition \"" + e->Name +
                                                            "\" contains multiple high level names \"" + name + "\"",
+                                                       ee->ParseInfo);
+            if (!using_qualified_names.insert(ee->QualifiedName).second)
+                throw ServiceDefinitionVerifyException("Service definition \"" + e->Name + "\" aliases \"" +
+                                                           ee->QualifiedName + "\" more than once",
                                                        ee->ParseInfo);
             VerifyUsing(*ee, e, importeddefs);
             names.insert(name);
