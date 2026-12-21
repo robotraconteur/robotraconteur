@@ -6,6 +6,17 @@ import java.lang.ref.WeakReference;
 import java.util.HashMap;
 import java.util.Map;
 
+/**
+ * Subscription for information about detected services.
+ *
+ * <p>Created using {@link RobotRaconteurNode#subscribeServiceInfo2(String[], ServiceSubscriptionFilter)}.</p>
+ *
+ * <p>The {@code ServiceInfo2Subscription} class is used to track services with a specific service type as they are
+ * detected on the local network and when they are lost. The currently detected services can also be retrieved. The
+ * service information is returned using the {@link ServiceInfo2} structure.</p>
+ *
+ * <p>If connections to the detected services are also required, use {@link ServiceSubscription} instead.</p>
+ */
 public class ServiceInfo2Subscription
 {
     class WrappedServiceInfo2SubscriptionDirectorJava extends WrappedServiceInfo2SubscriptionDirector
@@ -80,6 +91,16 @@ public class ServiceInfo2Subscription
         subscription.setRRDirector(director, id);
     }
 
+    /**
+     * Returns a map of detected services.
+     *
+     * <p>The returned map contains the detected services as {@link ServiceInfo2}, keyed with
+     * {@link ServiceSubscriptionClientID}.</p>
+     *
+     * <p>This function does not block.</p>
+     *
+     * @return The detected services
+     */
     public Map<ServiceSubscriptionClientID, ServiceInfo2> getDetectedServiceInfo2()
     {
         HashMap<ServiceSubscriptionClientID, ServiceInfo2> o = new HashMap<ServiceSubscriptionClientID, ServiceInfo2>();
@@ -97,11 +118,23 @@ public class ServiceInfo2Subscription
         return o;
     }
 
+    /**
+     * Close the subscription.
+     *
+     * <p>Subscriptions are automatically closed when the node is shut down.</p>
+     */
     public void close()
     {
         _subscription.close();
     }
 
+    /**
+     * Add a listener that is invoked when a service is detected.
+     *
+     * <p>The listener receives the subscription, the client ID, and the service information.</p>
+     *
+     * @param listener The listener to add
+     */
     public void addServiceDetectedListener(
         Action3<ServiceInfo2Subscription, ServiceSubscriptionClientID, ServiceInfo2> listener)
     {
@@ -111,6 +144,11 @@ public class ServiceInfo2Subscription
         }
     }
 
+    /**
+     * Remove a listener previously added with {@link #addServiceDetectedListener(Action3)}.
+     *
+     * @param listener The listener to remove
+     */
     public void removeServiceDetectedListener(
         Action3<ServiceInfo2Subscription, ServiceSubscriptionClientID, ServiceInfo2> listener)
     {
@@ -120,6 +158,13 @@ public class ServiceInfo2Subscription
         }
     }
 
+    /**
+     * Add a listener that is invoked when a service is lost.
+     *
+     * <p>The listener receives the subscription, the client ID, and the service information.</p>
+     *
+     * @param listener The listener to add
+     */
     public void addServiceLostListener(
         Action3<ServiceInfo2Subscription, ServiceSubscriptionClientID, ServiceInfo2> listener)
     {
@@ -129,6 +174,11 @@ public class ServiceInfo2Subscription
         }
     }
 
+    /**
+     * Remove a listener previously added with {@link #addServiceLostListener(Action3)}.
+     *
+     * @param listener The listener to remove
+     */
     public void removeServiceLostListener(
         Action3<ServiceInfo2Subscription, ServiceSubscriptionClientID, ServiceInfo2> listener)
     {

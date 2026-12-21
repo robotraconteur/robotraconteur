@@ -2170,6 +2170,8 @@ void WireSubscriptionBase::SetOutValueAllBase(const RR_INTRUSIVE_PTR<RRValue>& v
 {
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(node, Subscription, -1, "", membername,
                                             "Setting out value to all connected wires");
+    // Sending encodes a MessageElement in place (string table), so each connection gets its own copy
+    RR_INTRUSIVE_PTR<MessageElement> val_element = RR_DYNAMIC_POINTER_CAST<MessageElement>(val);
     boost::mutex::scoped_lock lock(this_lock);
     BOOST_FOREACH (const RR_SHARED_PTR<detail::WireSubscription_connection>& c,
                    connections | boost::adaptors::map_values)
@@ -2179,7 +2181,14 @@ void WireSubscriptionBase::SetOutValueAllBase(const RR_INTRUSIVE_PTR<RRValue>& v
         {
             try
             {
-                c1->SetOutValueBase(val);
+                if (val_element)
+                {
+                    c1->SetOutValueBase(ShallowCopyMessageElement(val_element));
+                }
+                else
+                {
+                    c1->SetOutValueBase(val);
+                }
             }
             catch (std::exception& exp)
             {
@@ -2482,7 +2491,18 @@ void WireSubscription_connection::ClientConnected2(const RR_SHARED_PTR<WireConne
     {
         boost::mutex::scoped_lock lock(p->this_lock);
 
-        if (p->closed.data() || closed)
+        bool closed1 = p->closed.data();
+        if (!closed1)
+        {
+            boost::mutex::scoped_lock close_lock1(close_lock);
+            closed1 = closed;
+            // Store the connection in the same locked section as the closed check, so that a Close after it finds the
+            // connection and closes it
+            if (!closed1)
+                this->connection = connection;
+        }
+
+        if (closed1)
         {
             try
             {
@@ -2492,9 +2512,6 @@ void WireSubscription_connection::ClientConnected2(const RR_SHARED_PTR<WireConne
             {}
             return;
         }
-        // Store the connection in the same locked section as the closed check, so that a Close after it finds the
-        // connection and closes it
-        this->connection = connection;
     }
 
     connection->SetIgnoreInValue(p->ignore_in_value.data());
@@ -2524,6 +2541,11 @@ void WireSubscription_connection::WireValueChanged(const RR_SHARED_PTR<WireConne
                                                    const RR_INTRUSIVE_PTR<RRValue>& value, const TimeSpec& time)
 {
     RR_UNUSED(connection);
+    {
+        boost::mutex::scoped_lock close_lock1(close_lock);
+        if (closed)
+            return;
+    }
     RR_SHARED_PTR<WireSubscriptionBase> p = parent.lock();
     if (!p)
         return;
@@ -2542,8 +2564,6 @@ void WireSubscription_connection::SetOutValue(const RR_INTRUSIVE_PTR<RRValue>& v
 
 void WireSubscription_connection::RetryConnect()
 {
-    if (closed)
-        return;
     RR_SHARED_PTR<WireSubscriptionBase> p = parent.lock();
     if (!p)
         return;
@@ -2551,16 +2571,25 @@ void WireSubscription_connection::RetryConnect()
     if (!n)
         return;
 
-    if (retry_timer)
     {
-        // Already doing retry
-        return;
-    }
+        // Create and start the timer under close_lock, so that Close() either finds it and stops it or has already
+        // set closed
+        boost::mutex::scoped_lock close_lock1(close_lock);
+        if (closed)
+            return;
 
-    retry_timer = n->CreateTimer(
-        boost::posix_time::milliseconds(2500),
-        boost::bind(&WireSubscription_connection::RetryConnect1, shared_from_this(), RR_BOOST_PLACEHOLDERS(_1)), true);
-    retry_timer->Start();
+        if (retry_timer)
+        {
+            // Already doing retry
+            return;
+        }
+
+        retry_timer = n->CreateTimer(
+            boost::posix_time::milliseconds(2500),
+            boost::bind(&WireSubscription_connection::RetryConnect1, shared_from_this(), RR_BOOST_PLACEHOLDERS(_1)),
+            true);
+        retry_timer->Start();
+    }
 
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(node, Subscription, -1, "", p->membername,
                                             "ServiceSubscription starting wire connection retry timer");
@@ -2582,9 +2611,12 @@ void WireSubscription_connection::RetryConnect1(const TimerEvent& ev)
     RR_SHARED_PTR<RRObject> c = client.lock();
 
     boost::mutex::scoped_lock lock(p->this_lock);
-    retry_timer.reset();
-    if (closed)
-        return;
+    {
+        boost::mutex::scoped_lock close_lock1(close_lock);
+        retry_timer.reset();
+        if (closed)
+            return;
+    }
 
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(node, Subscription, -1, "", p->membername,
                                             "ServiceSubscription begin retry connect wire");
@@ -2607,11 +2639,19 @@ void WireSubscription_connection::RetryConnect1(const TimerEvent& ev)
 
 void WireSubscription_connection::Close()
 {
-    closed = true;
-    RR_SHARED_PTR<WireConnectionBase> c = connection.lock();
+    RR_SHARED_PTR<WireConnectionBase> c;
+    RR_SHARED_PTR<Timer> retry_timer1;
+    {
+        boost::mutex::scoped_lock close_lock1(close_lock);
+        closed = true;
+        // Leave connection set: other threads read it without close_lock. Nothing stores a new one once closed is
+        // set, and WireValueChanged() drops values that arrive after this.
+        c = connection.lock();
+        retry_timer1.swap(retry_timer);
+    }
+
     if (c)
     {
-        connection.reset();
         try
         {
             c->AsyncClose(&WireSubscriptionBase_emptyhandler, 5000);
@@ -2620,11 +2660,8 @@ void WireSubscription_connection::Close()
         {}
     }
 
-    RR_SHARED_PTR<Timer> retry_timer1 = retry_timer;
-    retry_timer.reset();
     if (retry_timer1)
     {
-
         retry_timer1->TryStop();
     }
 }
@@ -2813,6 +2850,8 @@ void PipeSubscriptionBase::AsyncSendPacketAllBase(const RR_INTRUSIVE_PTR<RRValue
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(node, Subscription, -1, "", membername,
                                             "Sending packet to all connected pipe endpoints");
 
+    // Sending encodes a MessageElement in place (string table), so each connection gets its own copy
+    RR_INTRUSIVE_PTR<MessageElement> packet_element = RR_DYNAMIC_POINTER_CAST<MessageElement>(packet);
     boost::mutex::scoped_lock lock(this_lock);
     BOOST_FOREACH (const RR_SHARED_PTR<detail::PipeSubscription_connection>& c,
                    connections | boost::adaptors::map_values)
@@ -2821,7 +2860,14 @@ void PipeSubscriptionBase::AsyncSendPacketAllBase(const RR_INTRUSIVE_PTR<RRValue
         {
             if (c->DoSendPacket())
             {
-                c->AsyncSendPacket(packet);
+                if (packet_element)
+                {
+                    c->AsyncSendPacket(ShallowCopyMessageElement(packet_element));
+                }
+                else
+                {
+                    c->AsyncSendPacket(packet);
+                }
             }
         }
         catch (std::exception& exp)
@@ -3074,7 +3120,18 @@ void PipeSubscription_connection::ClientConnected2(const RR_SHARED_PTR<PipeEndpo
     {
         boost::mutex::scoped_lock lock(p->this_lock);
 
-        if (p->closed.data() || closed)
+        bool closed1 = p->closed.data();
+        if (!closed1)
+        {
+            boost::mutex::scoped_lock close_lock1(close_lock);
+            closed1 = closed;
+            // Store the connection in the same locked section as the closed check, so that a Close after it finds the
+            // connection and closes it
+            if (!closed1)
+                this->connection = connection;
+        }
+
+        if (closed1)
         {
             try
             {
@@ -3084,9 +3141,6 @@ void PipeSubscription_connection::ClientConnected2(const RR_SHARED_PTR<PipeEndpo
             {}
             return;
         }
-        // Store the connection in the same locked section as the closed check, so that a Close after it finds the
-        // connection and closes it
-        this->connection = connection;
     }
 
     connection->SetIgnoreReceived(p->ignore_incoming_packets.data());
@@ -3208,8 +3262,6 @@ void PipeSubscription_connection::pipe_packet_send_handler(RR_WEAK_PTR<PipeSubsc
 
 void PipeSubscription_connection::RetryConnect()
 {
-    if (closed)
-        return;
     RR_SHARED_PTR<PipeSubscriptionBase> p = parent.lock();
     if (!p)
         return;
@@ -3217,16 +3269,25 @@ void PipeSubscription_connection::RetryConnect()
     if (!n)
         return;
 
-    if (retry_timer)
     {
-        // Already doing retry
-        return;
-    }
+        // Create and start the timer under close_lock, so that Close() either finds it and stops it or has already
+        // set closed
+        boost::mutex::scoped_lock close_lock1(close_lock);
+        if (closed)
+            return;
 
-    retry_timer = n->CreateTimer(
-        boost::posix_time::milliseconds(2500),
-        boost::bind(&PipeSubscription_connection::RetryConnect1, shared_from_this(), RR_BOOST_PLACEHOLDERS(_1)), true);
-    retry_timer->Start();
+        if (retry_timer)
+        {
+            // Already doing retry
+            return;
+        }
+
+        retry_timer = n->CreateTimer(
+            boost::posix_time::milliseconds(2500),
+            boost::bind(&PipeSubscription_connection::RetryConnect1, shared_from_this(), RR_BOOST_PLACEHOLDERS(_1)),
+            true);
+        retry_timer->Start();
+    }
 
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(node, Subscription, -1, "", p->membername,
                                             "ServiceSubscription starting pipe connection retry timer");
@@ -3248,9 +3309,12 @@ void PipeSubscription_connection::RetryConnect1(const TimerEvent& ev)
     RR_SHARED_PTR<RRObject> c = client.lock();
 
     boost::mutex::scoped_lock lock(p->this_lock);
-    retry_timer.reset();
-    if (closed)
-        return;
+    {
+        boost::mutex::scoped_lock close_lock1(close_lock);
+        retry_timer.reset();
+        if (closed)
+            return;
+    }
 
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(node, Subscription, -1, "", p->membername,
                                             "ServiceSubscription begin retry connect pipe");
@@ -3273,11 +3337,19 @@ void PipeSubscription_connection::RetryConnect1(const TimerEvent& ev)
 
 void PipeSubscription_connection::Close()
 {
-    closed = true;
-    RR_SHARED_PTR<PipeEndpointBase> c = connection.lock();
+    RR_SHARED_PTR<PipeEndpointBase> c;
+    RR_SHARED_PTR<Timer> retry_timer1;
+    {
+        boost::mutex::scoped_lock close_lock1(close_lock);
+        closed = true;
+        // Leave connection set: other threads read it without close_lock. Nothing stores a new one once closed is
+        // set.
+        c = connection.lock();
+        retry_timer1.swap(retry_timer);
+    }
+
     if (c)
     {
-        connection.reset();
         try
         {
             c->AsyncClose(&WireSubscriptionBase_emptyhandler, 5000);
@@ -3286,8 +3358,6 @@ void PipeSubscription_connection::Close()
         {}
     }
 
-    RR_SHARED_PTR<Timer> retry_timer1 = retry_timer;
-    retry_timer.reset();
     if (retry_timer1)
     {
         retry_timer1->TryStop();

@@ -1,4 +1,4 @@
-function rrdisconnect(obj)
+function disconnect(obj)
 %disconnect Disconnect a client
 %
 %    See also RobotRaconteur.DisconnectService

@@ -771,13 +771,8 @@ class testroot_impl(object):
             return self._o6, "com.robotraconteur.testing.TestService2.subobj"
 
     def o6_op(self, op):
-        try:
-            # print "op " + ServerContext.GetCurrentServicePath() + ".o6"
-            RR.ServerContext.GetCurrentServerContext().ReleaseServicePath(
-                RR.ServerContext.GetCurrentServicePath() + ".o6")
-        except:
-            traceback.print_exc()
-
+        # Replace the object before releasing the path, as the C++ test service does: a request that resolves o6
+        # between the release and the replacement would cache the old object again
         if (op == 0):
             self._o6 = sub1_impl()
         elif (op == 1):
@@ -786,6 +781,12 @@ class testroot_impl(object):
             self._o6 = subobj_impl()
         else:
             assert False, "Unknown op number"
+
+        try:
+            RR.ServerContext.GetCurrentServerContext().ReleaseServicePath(
+                RR.ServerContext.GetCurrentServicePath() + ".o6")
+        except:
+            traceback.print_exc()
 
     # pipes
     @property

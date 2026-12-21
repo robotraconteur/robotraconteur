@@ -149,7 +149,9 @@ class HardwareTransport_discovery
         if (timeout >= 0)
         {
             op->timer->expires_from_now(boost::posix_time::milliseconds(timeout));
-            RobotRaconteurNode::asio_async_wait(node, op->timer,
+            // The last discovery source cancels this timer under op->this_lock on a pool thread, so Shutdown() must
+            // take it too
+            RobotRaconteurNode::asio_async_wait(node, op->timer, op->this_lock,
                                                 boost::bind(&HardwareTransport_discovery::GetAll2,
                                                             this->shared_from_this(), boost::asio::placeholders::error,
                                                             op));

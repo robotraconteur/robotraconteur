@@ -73,6 +73,7 @@ if(NOT RR_NET_BUILD_NATIVE_ONLY)
     rrconfiguretest(test_net_loopback "${RR_NET_TEST_CMD}" "test_prog" ARGS "${RR_NET_TEST_CMD_ARGS} loopback")
     rrconfiguretest(test_net_loopback2 "${RR_NET_TEST_CMD}" "test_prog" ARGS "${RR_NET_TEST_CMD_ARGS} loopback2")
     rrconfiguretest(test_net_loopback3 "${RR_NET_TEST_CMD}" "test_prog" ARGS "${RR_NET_TEST_CMD_ARGS} loopback3")
+    rrconfiguretest(test_net_managed "${RR_NET_TEST_CMD}" "test_prog" ARGS "${RR_NET_TEST_CMD_ARGS} managed")
     rrconfiguretest(test_net_messageelement_scalar "${RR_NET_TEST_CMD}" "test_prog" ARGS
                     "${RR_NET_TEST_CMD_ARGS} messageelement_scalar")
 
@@ -126,6 +127,8 @@ rrconfiguretest(test_net_varvalue_bool_complex "${RR_NET_TEST_CMD}" "test_prog" 
                 "${RR_NET_TEST_CMD_ARGS} varvalue_bool_complex")
 
 rrconfiguretest(test_net_version_equals "${RR_NET_TEST_CMD}" "test_prog" ARGS "${RR_NET_TEST_CMD_ARGS} version_equals")
+
+rrconfiguretest(test_net_json "${RR_NET_TEST_CMD}" "test_prog" ARGS "${RR_NET_TEST_CMD_ARGS} json")
 
 rrconfiguretest(test_net_custom_authenticator "${RR_NET_TEST_CMD}" "test_prog" ARGS
                 "${RR_NET_TEST_CMD_ARGS} custom_authenticator")

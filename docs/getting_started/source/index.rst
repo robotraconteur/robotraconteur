@@ -47,5 +47,6 @@ an up-to-date directory of available documentation.
    Robot Raconteur C++ <https://robotraconteur.github.io/robotraconteur/doc/core/latest/cpp>
    Robot Raconteur Python <https://robotraconteur.github.io/robotraconteur/doc/core/latest/python>
    Robot Raconteur C# <https://robotraconteur.github.io/robotraconteur/doc/core/latest/net>
+   Robot Raconteur MATLAB <https://robotraconteur.github.io/robotraconteur/doc/core/latest/matlab>
    Standard Service Definitions <https://github.com/robotraconteur/robotraconteur_standard_robdef>
    Robot Raconteur Wiki <https://github.com/robotraconteur/robotraconteur/wiki>

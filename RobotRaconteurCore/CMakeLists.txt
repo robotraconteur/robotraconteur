@@ -110,7 +110,10 @@ set(RobotRaconteurCore_src
     src/Logging.cpp
     src/IntraTransport.cpp
     src/BroadcastDownsampler.cpp
-    src/NodeDirectories.cpp)
+    src/NodeDirectories.cpp
+    src/JsonParser.cpp
+    src/JsonParser_private.h
+    src/JsonCodec.cpp)
 
 set(RobotRaconteurCore_header
     include/RobotRaconteur/ASIOStreamBaseTransport.h
@@ -153,7 +156,8 @@ set(RobotRaconteurCore_header
     include/RobotRaconteur/IntraTransport.h
     include/RobotRaconteur/Tap.h
     include/RobotRaconteur/BroadcastDownsampler.h
-    include/RobotRaconteur/NodeDirectories.h)
+    include/RobotRaconteur/NodeDirectories.h
+    include/RobotRaconteur/Json.h)
 
 if(NOT EMSCRIPTEN)
     set(RobotRaconteurCore_src
@@ -179,6 +183,16 @@ else()
 
     set(RobotRaconteurCore_header ${RobotRaconteurCore_header} include/RobotRaconteur/RobotRaconteurEmscripten.h
                                   include/RobotRaconteur/BrowserWebSocketTransport.h)
+endif()
+
+option(RobotRaconteur_USE_MANAGED_TRANSPORT "Build the ManagedTransport broker member transport" ON)
+if(EMSCRIPTEN)
+    set(RobotRaconteur_USE_MANAGED_TRANSPORT OFF)
+endif()
+
+if(RobotRaconteur_USE_MANAGED_TRANSPORT)
+    set(RobotRaconteurCore_src ${RobotRaconteurCore_src} src/ManagedTransport.cpp src/ManagedTransport_private.h)
+    set(RobotRaconteurCore_header ${RobotRaconteurCore_header} include/RobotRaconteur/ManagedTransport.h)
 endif()
 
 if(WIN32)
@@ -414,6 +428,10 @@ if(NOT ROBOTRACONTEUR_USE_CXX11)
     target_compile_definitions(RobotRaconteurCore PUBLIC ROBOTRACONTEUR_NO_CXX11)
 endif()
 
+if(NOT RobotRaconteur_USE_MANAGED_TRANSPORT)
+    target_compile_definitions(RobotRaconteurCore PUBLIC ROBOTRACONTEUR_NO_MANAGED_TRANSPORT)
+endif()
+
 target_include_directories(
     RobotRaconteurCore PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/>
                               $<INSTALL_INTERFACE:include/> # <prefix>/include/
@@ -422,6 +440,9 @@ target_include_directories(
 if(${CMAKE_VERSION} VERSION_GREATER "3.16.0")
     target_precompile_headers(RobotRaconteurCore PRIVATE ${RobotRaconteurCore_header})
     set_source_files_properties(src/LocalTransport.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS TRUE)
+    if(RobotRaconteur_USE_MANAGED_TRANSPORT)
+        set_source_files_properties(src/ManagedTransport.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS TRUE)
+    endif()
     set_source_files_properties(src/Tap.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS TRUE)
 endif()
 

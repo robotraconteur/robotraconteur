@@ -2017,8 +2017,11 @@ void ASIOStreamBaseTransport::BeginCheckStreamCapability(
 
         CheckStreamCapability_timer = RR_SHARED_PTR<boost::asio::deadline_timer>(
             new boost::asio::deadline_timer(_io_context, boost::posix_time::milliseconds(10000)));
-        RR_WEAK_PTR<ASIOStreamBaseTransport> t = RR_STATIC_POINTER_CAST<ASIOStreamBaseTransport>(shared_from_this());
-        RobotRaconteurNode::asio_async_wait(node, CheckStreamCapability_timer,
+        // The response, the send failure and Close() cancel this timer under CheckStreamCapability_lock on other
+        // threads, so Shutdown() must take it too. Bind a shared_ptr, which the callback receives as a weak_ptr: the
+        // pending wait then keeps CheckStreamCapability_lock alive for the shutdown listener.
+        RR_SHARED_PTR<ASIOStreamBaseTransport> t = RR_STATIC_POINTER_CAST<ASIOStreamBaseTransport>(shared_from_this());
+        RobotRaconteurNode::asio_async_wait(node, CheckStreamCapability_timer, CheckStreamCapability_lock,
                                             boost::bind(&ASIOStreamBaseTransport::CheckStreamCapability_timercallback,
                                                         t, boost::asio::placeholders::error));
 
@@ -2302,9 +2305,12 @@ void ASIOStreamBaseTransport::BeginStreamOp(
 
         streamop_timer = RR_SHARED_PTR<boost::asio::deadline_timer>(
             new boost::asio::deadline_timer(_io_context, boost::posix_time::milliseconds(10000)));
-        RR_WEAK_PTR<ASIOStreamBaseTransport> t = RR_STATIC_POINTER_CAST<ASIOStreamBaseTransport>(shared_from_this());
+        // The response, the send failure and Close() cancel this timer under streamop_lock on other threads, so
+        // Shutdown() must take it too. Bind a shared_ptr, which the callback receives as a weak_ptr: the pending wait
+        // then keeps streamop_lock alive for the shutdown listener.
+        RR_SHARED_PTR<ASIOStreamBaseTransport> t = RR_STATIC_POINTER_CAST<ASIOStreamBaseTransport>(shared_from_this());
         RobotRaconteurNode::asio_async_wait(
-            node, streamop_timer,
+            node, streamop_timer, streamop_lock,
             boost::bind(&ASIOStreamBaseTransport::StreamOp_timercallback, t, boost::asio::placeholders::error));
 
         streamop_waiting = true;

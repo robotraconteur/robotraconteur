@@ -20,6 +20,7 @@ set(${CMAKE_CURRENT_LIST_DIR}/Java_SWIG_sources
     ${CMAKE_CURRENT_LIST_DIR}/DiscoveryJava.i
     ${CMAKE_CURRENT_LIST_DIR}/HardwareTransportJava.i
     ${CMAKE_CURRENT_LIST_DIR}/JavaExceptionTypemaps.i
+    ${CMAKE_CURRENT_LIST_DIR}/JavaStringTypemaps.i
     ${CMAKE_CURRENT_LIST_DIR}/JavaTypemaps.i
     ${CMAKE_CURRENT_LIST_DIR}/MessageJava.i
     ${CMAKE_CURRENT_LIST_DIR}/NodeIDjava.i

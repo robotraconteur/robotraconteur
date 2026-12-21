@@ -435,6 +435,30 @@ TEST(RobotRaconteurMisc, WallTimerRestartFromOtherThread)
     node->Shutdown();
 }
 
+namespace
+{
+void WallTimerShutdownRace_handler(const TimerEvent& /*ev*/) {}
+} // namespace
+
+TEST(RobotRaconteurMisc, WallTimerShutdownWhileRunning)
+{
+    // Shutdown() cancels running timers from the calling thread while pool threads re-arm them in the timer handler.
+    // Run under ThreadSanitizer to check the two are serialized
+    for (int i = 0; i < 20; i++)
+    {
+        RR_SHARED_PTR<RobotRaconteurNode> node = RR_MAKE_SHARED<RobotRaconteurNode>();
+        node->Init();
+        std::vector<RR_SHARED_PTR<Timer> > timers;
+        for (int j = 0; j < 8; j++)
+        {
+            timers.push_back(node->CreateTimer(boost::posix_time::microseconds(50), &WallTimerShutdownRace_handler));
+            timers.back()->Start();
+        }
+        boost::this_thread::sleep(boost::posix_time::milliseconds(5));
+        node->Shutdown();
+    }
+}
+
 TEST(RobotRaconteurMisc, ParseConnectionURLTcpNoPath)
 {
     EXPECT_THROW(ParseConnectionURL("tcp://localhost:1234"), ConnectionException);

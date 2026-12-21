@@ -85,6 +85,7 @@ RobotRaconteur::RobotRaconteurNode::s()->SetThreadPoolFactory(RR_MAKE_SHARED<Rob
 #endif
 #ifndef ROBOTRACONTEUR_NO_LOCAL_TRANSPORT
 %include "LocalTransportPython.i"
+%include "ManagedTransportPython.i"
 #endif
 #ifndef ROBOTRACONTEUR_NO_HARDWARE_TRANSPORT
 %include "HardwareTransportPython.i"
@@ -119,6 +120,7 @@ RobotRaconteur::RobotRaconteurNode::s()->SetThreadPoolFactory(RR_MAKE_SHARED<Rob
 
 %include "NodeDirectories.i"
 %include "RobotRaconteurNodePython.i"
+%include "Json.i"
 
 %include "PythonTypeSupport.i"
 
@@ -136,6 +138,17 @@ public:
 	static void Start();
 	static void Stop();
 	static bool IsRunning();
+};
+
+// AddObject() takes a reference to the object, so it must keep the GIL. nothreadallow is set per function: %nothread
+// would change how SWIG emits the director upcalls of the whole module (see Json.i)
+%feature("nothreadallow") PythonObjectHeap::AddObject;
+%feature("nothreadallow") PythonObjectHeap::GetObjectCount;
+class PythonObjectHeap
+{
+public:
+	static int32_t AddObject(PyObject* obj);
+	static int32_t GetObjectCount();
 };
 
 }
@@ -167,4 +180,14 @@ def RobotRaconteur_cleanup():
     RRNativeDirectorSupport.Stop()
 
 RRNativeDirectorSupport.Start()
+
+def _AddDirectorToObjectHeap(director):
+    """
+    Hand a director to the native side, and return the id to pass with it (or to set as its objectheapid). The
+    native side then owns the native director, and the object heap keeps the Python object alive until
+    ReleaseDirector() releases both. Use this instead of __disown__(), whose SWIG wrapper releases the GIL and then
+    increments the reference count, racing any other thread that uses the object.
+    """
+    director.thisown = False
+    return PythonObjectHeap.AddObject(director)
 %}

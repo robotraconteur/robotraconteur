@@ -722,15 +722,16 @@ void WireClientBase::AsyncConnect_internal(
 
     {
         boost::mutex::scoped_lock lock(connection_lock);
+        // Check outside the try: its catch resets the connection, which would drop the live one
+        if (connection != 0)
+        {
+            ROBOTRACONTEUR_LOG_DEBUG_COMPONENT_PATH(node, Member, endpoint, service_path, m_MemberName,
+                                                    "Wire already connected");
+            throw InvalidOperationException("Already connected");
+        }
+
         try
         {
-            if (connection != 0)
-            {
-                ROBOTRACONTEUR_LOG_DEBUG_COMPONENT_PATH(node, Member, endpoint, service_path, m_MemberName,
-                                                        "Wire already connected");
-                throw InvalidOperationException("Already connected");
-            }
-
             RR_INTRUSIVE_PTR<MessageEntry> m = CreateMessageEntry(MessageEntryType_WireConnectReq, GetMemberName());
             GetStub()->AsyncProcessRequest(m,
                                            boost::bind(&WireClientBase::AsyncConnect_internal1,
@@ -1367,7 +1368,15 @@ void WireBroadcasterBase::ConnectionConnectedBase(const RR_SHARED_PTR<WireConnec
     if (out_value_valid &&
         !detail::WireConnectionBase_IsValueExpired(node, out_value_lasttime_local, out_value_lifespan))
     {
-        ep->SetOutValueBase(out_value);
+        if (!copy_element)
+        {
+            ep->SetOutValueBase(out_value);
+        }
+        else
+        {
+            // Sending encodes the element in place (string table), so send a copy and keep out_value intact
+            ep->SetOutValueBase(ShallowCopyMessageElement(rr_cast<MessageElement>(out_value)));
+        }
     }
 
     connected_wires.push_back(c);

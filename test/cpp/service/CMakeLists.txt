@@ -50,6 +50,10 @@ rr_service_test_add_test(service2 SRC service_test2.cpp ${RR_THUNK_SRCS})
 
 rr_service_test_add_test(service3 SRC service_test3.cpp ${RR_THUNK_SRCS})
 
+rr_service_test_add_test(json_codec_interop SRC json_codec_interop_test.cpp)
+target_compile_definitions(robotraconteur_test_json_codec_interop
+                           PRIVATE ROBOTRACONTEUR_TEST_JSON_OUT_DIR="${CMAKE_BINARY_DIR}/test/json_out")
+
 rr_service_test_add_test(special_request_single_entry SRC special_request_single_entry_test.cpp)
 
 rr_service_test_add_test(node_setup_connect_during_setup SRC node_setup_connect_during_setup_test.cpp)
@@ -63,6 +67,8 @@ rr_service_test_add_test(services_lock_callback SRC services_lock_callback_test.
 rr_service_test_add_test(subscription_retry_after_giveup SRC subscription_retry_after_giveup_test.cpp)
 
 rr_service_test_add_test(client_logout_user SRC client_logout_user_test.cpp)
+
+rr_service_test_add_test(server_endpoint_remote_node SRC server_endpoint_remote_node_test.cpp)
 
 rr_service_test_add_test(subscription_manager_duplicate SRC subscription_manager_duplicate_test.cpp)
 
@@ -133,3 +139,13 @@ rr_service_test_add_lib(
     SRC
     test_server_lib.cpp
     service_test_utils.cpp)
+
+# The managed transport test and its test broker need C++11
+get_target_property(RR_MANAGED_TEST_CORE_DEFS RobotRaconteurCore INTERFACE_COMPILE_DEFINITIONS)
+string(FIND "${RR_MANAGED_TEST_CORE_DEFS}" "ROBOTRACONTEUR_NO_CXX11" RR_MANAGED_TEST_NO_CXX11)
+if(NOT WIN32
+   AND NOT EMSCRIPTEN
+   AND RobotRaconteur_USE_MANAGED_TRANSPORT
+   AND RR_MANAGED_TEST_NO_CXX11 EQUAL -1)
+    rr_service_test_add_test(managed_transport SRC managed_transport_test.cpp)
+endif()

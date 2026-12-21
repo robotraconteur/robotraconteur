@@ -549,7 +549,8 @@ void RobotRaconteurNode_connector::connect2(const RR_SHARED_PTR<std::vector<std:
                     new boost::asio::deadline_timer(node1->GetThreadPool()->get_io_context()));
             }
             connect_backoff_timer->expires_from_now(boost::posix_time::milliseconds(15));
-            RobotRaconteurNode::asio_async_wait(node, connect_backoff_timer,
+            // connect2() re-arms this timer on a pool thread, so Shutdown() must take connect_timer_lock to cancel it
+            RobotRaconteurNode::asio_async_wait(node, connect_backoff_timer, connect_timer_lock,
                                                 boost::bind(&RobotRaconteurNode_connector::connect2, shared_from_this(),
                                                             urls, main_key, boost::asio::placeholders::error));
 

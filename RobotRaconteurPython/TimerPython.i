@@ -21,8 +21,7 @@ namespace RobotRaconteur
 		else:
 			node=RobotRaconteurNode.s
 
-		this = _RobotRaconteurPython.new_WallTimer(args[0],oneshot,node,director,0)
-		director.__disown__()
+		this = _RobotRaconteurPython.new_WallTimer(args[0],oneshot,node,director,_AddDirectorToObjectHeap(director))
 		try: self.this.append(this)
 		except: self.this = this
 %}

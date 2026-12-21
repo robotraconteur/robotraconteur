@@ -1,16 +1,25 @@
 package com.robotraconteur;
 
 /**
- Helper class for working with RobotRaconteurException
-*/
+ * Utility functions for converting between Java exceptions and Robot Raconteur errors.
+ *
+ * <p>Used internally to serialize exceptions into message entries and to convert received errors into the
+ * corresponding Java exception classes. Most users will not need to use this class directly.</p>
+ */
 public class RobotRaconteurExceptionUtil
 {
 	/**
-	 Populates an entry with an exception
-
-	 @param exception The exception to serialize
-	 @param entry The entry to populate
-	*/
+	 * Populate a message entry with an exception.
+	 *
+	 * <p>Sets the error code of the entry and adds the {@code errorname} and {@code errorstring} elements. For a
+	 * {@link RobotRaconteurException}, the error code and error name of the exception are used, and the
+	 * {@code errorsubname} and {@code errorparam} elements are added if set. Other exceptions are mapped to the
+	 * matching error code, or sent as {@code MessageErrorType_RemoteError} with the Java class as the error
+	 * name.</p>
+	 *
+	 * @param exception The exception to serialize
+	 * @param entry The entry to populate
+	 */
 	public static void exceptionToMessageEntry(Exception exception, MessageEntry entry)
 	{
 		String message=exception.getMessage();
@@ -84,17 +93,31 @@ public class RobotRaconteurExceptionUtil
 		return errorInfoToException(new HandlerErrorInfo(error_info_ptr,false));
 	}
 
+	/**
+	 * Convert a {@link HandlerErrorInfo} to the corresponding exception.
+	 *
+	 * @param error_info The error information
+	 * @return The populated exception
+	 */
 	public static RuntimeException errorInfoToException(HandlerErrorInfo error_info)
 	{
 		return errorCodeToException(MessageErrorType.swigToEnum((int)error_info.getError_code()), error_info.getErrorname(), error_info.getErrormessage(), error_info.getErrorsubname(), error_info.getParam_());
 	}
 
 	/**
-	 Converts a MessageEntry containing an error to the correct exception
-
-	 @param entry The entry containing an error
-	 @return An populated exception
-	*/
+	 * Convert an error code and error information to the corresponding exception.
+	 *
+	 * <p>Returns the exception class that matches {@code errorcode}. For {@code MessageErrorType_RemoteError}, the
+	 * node is used to find a user defined exception type matching {@code errorname}, falling back to
+	 * {@link RobotRaconteurRemoteException}.</p>
+	 *
+	 * @param errorcode The error code
+	 * @param errorname The error type name
+	 * @param errorstring The error message
+	 * @param errorsubname The optional error sub name, or {@code null} or empty
+	 * @param param_ The optional error parameter, or {@code null}. The element is released by this function.
+	 * @return The populated exception
+	 */
 	public static RuntimeException errorCodeToException(MessageErrorType errorcode, String errorname, String errorstring, String errorsubname, MessageElement param_)
 	{
 		if (errorsubname == "")

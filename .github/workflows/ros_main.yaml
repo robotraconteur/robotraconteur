@@ -63,5 +63,7 @@ jobs:
         OS_CODE_NAME: ${{ matrix.config.OS_CODE_NAME }}
         ROS_REPO: main
         PRERELEASE: true
+        # industrial_ci defaults to ros:noetic-ros-core here, and the Noetic snapshot apt repo now returns 403
+        DOCKER_IMAGE: ros:${{ matrix.config.ROS_DISTRO }}-ros-core
         CMAKE_ARGS: -DPYTHON3_EXECUTABLE=/usr/bin/python3
         ROSDEP_SKIP_KEYS: python3-setuptools

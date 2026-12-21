@@ -82,11 +82,11 @@ Java uses `args` (type `String[]`) from the program main function to pass to the
 
 Client:
 
-    ClientNodeSetup node_setup = ClientNodeSetup(args);
+    ClientNodeSetup node_setup = new ClientNodeSetup(args);
 
 Server:
 
-    ServerNodeSetup node_setup = ServerNodeSetup([node_name], [tcp_port], args);
+    ServerNodeSetup node_setup = new ServerNodeSetup([node_name], [tcp_port], args);
 
 ### Python
 

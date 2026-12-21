@@ -16,7 +16,7 @@ function c=RobotRaconteurServiceSubscription(objecttype,stubid)
 %    retrieved using the GetDefaultClient() function. If the user wants to claim a client, the ClaimClient() and ReleaseClient()
 %    functions will be used. Claimed clients will no longer have their lifecycle managed by the subscription.
 %
-%    Subscriptions can be used to create \"pipe\" and \"wire\" subscriptions. These member subscriptions aggregate
+%    Subscriptions can be used to create "pipe" and "wire" subscriptions. These member subscriptions aggregate
 %    the packets and values being received from all services. They can also act as a "reverse broadcaster" to
 %    send packets and values to all services that are actively connected. See RobotRaconteurPipeSubscription and
 %    RobotRaconteurWireSubscription.
@@ -30,11 +30,11 @@ function c=RobotRaconteurServiceSubscription(objecttype,stubid)
 %                                                         The wire_name is the name of the wire member in the object.
 %                                                         The service_path is optional and by default is the root object.
 %    service_sub.SubscribePipe(pipe_name, service_path) - Subscribe to a pipe, returning a RobotRaconteurPipeSubscription.
-%                                                         The pipe_name is the name of the wire member in the object.
+%                                                         The pipe_name is the name of the pipe member in the object.
 %                                                         The service_path is optional and by default is the root object.
 %    service_sub.SubscribeSubObject(service_path)       - Subscribe to a sub object based on service path, returning a
 %                                                         RobotRaconteurSubObjectSubscription.
-%    service_sub.ClaimClient(client_obj) - Claim a client returned by GetConnectedClients() or GetDefaultObject(). The claimed
+%    service_sub.ClaimClient(client_obj) - Claim a client returned by GetConnectedClients() or GetDefaultClient(). The claimed
 %                                          client will no longer have its lifecycle managed by the subscription.
 %    service_sub.ReleaseClient(client_obj) - Release a client previously claimed using ClaimClient()
 %    service_sub.GetDefaultClient() - Get the "default client", which is the "first" client that is currently connected. In practice
@@ -47,7 +47,7 @@ function c=RobotRaconteurServiceSubscription(objecttype,stubid)
 %                                             to diagnose subscriptions that are not able to form client connections.
 %
 %
-%    See also RobotRaconteur.SubscribeService, RobotRaconteur.SubscribeServiceByType, RobotRaconteurServiceSubscription,
+%    See also RobotRaconteur.SubscribeService, RobotRaconteur.SubscribeServiceByType,
 %        RobotRaconteurWireSubscription, RobotRaconteurPipeSubscription, RobotRaconteurSubObjectSubscription
 
 c=struct;

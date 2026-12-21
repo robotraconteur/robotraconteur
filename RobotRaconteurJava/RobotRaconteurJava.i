@@ -72,9 +72,11 @@
 %ignore "RR_TIMEOUT_INFINITE";
 %ignore "RR_VALUE_LIFESPAN_INFINITE";
 
+%include "JavaDocstrings.i"
 %include "RobotRaconteurConstants.i"
 
 %include "JavaTypemaps.i"
+%include "JavaStringTypemaps.i"
 %include "JavaExceptionTypemaps.i"
 
 //%rename ToString toString;
@@ -115,6 +117,7 @@
 %include "Transport.i"
 %include "TcpTransportJava.i"
 %include "LocalTransport.i"
+%include "ManagedTransportJava.i"
 %include "HardwareTransportJava.i"
 %include "IntraTransport.i"
 
@@ -195,6 +198,7 @@ class RRNativeObjectHeapSupport
 %include "NodeDirectories.i";
 
 %include "RobotRaconteurJavaNode.i";
+%include "Json.i"
 
 
 //%include "Android.i"

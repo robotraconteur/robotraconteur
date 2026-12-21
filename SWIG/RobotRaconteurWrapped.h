@@ -204,6 +204,26 @@ class RRNativeDirectorSupport
     }
 };
 
+// Keeps Python directors alive while the native side holds them, as RRObjectHeap does for Java and .NET. Python
+// clears the director's thisown, so the native side owns the native director, and passes the id from AddObject()
+// with it (or sets its objectheapid). ReleaseDirector() deletes the native director, then calls DeleteObject() to
+// drop the heap's reference to the Python object. This replaces __disown__(), whose SWIG wrapper releases the GIL
+// and then increments the Python object's reference count, racing any other thread that uses the object.
+class PythonObjectHeap
+{
+  protected:
+    static boost::mutex objects_lock;
+    static std::map<int32_t, PyObject*> objects;
+    static int32_t objectcount;
+
+  public:
+    // Call with the GIL held. Returns the id, never 0.
+    static int32_t AddObject(PyObject* obj);
+    // Takes the GIL. Does nothing for an unknown id, or once the interpreter is shutting down.
+    static void DeleteObject(int32_t id);
+    static int32_t GetObjectCount();
+};
+
 #endif
 
 template <typename T>
@@ -214,12 +234,15 @@ void ReleaseDirector(T* ptr, int32_t id)
     {
         DIRECTOR_CALL2(DIRECTOR_DELETE(ptr));
     }
+
+    if (id != 0)
+        PythonObjectHeap::DeleteObject(id);
 #else
     DIRECTOR_CALL2(DIRECTOR_DELETE(ptr));
-#endif
 
     if (id != 0)
         RRNativeObjectHeapSupport::DeleteObject(id);
+#endif
 }
 
 class WrappedServiceFactory : public virtual RobotRaconteur::ServiceFactory

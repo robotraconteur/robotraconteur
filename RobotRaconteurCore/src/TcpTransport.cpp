@@ -226,7 +226,9 @@ void TcpConnector::Connect(
                     return;
 
                 connect_timer->expires_from_now(boost::posix_time::milliseconds(parent->GetDefaultConnectTimeout()));
-                RobotRaconteurNode::asio_async_wait(node, connect_timer,
+                // TransportClosed() and the connected path cancel this timer under this_lock, so Shutdown() must
+                // take it too
+                RobotRaconteurNode::asio_async_wait(node, connect_timer, this_lock,
                                                     boost::bind(&TcpConnector::connect_timer_callback,
                                                                 shared_from_this(), boost::asio::placeholders::error));
             }
@@ -460,8 +462,10 @@ void TcpConnector::connect3(const RR_SHARED_PTR<std::list<boost::asio::ip::tcp::
 
     if (!candidate_endpoints->empty())
     {
+        // connect3() re-arms this timer on a pool thread, so Shutdown() must take this_lock to cancel it
+        boost::mutex::scoped_lock lock(this_lock);
         backoff_timer->expires_from_now(boost::posix_time::milliseconds(5));
-        RobotRaconteurNode::asio_async_wait(node, backoff_timer,
+        RobotRaconteurNode::asio_async_wait(node, backoff_timer, this_lock,
                                             boost::bind(&TcpConnector::connect3, shared_from_this(),
                                                         candidate_endpoints, key, boost::asio::placeholders::error));
         return;
@@ -1171,7 +1175,8 @@ void TcpAcceptor::AcceptSocket(
         accept_timer.reset(new boost::asio::deadline_timer(parent->GetNode()->GetThreadPool()->get_io_context()));
         // NOLINTEND(cppcoreguidelines-owning-memory)
         accept_timer->expires_from_now(boost::posix_time::milliseconds(parent->GetDefaultReceiveTimeout()));
-        RobotRaconteurNode::asio_async_wait(node, accept_timer,
+        // AcceptSocketDone() cancels the timer under accept_timer_lock, so node shutdown must take it too
+        RobotRaconteurNode::asio_async_wait(node, accept_timer, accept_timer_lock,
                                             boost::bind(&TcpAcceptor::AcceptSocketTimeout, shared_from_this(),
                                                         boost::asio::placeholders::error,
                                                         RR_WEAK_PTR<boost::asio::ip::tcp::socket>(socket)));
@@ -1197,8 +1202,11 @@ void TcpAcceptor::AcceptSocket(
 // class TcpWebSocketConnected
 
 static void TcpWebSocketConnector_handshake_timeout(
-    const boost::system::error_code& ec, const RR_WEAK_PTR<websocket_stream<boost::asio::ip::tcp::socket&> >& websocket)
+    const RR_SHARED_PTR<TcpWebSocketConnector>& connector, const boost::system::error_code& ec,
+    const RR_WEAK_PTR<websocket_stream<boost::asio::ip::tcp::socket&> >& websocket)
 {
+    // The bound connector keeps handshake_timer_lock alive for the node shutdown listener
+    RR_UNUSED(connector);
     if (ec)
         return;
     RR_SHARED_PTR<websocket_stream<boost::asio::ip::tcp::socket&> > websocket1 = websocket.lock();
@@ -1206,6 +1214,16 @@ static void TcpWebSocketConnector_handshake_timeout(
         return;
     // The pending handshake completes with an error and reports the failed connect
     websocket1->close();
+}
+
+void TcpWebSocketConnector::CancelHandshakeTimer()
+{
+    boost::mutex::scoped_lock lock(handshake_timer_lock);
+    if (handshake_timer)
+    {
+        boost::system::error_code ec;
+        handshake_timer->cancel(ec);
+    }
 }
 
 void TcpWebSocketConnector::Connect4(
@@ -1251,11 +1269,7 @@ void TcpWebSocketConnector::Connect3(
                                const RR_SHARED_PTR<RobotRaconteurException>&)>& handler)
 {
     RR_UNUSED(socket_closer);
-    if (handshake_timer)
-    {
-        boost::system::error_code ec1;
-        handshake_timer->cancel(ec1);
-    }
+    CancelHandshakeTimer();
     if (ec)
     {
         ROBOTRACONTEUR_LOG_INFO_COMPONENT(node, Transport, endpoint, "TcpTransport websocket handshake failed: " << ec);
@@ -1316,13 +1330,19 @@ void TcpWebSocketConnector::Connect2(
 
         ROBOTRACONTEUR_LOG_TRACE_COMPONENT(node, Transport, endpoint,
                                            "Websocket tcp socket connected, begin handshake");
-        handshake_timer = RR_SHARED_PTR<boost::asio::deadline_timer>(
-            new boost::asio::deadline_timer(parent->GetNode()->GetThreadPool()->get_io_context()));
-        handshake_timer->expires_from_now(boost::posix_time::milliseconds(parent->GetDefaultConnectTimeout()));
-        RobotRaconteurNode::asio_async_wait(
-            node, handshake_timer,
-            boost::bind(&TcpWebSocketConnector_handshake_timeout, boost::asio::placeholders::error,
-                        RR_WEAK_PTR<websocket_stream<boost::asio::ip::tcp::socket&> >(websocket)));
+        {
+            // The handshake completion handlers cancel handshake_timer on pool threads under handshake_timer_lock,
+            // so Shutdown() must take it too
+            boost::mutex::scoped_lock lock(handshake_timer_lock);
+            handshake_timer = RR_SHARED_PTR<boost::asio::deadline_timer>(
+                new boost::asio::deadline_timer(parent->GetNode()->GetThreadPool()->get_io_context()));
+            handshake_timer->expires_from_now(boost::posix_time::milliseconds(parent->GetDefaultConnectTimeout()));
+            RobotRaconteurNode::asio_async_wait(
+                node, handshake_timer, handshake_timer_lock,
+                boost::bind(&TcpWebSocketConnector_handshake_timeout, shared_from_this(),
+                            boost::asio::placeholders::error,
+                            RR_WEAK_PTR<websocket_stream<boost::asio::ip::tcp::socket&> >(websocket)));
+        }
         websocket->async_client_handshake(ws_url, "robotraconteur.robotraconteur.com",
                                           boost::bind(&TcpWebSocketConnector::Connect3, shared_from_this(),
                                                       RR_BOOST_PLACEHOLDERS(_1), socket, websocket, websocket_closer,
@@ -1330,6 +1350,7 @@ void TcpWebSocketConnector::Connect2(
     }
     catch (std::exception& exp)
     {
+        CancelHandshakeTimer();
         ROBOTRACONTEUR_LOG_INFO_COMPONENT(node, Transport, endpoint,
                                           "TcpTransport websocket could not connect to supplied URL: " << exp.what());
         RR_SHARED_PTR<ConnectionException> err = RR_MAKE_SHARED<ConnectionException>("Could not contact remote host");
@@ -1434,9 +1455,11 @@ static void TcpTransportConnection_socket_close_adapter(RR_WEAK_PTR<boost::asio:
 }
 
 static void TcpWSSWebSocketConnector_schannel_handshake_timeout(
-    const boost::system::error_code& ec,
+    const RR_SHARED_PTR<TcpWSSWebSocketConnector>& connector, const boost::system::error_code& ec,
     const RR_WEAK_PTR<RobotRaconteur::detail::TlsSchannelAsyncStreamAdapter>& tls_stream)
 {
+    // The bound connector keeps handshake_timer_lock alive for the node shutdown listener
+    RR_UNUSED(connector);
     if (ec)
         return;
     RR_SHARED_PTR<RobotRaconteur::detail::TlsSchannelAsyncStreamAdapter> tls_stream1 = tls_stream.lock();
@@ -1444,6 +1467,16 @@ static void TcpWSSWebSocketConnector_schannel_handshake_timeout(
         return;
     // The pending TLS or websocket handshake completes with an error and reports the failed connect
     tls_stream1->close();
+}
+
+void TcpWSSWebSocketConnector::CancelHandshakeTimer()
+{
+    boost::mutex::scoped_lock lock(handshake_timer_lock);
+    if (handshake_timer)
+    {
+        boost::system::error_code ec;
+        handshake_timer->cancel(ec);
+    }
 }
 
 void TcpWSSWebSocketConnector::Connect4(
@@ -1489,11 +1522,7 @@ void TcpWSSWebSocketConnector::Connect3(
     const boost::function<void(const RR_SHARED_PTR<ITransportConnection>&,
                                const RR_SHARED_PTR<RobotRaconteurException>&)>& handler)
 {
-    if (handshake_timer)
-    {
-        boost::system::error_code ec1;
-        handshake_timer->cancel(ec1);
-    }
+    CancelHandshakeTimer();
     if (ec)
     {
         ROBOTRACONTEUR_LOG_INFO_COMPONENT(node, Transport, endpoint,
@@ -1537,11 +1566,7 @@ void TcpWSSWebSocketConnector::Connect2_1(
 {
     if (ec)
     {
-        if (handshake_timer)
-        {
-            boost::system::error_code ec1;
-            handshake_timer->cancel(ec1);
-        }
+        CancelHandshakeTimer();
         ROBOTRACONTEUR_LOG_INFO_COMPONENT(node, Transport, endpoint,
                                           "TcpTransport wss HTTP TLS client handshake failed: " << ec.message());
         RR_SHARED_PTR<ConnectionException> err = RR_MAKE_SHARED<ConnectionException>("Could not contact remote host");
@@ -1553,6 +1578,7 @@ void TcpWSSWebSocketConnector::Connect2_1(
     {
         ROBOTRACONTEUR_LOG_INFO_COMPONENT(
             node, Transport, endpoint, "TcpTransport wss could not verify server certificate \"" << servername << "\"");
+        CancelHandshakeTimer();
         RR_SHARED_PTR<ConnectionException> err =
             RR_MAKE_SHARED<ConnectionException>("Could not verify server certificate");
         handler(RR_SHARED_PTR<ITransportConnection>(), err);
@@ -1572,6 +1598,7 @@ void TcpWSSWebSocketConnector::Connect2_1(
     }
     catch (std::exception& exp)
     {
+        CancelHandshakeTimer();
         ROBOTRACONTEUR_LOG_INFO_COMPONENT(node, Transport, endpoint,
                                           "TcpTransport wss could not connect to supplied URL: " << exp.what());
         RR_SHARED_PTR<ConnectionException> err = RR_MAKE_SHARED<ConnectionException>("Could not contact remote host");
@@ -1619,13 +1646,19 @@ void TcpWSSWebSocketConnector::Connect2(
             RR_MAKE_SHARED<boost::signals2::scoped_connection>(
                 parent->AddCloseListener(tls_stream, &RobotRaconteur::detail::TlsSchannelAsyncStreamAdapter::close));
 
-        handshake_timer = RR_SHARED_PTR<boost::asio::deadline_timer>(
-            new boost::asio::deadline_timer(parent->GetNode()->GetThreadPool()->get_io_context()));
-        handshake_timer->expires_from_now(boost::posix_time::milliseconds(parent->GetDefaultConnectTimeout()));
-        RobotRaconteurNode::asio_async_wait(
-            node, handshake_timer,
-            boost::bind(&TcpWSSWebSocketConnector_schannel_handshake_timeout, boost::asio::placeholders::error,
-                        RR_WEAK_PTR<RobotRaconteur::detail::TlsSchannelAsyncStreamAdapter>(tls_stream)));
+        {
+            // The handshake completion handlers cancel handshake_timer on pool threads under handshake_timer_lock,
+            // so Shutdown() must take it too
+            boost::mutex::scoped_lock lock(handshake_timer_lock);
+            handshake_timer = RR_SHARED_PTR<boost::asio::deadline_timer>(
+                new boost::asio::deadline_timer(parent->GetNode()->GetThreadPool()->get_io_context()));
+            handshake_timer->expires_from_now(boost::posix_time::milliseconds(parent->GetDefaultConnectTimeout()));
+            RobotRaconteurNode::asio_async_wait(
+                node, handshake_timer, handshake_timer_lock,
+                boost::bind(&TcpWSSWebSocketConnector_schannel_handshake_timeout, shared_from_this(),
+                            boost::asio::placeholders::error,
+                            RR_WEAK_PTR<RobotRaconteur::detail::TlsSchannelAsyncStreamAdapter>(tls_stream)));
+        }
 
         RobotRaconteurNode::asio_async_handshake(node, tls_stream,
                                                  boost::bind(&TcpWSSWebSocketConnector::Connect2_1, shared_from_this(),
@@ -1634,6 +1667,7 @@ void TcpWSSWebSocketConnector::Connect2(
     }
     catch (std::exception& exp)
     {
+        CancelHandshakeTimer();
         ROBOTRACONTEUR_LOG_INFO_COMPONENT(node, Transport, endpoint,
                                           "TcpTransport wss HTTP TLS client handshake failed" << exp.what());
         RR_SHARED_PTR<ConnectionException> err = RR_MAKE_SHARED<ConnectionException>("Could not contact remote host");
@@ -1755,11 +1789,7 @@ void TcpWSSWebSocketConnector::Connect3(
                                const RR_SHARED_PTR<RobotRaconteurException>&)>& handler)
 {
     RR_UNUSED(socket_closer);
-    if (handshake_timer)
-    {
-        boost::system::error_code ec1;
-        handshake_timer->cancel(ec1);
-    }
+    CancelHandshakeTimer();
     if (ec)
     {
         ROBOTRACONTEUR_LOG_INFO_COMPONENT(node, Transport, endpoint,
@@ -1803,11 +1833,7 @@ void TcpWSSWebSocketConnector::Connect2_1(
 {
     if (ec)
     {
-        if (handshake_timer)
-        {
-            boost::system::error_code ec1;
-            handshake_timer->cancel(ec1);
-        }
+        CancelHandshakeTimer();
         ROBOTRACONTEUR_LOG_INFO_COMPONENT(node, Transport, endpoint,
                                           "TcpTransport wss HTTP TLS client handshake failed: " << ec.message());
         RR_SHARED_PTR<ConnectionException> err = RR_MAKE_SHARED<ConnectionException>("Could not contact remote host");
@@ -1828,6 +1854,7 @@ void TcpWSSWebSocketConnector::Connect2_1(
     }
     catch (std::exception& exp)
     {
+        CancelHandshakeTimer();
         ROBOTRACONTEUR_LOG_INFO_COMPONENT(node, Transport, endpoint,
                                           "TcpTransport wss could not connect to supplied URL: " << exp.what());
         RR_SHARED_PTR<ConnectionException> err = RR_MAKE_SHARED<ConnectionException>("Could not contact remote host");
@@ -1946,13 +1973,25 @@ static void TcpWSSWebSocketConnector_close_tls_stream(
 }
 
 static void TcpWSSWebSocketConnector_handshake_timeout(
-    const boost::system::error_code& ec,
+    const RR_SHARED_PTR<TcpWSSWebSocketConnector>& connector, const boost::system::error_code& ec,
     const RR_WEAK_PTR<detail::asio_ssl_stream_threadsafe<boost::asio::ip::tcp::socket&> >& tls_stream)
 {
+    // The bound connector keeps handshake_timer_lock alive for the node shutdown listener
+    RR_UNUSED(connector);
     if (ec)
         return;
     // The pending TLS or websocket handshake completes with an error and reports the failed connect
     TcpWSSWebSocketConnector_close_tls_stream(tls_stream);
+}
+
+void TcpWSSWebSocketConnector::CancelHandshakeTimer()
+{
+    boost::mutex::scoped_lock lock(handshake_timer_lock);
+    if (handshake_timer)
+    {
+        boost::system::error_code ec;
+        handshake_timer->cancel(ec);
+    }
 }
 
 void TcpWSSWebSocketConnector::Connect2(
@@ -2008,13 +2047,19 @@ void TcpWSSWebSocketConnector::Connect2(
                                         RR_WEAK_PTR<detail::asio_ssl_stream_threadsafe<boost::asio::ip::tcp::socket&> >(
                                             tls_stream))));
 
-        handshake_timer = RR_SHARED_PTR<boost::asio::deadline_timer>(
-            new boost::asio::deadline_timer(parent->GetNode()->GetThreadPool()->get_io_context()));
-        handshake_timer->expires_from_now(boost::posix_time::milliseconds(parent->GetDefaultConnectTimeout()));
-        RobotRaconteurNode::asio_async_wait(
-            node, handshake_timer,
-            boost::bind(&TcpWSSWebSocketConnector_handshake_timeout, boost::asio::placeholders::error,
-                        RR_WEAK_PTR<detail::asio_ssl_stream_threadsafe<boost::asio::ip::tcp::socket&> >(tls_stream)));
+        {
+            // The handshake completion handlers cancel handshake_timer on pool threads under handshake_timer_lock,
+            // so Shutdown() must take it too
+            boost::mutex::scoped_lock lock(handshake_timer_lock);
+            handshake_timer = RR_SHARED_PTR<boost::asio::deadline_timer>(
+                new boost::asio::deadline_timer(parent->GetNode()->GetThreadPool()->get_io_context()));
+            handshake_timer->expires_from_now(boost::posix_time::milliseconds(parent->GetDefaultConnectTimeout()));
+            RobotRaconteurNode::asio_async_wait(
+                node, handshake_timer, handshake_timer_lock,
+                boost::bind(
+                    &TcpWSSWebSocketConnector_handshake_timeout, shared_from_this(), boost::asio::placeholders::error,
+                    RR_WEAK_PTR<detail::asio_ssl_stream_threadsafe<boost::asio::ip::tcp::socket&> >(tls_stream)));
+        }
 
         RobotRaconteurNode::asio_async_handshake(node, tls_stream, boost::asio::ssl::stream_base::client,
                                                  boost::bind(&TcpWSSWebSocketConnector::Connect2_1, shared_from_this(),
@@ -2023,6 +2068,7 @@ void TcpWSSWebSocketConnector::Connect2(
     }
     catch (std::exception& exp)
     {
+        CancelHandshakeTimer();
         ROBOTRACONTEUR_LOG_INFO_COMPONENT(node, Transport, endpoint,
                                           "TcpTransport wss HTTP TLS client handshake failed" << exp.what());
         RR_SHARED_PTR<ConnectionException> err = RR_MAKE_SHARED<ConnectionException>("Could not contact remote host");

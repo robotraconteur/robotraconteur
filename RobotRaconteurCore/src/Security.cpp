@@ -22,6 +22,9 @@
 #include "RobotRaconteur/LocalTransport.h"
 #include "RobotRaconteur/IntraTransport.h"
 #include "RobotRaconteur/TcpTransport.h"
+#if !defined(ROBOTRACONTEUR_NO_MANAGED_TRANSPORT) && !defined(ROBOTRACONTEUR_EMSCRIPTEN)
+#include "RobotRaconteur/ManagedTransport.h"
+#endif
 #endif
 
 #include <boost/algorithm/string.hpp>
@@ -210,7 +213,22 @@ RR_SHARED_PTR<AuthenticatedUser> PasswordFileUserAuthenticator::AuthenticateUser
             }
         }
 
-        if (!local_t && !intra_t && !tcp_t)
+        bool managed = false;
+#ifndef ROBOTRACONTEUR_NO_MANAGED_TRANSPORT
+        // Managed connections are verified only by broker attestation
+        RR_SHARED_PTR<ManagedTransport> managed_t = RR_DYNAMIC_POINTER_CAST<ManagedTransport>(t);
+        if (managed_t)
+        {
+            managed = true;
+            if (managed_t->IsSecurePeerIdentityVerified(transport))
+            {
+                client_verified = true;
+                remote_nodeid = NodeID(managed_t->GetSecurePeerIdentity(transport));
+            }
+        }
+#endif
+
+        if (!local_t && !intra_t && !tcp_t && !managed)
         {
             throw AuthenticationException("Selected transport does not support client verification");
         }

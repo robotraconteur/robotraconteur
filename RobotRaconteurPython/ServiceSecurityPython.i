@@ -7,8 +7,7 @@
 		if (not isinstance(args2[0],NativeUserAuthenticator)):
 			t=WrappedUserAuthenticatorDirectorPython(args2[0])
 			t2=WrappedUserAuthenticator()
-			t2.SetRRDirector(t,0)
-			t.__disown__()
+			t2.SetRRDirector(t,_AddDirectorToObjectHeap(t))
 			args2[0]=t2
 		this = _RobotRaconteurPython.new_ServiceSecurityPolicy(*args2)
 		try: self.this.append(this)

@@ -53,6 +53,9 @@
 #ifndef ROBOTRACONTEUR_NO_HARDWARE_TRANSPORT
 #include "RobotRaconteur/HardwareTransport.h"
 #endif
+#if !defined(ROBOTRACONTEUR_NO_MANAGED_TRANSPORT) && !defined(ROBOTRACONTEUR_EMSCRIPTEN)
+#include "RobotRaconteur/ManagedTransport.h"
+#endif
 #include "RobotRaconteur/Security.h"
 #include "RobotRaconteur/Subscription.h"
 #include "RobotRaconteur/Generator.h"
@@ -62,3 +65,4 @@
 #include "RobotRaconteur/Logging.h"
 #include "RobotRaconteur/IntraTransport.h"
 #include "RobotRaconteur/BroadcastDownsampler.h"
+#include "RobotRaconteur/Json.h"
