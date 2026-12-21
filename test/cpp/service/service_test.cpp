@@ -981,14 +981,13 @@ TEST_F(ServiceTest, MultiDimMemorySplitAboveTwoDims)
 
     RobotRaconteurNode::s()->SetMemoryMaxTransferSize(old_max_transfer_size);
 
-    for (size_t i = 0; i < 8; i++)
-        EXPECT_EQ((*split->Array)[i], (*expected->Array)[i]) << "element " << i;
+    // m2 holds random bit patterns from earlier tests, so NaN must compare equal to NaN
+    EXPECT_RRARRAY_EQ(split->Array, expected->Array);
 
     RR_INTRUSIVE_PTR<RRMultiDimArray<double> > after =
         AllocateRRMultiDimArray<double>(dims, AllocateRRArray<double>(8));
     ASSERT_NO_THROW(m2->Read(pos, after, bufpos, count));
-    for (size_t i = 0; i < 8; i++)
-        EXPECT_EQ((*after->Array)[i], (*expected->Array)[i]) << "element " << i;
+    EXPECT_RRARRAY_EQ(after->Array, expected->Array);
 
     EXPECT_NO_THROW(RobotRaconteurNode::s()->DisconnectService(r));
 }

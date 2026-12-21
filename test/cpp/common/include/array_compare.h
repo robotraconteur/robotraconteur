@@ -51,8 +51,8 @@ class rr_array_near_util_impl<RobotRaconteur::cdouble>
   public:
     static bool near_(const RobotRaconteur::cdouble& a1, const RobotRaconteur::cdouble& a2)
     {
-        return rr_array_near_util_impl<double>::near_(a1.real, a1.real) &&
-               rr_array_near_util_impl<double>::near_(a1.imag, a1.imag);
+        return rr_array_near_util_impl<double>::near_(a1.real, a2.real) &&
+               rr_array_near_util_impl<double>::near_(a1.imag, a2.imag);
     }
 };
 
@@ -62,8 +62,8 @@ class rr_array_near_util_impl<RobotRaconteur::cfloat>
   public:
     static bool near_(const RobotRaconteur::cfloat& a1, const RobotRaconteur::cfloat& a2)
     {
-        return rr_array_near_util_impl<float>::near_(a1.real, a1.real) &&
-               rr_array_near_util_impl<float>::near_(a1.imag, a1.imag);
+        return rr_array_near_util_impl<float>::near_(a1.real, a2.real) &&
+               rr_array_near_util_impl<float>::near_(a1.imag, a2.imag);
     }
 };
 
