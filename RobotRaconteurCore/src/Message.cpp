@@ -480,6 +480,7 @@ void MessageHeader::Write4(ArrayBinaryWriter& w)
 
 void MessageHeader::Read4(ArrayBinaryReader& r)
 {
+    size_t start = r.Position();
     MessageStringPtr magic = r.ReadString8(4).str();
     if (magic != "RRAC")
         throw ProtocolException("Incorrect message magic");
@@ -490,7 +491,12 @@ void MessageHeader::Read4(ArrayBinaryReader& r)
 
     HeaderSize = r.ReadUintX();
 
-    r.PushRelativeLimit(HeaderSize - 10 - ArrayBinaryWriter::GetUintXByteCount(HeaderSize));
+    // HeaderSize counts from the start of the magic. Size fields may be wider than the minimum uint_x
+    // encoding (writers can reserve space and fill in the size afterwards), so use the bytes actually read.
+    size_t header_read = r.Position() - start;
+    if (HeaderSize < header_read)
+        throw ProtocolException("Invalid message header size");
+    r.PushRelativeLimit(HeaderSize - header_read);
 
     MessageFlags = r.ReadNumber<uint8_t>();
 
@@ -940,9 +946,14 @@ void MessageEntry::Write4(ArrayBinaryWriter& w)
 
 void MessageEntry::Read4(ArrayBinaryReader& r)
 {
+    size_t start = r.Position();
     EntrySize = r.ReadUintX();
 
-    r.PushRelativeLimit(EntrySize - ArrayBinaryWriter::GetUintXByteCount(EntrySize));
+    // EntrySize includes the size field itself, which may be wider than the minimum uint_x encoding
+    size_t size_len = r.Position() - start;
+    if (EntrySize < size_len)
+        throw ProtocolException("Message entry too short");
+    r.PushRelativeLimit(EntrySize - size_len);
 
     EntryFlags = r.ReadNumber<uint8_t>();
     EntryType = boost::numeric_cast<MessageEntryType>(r.ReadNumber<uint16_t>());
@@ -1621,9 +1632,14 @@ void MessageElement::Write4(ArrayBinaryWriter& w)
 void MessageElement::Read4(ArrayBinaryReader& r)
 {
 
+    size_t start = r.Position();
     ElementSize = r.ReadUintX();
 
-    r.PushRelativeLimit(ElementSize - ArrayBinaryWriter::GetUintXByteCount(ElementSize));
+    // ElementSize includes the size field itself, which may be wider than the minimum uint_x encoding
+    size_t size_len = r.Position() - start;
+    if (ElementSize < size_len)
+        throw ProtocolException("Message element too short");
+    r.PushRelativeLimit(ElementSize - size_len);
 
     ElementFlags = r.ReadNumber<uint8_t>();
 
