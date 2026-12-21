@@ -196,6 +196,49 @@ TEST(RobDef, NumberOverflowThrowsParseException)
     EXPECT_NO_THROW(t->FromString("double[2,3] a"));
 }
 
+// A negative value for an unsigned constant is out of range and must not wrap around. The value
+// is rejected when the constant is parsed
+TEST(RobDef, NegativeUnsignedConstantRejected)
+{
+    const char* valid_defs[] = {
+        "constant uint16 A 65535\nconstant uint32 B 0xFFFFFFFF\nconstant uint64 C 18446744073709551615\nconstant int32 "
+        "D -1\nconstant uint32[] E {0, 1, 0x2}\n",
+    };
+    const char* invalid_defs[] = {
+        "constant uint16 A -1\n",        "constant uint32 A -1\n",
+        "constant uint64 A -1\n",        "constant uint32 A -0x1\n",
+        "constant uint64 A -0x10\n",     "constant uint8 A -1\n",
+        "constant uint32[] A {1, -1}\n", "object O\nconstant uint16 A -2\nend\n",
+    };
+    for (size_t i = 0; i < sizeof(valid_defs) / sizeof(valid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        EXPECT_NO_THROW({
+            def->FromString(std::string("service example.unsignedconst\n\nstdver 0.10\n\n") + valid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }) << valid_defs[i];
+    }
+    for (size_t i = 0; i < sizeof(invalid_defs) / sizeof(invalid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        bool rejected = false;
+        try
+        {
+            def->FromString(std::string("service example.unsignedconst\n\nstdver 0.10\n\n") + invalid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }
+        catch (ServiceDefinitionException&)
+        {
+            rejected = true;
+        }
+        EXPECT_TRUE(rejected) << invalid_defs[i];
+    }
+}
+
 TEST(RobDef, Int8Constants)
 {
     std::string def_text = "service example.int8const\n\nstdver 0.10\n\n"

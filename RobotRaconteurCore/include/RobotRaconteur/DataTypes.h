@@ -3009,6 +3009,16 @@ ROBOTRACONTEUR_CORE_API std::string decode_index(boost::string_ref index);
 template <typename T, typename U>
 bool try_convert_string_to_number(const U& arg, T& result)
 {
+    // lexical_cast and operator>> wrap a negative value around for unsigned types
+    if (boost::is_unsigned<T>::value)
+    {
+        typename U::const_iterator it = arg.begin();
+        while (it != arg.end() && (*it == ' ' || *it == '\t'))
+            ++it;
+        if (it != arg.end() && *it == '-')
+            return false;
+    }
+
     if (boost::conversion::try_lexical_convert(arg, result))
     {
         return true;
