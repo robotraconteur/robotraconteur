@@ -302,6 +302,47 @@ TEST(RobDef, ObjRefArrayWithContainerRejected)
     EXPECT_THROW(o2->FromString("objref varobject[]{string} x"), ServiceDefinitionParseException);
 }
 
+// Memory members cannot have a container type
+TEST(RobDef, MemoryContainerRejected)
+{
+    const char* valid_defs[] = {
+        "object O\nmemory double[] m\nmemory int32[*] m2\nend\n",
+    };
+    const char* invalid_defs[] = {
+        "object O\nmemory double[]{list} m\nend\n",
+        "object O\nmemory double[]{int32} m\nend\n",
+        "object O\nmemory double[]{string} m\nend\n",
+        "object O\nmemory int32[*]{list} m\nend\n",
+    };
+    for (size_t i = 0; i < sizeof(valid_defs) / sizeof(valid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        EXPECT_NO_THROW({
+            def->FromString(std::string("service example.memorycontainer\n\nstdver 0.10\n\n") + valid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }) << valid_defs[i];
+    }
+    for (size_t i = 0; i < sizeof(invalid_defs) / sizeof(invalid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        bool rejected = false;
+        try
+        {
+            def->FromString(std::string("service example.memorycontainer\n\nstdver 0.10\n\n") + invalid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }
+        catch (ServiceDefinitionVerifyException&)
+        {
+            rejected = true;
+        }
+        EXPECT_TRUE(rejected) << invalid_defs[i];
+    }
+}
+
 TEST(RobDef, PipeUnreliableOptionPerPipe)
 {
     std::string def_text = "service example.unreliableoption\n\n"

@@ -4185,6 +4185,10 @@ std::string VerifyMember(const RR_SHARED_PTR<MemberDefinition>& m, const RR_SHAR
     {
         VerifyType(m2->Type, def, defs);
         VerifyModifiers(m, true, false, true, true, false, false, true, warnings);
+        if (m2->Type->ContainerType != DataTypes_ContainerTypes_none)
+        {
+            throw ServiceDefinitionVerifyException("Memory member must not have a container type", m2->ParseInfo);
+        }
         if (!IsTypeNumeric(m2->Type->Type))
         {
             if (m2->Type->Type != DataTypes_namedtype_t)
