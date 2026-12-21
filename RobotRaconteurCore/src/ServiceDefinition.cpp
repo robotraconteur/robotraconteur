@@ -4674,6 +4674,31 @@ void VerifyObject(const RR_SHARED_PTR<ServiceEntryDefinition>& obj, const RR_SHA
                                                            "\" does not match implemented member",
                                                        m2->ParseInfo);
         }
+
+        // The implementing object must also declare each constant of the implemented object, with the same type
+        // and value
+        BOOST_FOREACH (RR_SHARED_PTR<ConstantDefinition>& ee, e.obj->Constants)
+        {
+            RR_SHARED_PTR<ConstantDefinition> c2;
+            BOOST_FOREACH (RR_SHARED_PTR<ConstantDefinition>& ee2, obj->Constants)
+            {
+                if (ee2->Name == ee->Name)
+                {
+                    c2 = ee2;
+                    break;
+                }
+            }
+            if (!c2)
+                throw ServiceDefinitionVerifyException(
+                    "Object \"" + obj->Name + "\" does not implement required constant \"" + ee->Name + "\"",
+                    obj->ParseInfo);
+
+            if (c2->Type->ToString() != ee->Type->ToString() ||
+                boost::trim_copy(c2->Value) != boost::trim_copy(ee->Value))
+                throw ServiceDefinitionVerifyException("Constant \"" + ee->Name + "\" in object \"" + obj->Name +
+                                                           "\" does not match implemented constant",
+                                                       c2->ParseInfo);
+        }
     }
 }
 

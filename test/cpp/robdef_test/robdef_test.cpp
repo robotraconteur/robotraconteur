@@ -591,6 +591,51 @@ TEST(RobDef, UsingAsMultipleBlanks)
     EXPECT_EQ(u3->UnqualifiedName, "e");
 }
 
+// An implementing object must declare the constants of the implemented object
+TEST(RobDef, ImplementsChecksConstants)
+{
+    const char* valid_defs[] = {
+        "object A\nconstant int32 C 1\nconstant string S \"s\"\nproperty int32 p\nend\n\nobject B\nimplements "
+        "A\nconstant int32 C 1\nconstant string S \"s\"\nconstant double D 2.5\nproperty int32 p\nend\n",
+        "object A\nproperty int32 p\nend\n\nobject B\nimplements A\nconstant int32 C 1\nproperty int32 p\nend\n",
+    };
+    const char* invalid_defs[] = {
+        "object A\nconstant int32 C 1\nproperty int32 p\nend\n\nobject B\nimplements A\nproperty int32 p\nend\n",
+        "object A\nconstant int32 C 1\nproperty int32 p\nend\n\nobject B\nimplements A\nconstant int32 C 2\nproperty "
+        "int32 p\nend\n",
+        "object A\nconstant int32 C 1\nproperty int32 p\nend\n\nobject B\nimplements A\nconstant uint32 C 1\nproperty "
+        "int32 p\nend\n",
+        "object A\nconstant int32 C 1\nend\n\nobject B\nimplements A\nend\n",
+    };
+    for (size_t i = 0; i < sizeof(valid_defs) / sizeof(valid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        EXPECT_NO_THROW({
+            def->FromString(std::string("service example.implconst\n\nstdver 0.10\n\n") + valid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }) << valid_defs[i];
+    }
+    for (size_t i = 0; i < sizeof(invalid_defs) / sizeof(invalid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        bool rejected = false;
+        try
+        {
+            def->FromString(std::string("service example.implconst\n\nstdver 0.10\n\n") + invalid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }
+        catch (ServiceDefinitionVerifyException&)
+        {
+            rejected = true;
+        }
+        EXPECT_TRUE(rejected) << invalid_defs[i];
+    }
+}
+
 TEST(RobDef, RecursiveImplementsNotThroughRoot)
 {
     std::string def_text = "service example.implementscycle\n\nstdver 0.10\n\n"
