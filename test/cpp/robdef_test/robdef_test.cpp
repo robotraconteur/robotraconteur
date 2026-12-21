@@ -1335,14 +1335,56 @@ TEST(RobDef, VerifyImplementsChainNotExponential)
     EXPECT_THROW(VerifyServiceDefinitions(defs2), ServiceDefinitionVerifyException);
 }
 
+// Struct constants must be declared with the struct keyword
+TEST(RobDef, StructConstantKeywordRequired)
+{
+    const char* valid_defs[] = {
+        "constant int32 A 1\nconstant struct S {a: A}\n",
+        "object O\nconstant int32 A 1\nconstant struct S {a: A}\nend\n",
+    };
+    const char* invalid_defs[] = {
+        "constant int32 A 1\nconstant Foo S {a: A}\n",
+        "constant int32 A 1\nconstant T S {a: A}\n\nstruct T\nfield int32 a\nend\n",
+        "constant int32 A 1\nconstant example.structconst.T S {a: A}\n",
+        "object O\nconstant int32 A 1\nconstant O S {a: A}\nend\n",
+    };
+    for (size_t i = 0; i < sizeof(valid_defs) / sizeof(valid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        EXPECT_NO_THROW({
+            def->FromString(std::string("service example.structconst\n\nstdver 0.10\n\n") + valid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }) << valid_defs[i];
+    }
+    for (size_t i = 0; i < sizeof(invalid_defs) / sizeof(invalid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        bool rejected = false;
+        try
+        {
+            def->FromString(std::string("service example.structconst\n\nstdver 0.10\n\n") + invalid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }
+        catch (ServiceDefinitionVerifyException&)
+        {
+            rejected = true;
+        }
+        EXPECT_TRUE(rejected) << invalid_defs[i];
+    }
+}
+
 TEST(RobDef, VerifyConstantStructChainNotExponential)
 {
     std::stringstream ss;
     ss << "service example.constantchain\n\nstdver 0.10\n\nconstant double c0 1.0\n";
-    ss << "constant S s0 {a: c0, b: c0}\n";
+    ss << "constant struct s0 {a: c0, b: c0}\n";
     for (int i = 1; i < 40; i++)
     {
-        ss << "constant S s" << i << " {a: s" << (i - 1) << ", b: s" << (i - 1) << "}\n";
+        ss << "constant struct s" << i << " {a: s" << (i - 1) << ", b: s" << (i - 1) << "}\n";
     }
     RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
     ASSERT_NO_THROW(def->FromString(ss.str()));
@@ -1353,8 +1395,8 @@ TEST(RobDef, VerifyConstantStructChainNotExponential)
     // A recursive struct constant is still rejected
     RR_SHARED_PTR<ServiceDefinition> def2 = RR_MAKE_SHARED<ServiceDefinition>();
     ASSERT_NO_THROW(def2->FromString("service example.constantcycle\n\nstdver 0.10\n\nconstant double c0 1.0\n"
-                                     "constant S s0 {a: c0, b: s2}\nconstant S s1 {a: s0, b: s0}\n"
-                                     "constant S s2 {a: s1, b: s1}\nconstant S s3 {a: s2, b: s2}\n"));
+                                     "constant struct s0 {a: c0, b: s2}\nconstant struct s1 {a: s0, b: s0}\n"
+                                     "constant struct s2 {a: s1, b: s1}\nconstant struct s3 {a: s2, b: s2}\n"));
     std::vector<RR_SHARED_PTR<ServiceDefinition> > defs2;
     defs2.push_back(def2);
     EXPECT_THROW(VerifyServiceDefinitions(defs2), ServiceDefinitionVerifyException);

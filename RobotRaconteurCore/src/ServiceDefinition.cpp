@@ -3625,6 +3625,11 @@ std::string VerifyConstant(const RR_SHARED_PTR<ConstantDefinition>& c, const RR_
 
     if (c->Type->Type == DataTypes_namedtype_t)
     {
+        // Struct constants are declared with the struct keyword, not the name of a type
+        if (c->Type->TypeString != "struct")
+            throw ServiceDefinitionVerifyException("Error in constant " + c->Name + ": invalid constant type \"" +
+                                                       c->Type->TypeString + "\"",
+                                                   c->ParseInfo);
         std::vector<std::string> parent_types;
         VerifyConstantStruct(c, def, constants, parent_types, &verified);
     }
