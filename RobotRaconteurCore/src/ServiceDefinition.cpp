@@ -3809,6 +3809,7 @@ void VerifyParameters(const std::vector<RR_SHARED_PTR<TypeDefinition> >& p, cons
     BOOST_FOREACH (const RR_SHARED_PTR<TypeDefinition>& t, p)
     {
         VerifyType(t, def, defs);
+        VerifyName(t->Name, def, t->ParseInfo);
         if (!names.insert(t->Name).second)
             throw ServiceDefinitionVerifyException("Parameters must have unique names", t->ParseInfo);
     }
