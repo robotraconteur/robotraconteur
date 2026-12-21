@@ -42,3 +42,6 @@ rr_test_add_executable(robotraconteur_nesting_depth_test SRC src/nesting_depth_t
 
 rr_test_add_executable(robotraconteur_element_count_test SRC src/element_count_test.cpp DEPS RobotRaconteurCore
                        GTest::Main)
+
+rr_test_add_executable(robotraconteur_wide_size_field_test SRC src/wide_size_field_test.cpp DEPS RobotRaconteurCore
+                       GTest::Main)
