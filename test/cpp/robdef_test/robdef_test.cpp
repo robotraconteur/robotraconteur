@@ -250,6 +250,48 @@ TEST(RobDef, Int8Constants)
                  ServiceDefinitionParseException);
 }
 
+// object and varobject are only valid as objref types
+TEST(RobDef, ObjectTypesOnlyInObjRef)
+{
+    const char* valid_defs[] = {
+        "object O\nobjref varobject a\nobjref O b\nobjref O{int32} c\nend\n",
+    };
+    const char* invalid_defs[] = {
+        "struct S\nfield varobject a\nend\n",      "struct S\nfield object a\nend\n",
+        "object O\nproperty varobject a\nend\n",   "object O\nproperty object a\nend\n",
+        "object O\nfunction varobject f()\nend\n", "object O\nfunction void f(object a)\nend\n",
+        "object O\nevent ev(varobject a)\nend\n",  "object O\npipe varobject p\nend\n",
+        "object O\nwire object w\nend\n",          "object O\nproperty varobject{list} a\nend\n",
+    };
+    for (size_t i = 0; i < sizeof(valid_defs) / sizeof(valid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        EXPECT_NO_THROW({
+            def->FromString(std::string("service example.objecttypes\n\nstdver 0.10\n\n") + valid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }) << valid_defs[i];
+    }
+    for (size_t i = 0; i < sizeof(invalid_defs) / sizeof(invalid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        bool rejected = false;
+        try
+        {
+            def->FromString(std::string("service example.objecttypes\n\nstdver 0.10\n\n") + invalid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }
+        catch (ServiceDefinitionVerifyException&)
+        {
+            rejected = true;
+        }
+        EXPECT_TRUE(rejected) << invalid_defs[i];
+    }
+}
+
 TEST(RobDef, ObjRefArrayWithContainerRejected)
 {
     RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();

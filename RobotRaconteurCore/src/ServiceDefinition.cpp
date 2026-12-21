@@ -3762,8 +3762,8 @@ void VerifyType(const RR_SHARED_PTR<TypeDefinition>& t, const RR_SHARED_PTR<Serv
 
         return;
     }
-    if (t->Type == DataTypes_vector_t || t->Type == DataTypes_dictionary_t || t->Type == DataTypes_object_t ||
-        t->Type == DataTypes_varvalue_t || t->Type == DataTypes_varobject_t || t->Type == DataTypes_multidimarray_t)
+    // object and varobject are only valid as objref types, and objref members do not use VerifyType
+    if (t->Type == DataTypes_vector_t || t->Type == DataTypes_dictionary_t || t->Type == DataTypes_multidimarray_t)
         return;
     if (t->Type == DataTypes_namedtype_t)
     {
