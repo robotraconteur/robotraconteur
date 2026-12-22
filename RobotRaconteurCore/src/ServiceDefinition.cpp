@@ -3625,6 +3625,11 @@ std::string VerifyConstant(const RR_SHARED_PTR<ConstantDefinition>& c, const RR_
 
     if (c->Type->Type == DataTypes_namedtype_t)
     {
+        // Struct constants are declared with the struct keyword, not the name of a type
+        if (c->Type->TypeString != "struct")
+            throw ServiceDefinitionVerifyException("Error in constant " + c->Name + ": invalid constant type \"" +
+                                                       c->Type->TypeString + "\"",
+                                                   c->ParseInfo);
         std::vector<std::string> parent_types;
         VerifyConstantStruct(c, def, constants, parent_types, &verified);
     }
@@ -3762,8 +3767,8 @@ void VerifyType(const RR_SHARED_PTR<TypeDefinition>& t, const RR_SHARED_PTR<Serv
 
         return;
     }
-    if (t->Type == DataTypes_vector_t || t->Type == DataTypes_dictionary_t || t->Type == DataTypes_object_t ||
-        t->Type == DataTypes_varvalue_t || t->Type == DataTypes_varobject_t || t->Type == DataTypes_multidimarray_t)
+    // object and varobject are only valid as objref types, and objref members do not use VerifyType
+    if (t->Type == DataTypes_vector_t || t->Type == DataTypes_dictionary_t || t->Type == DataTypes_multidimarray_t)
         return;
     if (t->Type == DataTypes_namedtype_t)
     {
@@ -3809,6 +3814,7 @@ void VerifyParameters(const std::vector<RR_SHARED_PTR<TypeDefinition> >& p, cons
     BOOST_FOREACH (const RR_SHARED_PTR<TypeDefinition>& t, p)
     {
         VerifyType(t, def, defs);
+        VerifyName(t->Name, def, t->ParseInfo);
         if (!names.insert(t->Name).second)
             throw ServiceDefinitionVerifyException("Parameters must have unique names", t->ParseInfo);
     }
@@ -4184,6 +4190,10 @@ std::string VerifyMember(const RR_SHARED_PTR<MemberDefinition>& m, const RR_SHAR
     {
         VerifyType(m2->Type, def, defs);
         VerifyModifiers(m, true, false, true, true, false, false, true, warnings);
+        if (m2->Type->ContainerType != DataTypes_ContainerTypes_none)
+        {
+            throw ServiceDefinitionVerifyException("Memory member must not have a container type", m2->ParseInfo);
+        }
         if (!IsTypeNumeric(m2->Type->Type))
         {
             if (m2->Type->Type != DataTypes_namedtype_t)
@@ -4668,6 +4678,31 @@ void VerifyObject(const RR_SHARED_PTR<ServiceEntryDefinition>& obj, const RR_SHA
                 throw ServiceDefinitionVerifyException("Member \"" + ee->Name + "\" in object \"" + obj->Name +
                                                            "\" does not match implemented member",
                                                        m2->ParseInfo);
+        }
+
+        // The implementing object must also declare each constant of the implemented object, with the same type
+        // and value
+        BOOST_FOREACH (RR_SHARED_PTR<ConstantDefinition>& ee, e.obj->Constants)
+        {
+            RR_SHARED_PTR<ConstantDefinition> c2;
+            BOOST_FOREACH (RR_SHARED_PTR<ConstantDefinition>& ee2, obj->Constants)
+            {
+                if (ee2->Name == ee->Name)
+                {
+                    c2 = ee2;
+                    break;
+                }
+            }
+            if (!c2)
+                throw ServiceDefinitionVerifyException(
+                    "Object \"" + obj->Name + "\" does not implement required constant \"" + ee->Name + "\"",
+                    obj->ParseInfo);
+
+            if (c2->Type->ToString() != ee->Type->ToString() ||
+                boost::trim_copy(c2->Value) != boost::trim_copy(ee->Value))
+                throw ServiceDefinitionVerifyException("Constant \"" + ee->Name + "\" in object \"" + obj->Name +
+                                                           "\" does not match implemented constant",
+                                                       c2->ParseInfo);
         }
     }
 }
@@ -5178,8 +5213,17 @@ ROBOTRACONTEUR_CORE_API void VerifyServiceDefinitions(const std::vector<RR_SHARE
         }
 
         std::vector<RR_SHARED_PTR<ServiceDefinition> > importeddefs;
+        std::set<std::string> import_names;
         BOOST_FOREACH (std::string& ee, e->Imports)
         {
+            // A repeated import is a warning and not an error: released service definitions contain them, and
+            // service definitions are verified when they are received from other nodes
+            if (!import_names.insert(ee).second)
+            {
+                warnings.push_back(ServiceDefinitionParseException(
+                    "Service definition \"" + e->Name + "\" imports \"" + ee + "\" more than once", e->ParseInfo));
+                continue;
+            }
             BOOST_FOREACH (const RR_SHARED_PTR<ServiceDefinition>& ee2, def)
             {
                 if (ee == ee2->Name)
@@ -5209,12 +5253,17 @@ ROBOTRACONTEUR_CORE_API void VerifyServiceDefinitions(const std::vector<RR_SHARE
                                  "Service definition standard version 0.9 or greater required for \"using\" keyword");
         }
 
+        std::set<std::string> using_qualified_names;
         BOOST_FOREACH (RR_SHARED_PTR<UsingDefinition>& ee, e->Using)
         {
             std::string name = ee->UnqualifiedName;
             if (names.count(name) != 0)
                 throw ServiceDefinitionVerifyException("Service definition \"" + e->Name +
                                                            "\" contains multiple high level names \"" + name + "\"",
+                                                       ee->ParseInfo);
+            if (!using_qualified_names.insert(ee->QualifiedName).second)
+                throw ServiceDefinitionVerifyException("Service definition \"" + e->Name + "\" aliases \"" +
+                                                           ee->QualifiedName + "\" more than once",
                                                        ee->ParseInfo);
             VerifyUsing(*ee, e, importeddefs);
             names.insert(name);

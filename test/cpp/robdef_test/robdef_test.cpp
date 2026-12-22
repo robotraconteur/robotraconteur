@@ -196,6 +196,49 @@ TEST(RobDef, NumberOverflowThrowsParseException)
     EXPECT_NO_THROW(t->FromString("double[2,3] a"));
 }
 
+// A negative value for an unsigned constant is out of range and must not wrap around. The value
+// is rejected when the constant is parsed
+TEST(RobDef, NegativeUnsignedConstantRejected)
+{
+    const char* valid_defs[] = {
+        "constant uint16 A 65535\nconstant uint32 B 0xFFFFFFFF\nconstant uint64 C 18446744073709551615\nconstant int32 "
+        "D -1\nconstant uint32[] E {0, 1, 0x2}\n",
+    };
+    const char* invalid_defs[] = {
+        "constant uint16 A -1\n",        "constant uint32 A -1\n",
+        "constant uint64 A -1\n",        "constant uint32 A -0x1\n",
+        "constant uint64 A -0x10\n",     "constant uint8 A -1\n",
+        "constant uint32[] A {1, -1}\n", "object O\nconstant uint16 A -2\nend\n",
+    };
+    for (size_t i = 0; i < sizeof(valid_defs) / sizeof(valid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        EXPECT_NO_THROW({
+            def->FromString(std::string("service example.unsignedconst\n\nstdver 0.10\n\n") + valid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }) << valid_defs[i];
+    }
+    for (size_t i = 0; i < sizeof(invalid_defs) / sizeof(invalid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        bool rejected = false;
+        try
+        {
+            def->FromString(std::string("service example.unsignedconst\n\nstdver 0.10\n\n") + invalid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }
+        catch (ServiceDefinitionException&)
+        {
+            rejected = true;
+        }
+        EXPECT_TRUE(rejected) << invalid_defs[i];
+    }
+}
+
 TEST(RobDef, Int8Constants)
 {
     std::string def_text = "service example.int8const\n\nstdver 0.10\n\n"
@@ -250,6 +293,48 @@ TEST(RobDef, Int8Constants)
                  ServiceDefinitionParseException);
 }
 
+// object and varobject are only valid as objref types
+TEST(RobDef, ObjectTypesOnlyInObjRef)
+{
+    const char* valid_defs[] = {
+        "object O\nobjref varobject a\nobjref O b\nobjref O{int32} c\nend\n",
+    };
+    const char* invalid_defs[] = {
+        "struct S\nfield varobject a\nend\n",      "struct S\nfield object a\nend\n",
+        "object O\nproperty varobject a\nend\n",   "object O\nproperty object a\nend\n",
+        "object O\nfunction varobject f()\nend\n", "object O\nfunction void f(object a)\nend\n",
+        "object O\nevent ev(varobject a)\nend\n",  "object O\npipe varobject p\nend\n",
+        "object O\nwire object w\nend\n",          "object O\nproperty varobject{list} a\nend\n",
+    };
+    for (size_t i = 0; i < sizeof(valid_defs) / sizeof(valid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        EXPECT_NO_THROW({
+            def->FromString(std::string("service example.objecttypes\n\nstdver 0.10\n\n") + valid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }) << valid_defs[i];
+    }
+    for (size_t i = 0; i < sizeof(invalid_defs) / sizeof(invalid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        bool rejected = false;
+        try
+        {
+            def->FromString(std::string("service example.objecttypes\n\nstdver 0.10\n\n") + invalid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }
+        catch (ServiceDefinitionVerifyException&)
+        {
+            rejected = true;
+        }
+        EXPECT_TRUE(rejected) << invalid_defs[i];
+    }
+}
+
 TEST(RobDef, ObjRefArrayWithContainerRejected)
 {
     RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
@@ -258,6 +343,47 @@ TEST(RobDef, ObjRefArrayWithContainerRejected)
     EXPECT_NO_THROW(o->FromString("objref varobject[] x"));
     RR_SHARED_PTR<ObjRefDefinition> o2 = RR_MAKE_SHARED<ObjRefDefinition>(entry);
     EXPECT_THROW(o2->FromString("objref varobject[]{string} x"), ServiceDefinitionParseException);
+}
+
+// Memory members cannot have a container type
+TEST(RobDef, MemoryContainerRejected)
+{
+    const char* valid_defs[] = {
+        "object O\nmemory double[] m\nmemory int32[*] m2\nend\n",
+    };
+    const char* invalid_defs[] = {
+        "object O\nmemory double[]{list} m\nend\n",
+        "object O\nmemory double[]{int32} m\nend\n",
+        "object O\nmemory double[]{string} m\nend\n",
+        "object O\nmemory int32[*]{list} m\nend\n",
+    };
+    for (size_t i = 0; i < sizeof(valid_defs) / sizeof(valid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        EXPECT_NO_THROW({
+            def->FromString(std::string("service example.memorycontainer\n\nstdver 0.10\n\n") + valid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }) << valid_defs[i];
+    }
+    for (size_t i = 0; i < sizeof(invalid_defs) / sizeof(invalid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        bool rejected = false;
+        try
+        {
+            def->FromString(std::string("service example.memorycontainer\n\nstdver 0.10\n\n") + invalid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }
+        catch (ServiceDefinitionVerifyException&)
+        {
+            rejected = true;
+        }
+        EXPECT_TRUE(rejected) << invalid_defs[i];
+    }
 }
 
 TEST(RobDef, PipeUnreliableOptionPerPipe)
@@ -370,6 +496,85 @@ TEST(RobDef, ExceptionDefinitionKeepsService)
     EXPECT_EQ(def->Exceptions[0]->service.lock(), def);
 }
 
+// A type must not be aliased more than once. A repeated import is only a warning, since released
+// service definitions contain them
+TEST(RobDef, DuplicateImportAndAliasRejected)
+{
+    const char* extra_defs[] = {
+        "service example.imported\n\nstdver 0.10\n\nstruct A\nfield int32 a\nend\nstruct B\nfield int32 b\nend\n",
+    };
+    const char* valid_defs[] = {
+        "import example.imported\n\nusing example.imported.A\nusing example.imported.B as C\n\nstruct S\nfield A "
+        "a\nfield C c\nend\n",
+    };
+    const char* invalid_defs[] = {
+        "import example.imported\n\nusing example.imported.A\nusing example.imported.A as C\n\nstruct S\nfield int32 "
+        "a\nend\n",
+        "import example.imported\n\nusing example.imported.A as C\nusing example.imported.A as D\n\nstruct S\nfield "
+        "int32 a\nend\n",
+    };
+    for (size_t i = 0; i < sizeof(valid_defs) / sizeof(valid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        for (size_t j = 0; j < sizeof(extra_defs) / sizeof(extra_defs[0]); j++)
+        {
+            RR_SHARED_PTR<ServiceDefinition> d2 = RR_MAKE_SHARED<ServiceDefinition>();
+            d2->FromString(extra_defs[j]);
+            defs.push_back(d2);
+        }
+        defs.push_back(def);
+        EXPECT_NO_THROW({
+            def->FromString(std::string("service example.dupimport\n\nstdver 0.10\n\n") + valid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }) << valid_defs[i];
+    }
+    for (size_t i = 0; i < sizeof(invalid_defs) / sizeof(invalid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        for (size_t j = 0; j < sizeof(extra_defs) / sizeof(extra_defs[0]); j++)
+        {
+            RR_SHARED_PTR<ServiceDefinition> d2 = RR_MAKE_SHARED<ServiceDefinition>();
+            d2->FromString(extra_defs[j]);
+            defs.push_back(d2);
+        }
+        defs.push_back(def);
+        bool rejected = false;
+        try
+        {
+            def->FromString(std::string("service example.dupimport\n\nstdver 0.10\n\n") + invalid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }
+        catch (ServiceDefinitionVerifyException&)
+        {
+            rejected = true;
+        }
+        EXPECT_TRUE(rejected) << invalid_defs[i];
+    }
+}
+
+TEST(RobDef, DuplicateImportWarning)
+{
+    RR_SHARED_PTR<ServiceDefinition> imported = RR_MAKE_SHARED<ServiceDefinition>();
+    imported->FromString("service example.imported\n\nstdver 0.10\n\nstruct A\nfield int32 a\nend\n");
+    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+    def->FromString("service example.dupimport\n\nstdver 0.10\n\nimport example.imported\nimport "
+                    "example.imported\n\nstruct S\nfield example.imported.A a\nend\n");
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+    defs.push_back(imported);
+    defs.push_back(def);
+    std::vector<ServiceDefinitionParseException> warnings;
+    EXPECT_NO_THROW(VerifyServiceDefinitions(defs, warnings));
+    bool found = false;
+    for (size_t i = 0; i < warnings.size(); i++)
+    {
+        if (std::string(warnings[i].what()).find("more than once") != std::string::npos)
+            found = true;
+    }
+    EXPECT_TRUE(found);
+}
+
 TEST(RobDef, UsingAsMultipleBlanks)
 {
     RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
@@ -384,6 +589,51 @@ TEST(RobDef, UsingAsMultipleBlanks)
     RR_SHARED_PTR<UsingDefinition> u3 = RR_MAKE_SHARED<UsingDefinition>(def);
     ASSERT_NO_THROW(u3->FromString("using c.d as\te"));
     EXPECT_EQ(u3->UnqualifiedName, "e");
+}
+
+// An implementing object must declare the constants of the implemented object
+TEST(RobDef, ImplementsChecksConstants)
+{
+    const char* valid_defs[] = {
+        "object A\nconstant int32 C 1\nconstant string S \"s\"\nproperty int32 p\nend\n\nobject B\nimplements "
+        "A\nconstant int32 C 1\nconstant string S \"s\"\nconstant double D 2.5\nproperty int32 p\nend\n",
+        "object A\nproperty int32 p\nend\n\nobject B\nimplements A\nconstant int32 C 1\nproperty int32 p\nend\n",
+    };
+    const char* invalid_defs[] = {
+        "object A\nconstant int32 C 1\nproperty int32 p\nend\n\nobject B\nimplements A\nproperty int32 p\nend\n",
+        "object A\nconstant int32 C 1\nproperty int32 p\nend\n\nobject B\nimplements A\nconstant int32 C 2\nproperty "
+        "int32 p\nend\n",
+        "object A\nconstant int32 C 1\nproperty int32 p\nend\n\nobject B\nimplements A\nconstant uint32 C 1\nproperty "
+        "int32 p\nend\n",
+        "object A\nconstant int32 C 1\nend\n\nobject B\nimplements A\nend\n",
+    };
+    for (size_t i = 0; i < sizeof(valid_defs) / sizeof(valid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        EXPECT_NO_THROW({
+            def->FromString(std::string("service example.implconst\n\nstdver 0.10\n\n") + valid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }) << valid_defs[i];
+    }
+    for (size_t i = 0; i < sizeof(invalid_defs) / sizeof(invalid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        bool rejected = false;
+        try
+        {
+            def->FromString(std::string("service example.implconst\n\nstdver 0.10\n\n") + invalid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }
+        catch (ServiceDefinitionVerifyException&)
+        {
+            rejected = true;
+        }
+        EXPECT_TRUE(rejected) << invalid_defs[i];
+    }
 }
 
 TEST(RobDef, RecursiveImplementsNotThroughRoot)
@@ -961,6 +1211,48 @@ TEST(RobDef, VerifyUniqueNamesStillChecked)
 
 // A varvalue cannot be an array or a multidimensional array. A sequence of varvalues is a varvalue{list}.
 
+// Function, event and callback parameter names follow the same rules as other names
+TEST(RobDef, ParameterNamesVerified)
+{
+    const char* valid_defs[] = {
+        "object O\nfunction void f(int32 a, double b_c)\nend\n",
+        "object O\nevent ev(int32 value)\ncallback void cb(int32 value)\nend\n",
+    };
+    const char* invalid_defs[] = {
+        "object O\nfunction void f(int32 this)\nend\n",  "object O\nfunction void f(int32 rr_a)\nend\n",
+        "object O\nfunction void f(int32 a_)\nend\n",    "object O\nfunction void f(int32 _a)\nend\n",
+        "object O\nfunction void f(int32 get_a)\nend\n", "object O\nfunction void f(int32 wire)\nend\n",
+        "object O\nevent ev(int32 async_a)\nend\n",      "object O\ncallback void cb(int32 RobotRaconteurA)\nend\n",
+    };
+    for (size_t i = 0; i < sizeof(valid_defs) / sizeof(valid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        EXPECT_NO_THROW({
+            def->FromString(std::string("service example.paramnames\n\nstdver 0.10\n\n") + valid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }) << valid_defs[i];
+    }
+    for (size_t i = 0; i < sizeof(invalid_defs) / sizeof(invalid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        bool rejected = false;
+        try
+        {
+            def->FromString(std::string("service example.paramnames\n\nstdver 0.10\n\n") + invalid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }
+        catch (ServiceDefinitionVerifyException&)
+        {
+            rejected = true;
+        }
+        EXPECT_TRUE(rejected) << invalid_defs[i];
+    }
+}
+
 TEST(RobDef, VarValueArrayRejected)
 {
     const char* valid_defs[] = {
@@ -1043,14 +1335,56 @@ TEST(RobDef, VerifyImplementsChainNotExponential)
     EXPECT_THROW(VerifyServiceDefinitions(defs2), ServiceDefinitionVerifyException);
 }
 
+// Struct constants must be declared with the struct keyword
+TEST(RobDef, StructConstantKeywordRequired)
+{
+    const char* valid_defs[] = {
+        "constant int32 A 1\nconstant struct S {a: A}\n",
+        "object O\nconstant int32 A 1\nconstant struct S {a: A}\nend\n",
+    };
+    const char* invalid_defs[] = {
+        "constant int32 A 1\nconstant Foo S {a: A}\n",
+        "constant int32 A 1\nconstant T S {a: A}\n\nstruct T\nfield int32 a\nend\n",
+        "constant int32 A 1\nconstant example.structconst.T S {a: A}\n",
+        "object O\nconstant int32 A 1\nconstant O S {a: A}\nend\n",
+    };
+    for (size_t i = 0; i < sizeof(valid_defs) / sizeof(valid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        EXPECT_NO_THROW({
+            def->FromString(std::string("service example.structconst\n\nstdver 0.10\n\n") + valid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }) << valid_defs[i];
+    }
+    for (size_t i = 0; i < sizeof(invalid_defs) / sizeof(invalid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        bool rejected = false;
+        try
+        {
+            def->FromString(std::string("service example.structconst\n\nstdver 0.10\n\n") + invalid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }
+        catch (ServiceDefinitionVerifyException&)
+        {
+            rejected = true;
+        }
+        EXPECT_TRUE(rejected) << invalid_defs[i];
+    }
+}
+
 TEST(RobDef, VerifyConstantStructChainNotExponential)
 {
     std::stringstream ss;
     ss << "service example.constantchain\n\nstdver 0.10\n\nconstant double c0 1.0\n";
-    ss << "constant S s0 {a: c0, b: c0}\n";
+    ss << "constant struct s0 {a: c0, b: c0}\n";
     for (int i = 1; i < 40; i++)
     {
-        ss << "constant S s" << i << " {a: s" << (i - 1) << ", b: s" << (i - 1) << "}\n";
+        ss << "constant struct s" << i << " {a: s" << (i - 1) << ", b: s" << (i - 1) << "}\n";
     }
     RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
     ASSERT_NO_THROW(def->FromString(ss.str()));
@@ -1061,8 +1395,8 @@ TEST(RobDef, VerifyConstantStructChainNotExponential)
     // A recursive struct constant is still rejected
     RR_SHARED_PTR<ServiceDefinition> def2 = RR_MAKE_SHARED<ServiceDefinition>();
     ASSERT_NO_THROW(def2->FromString("service example.constantcycle\n\nstdver 0.10\n\nconstant double c0 1.0\n"
-                                     "constant S s0 {a: c0, b: s2}\nconstant S s1 {a: s0, b: s0}\n"
-                                     "constant S s2 {a: s1, b: s1}\nconstant S s3 {a: s2, b: s2}\n"));
+                                     "constant struct s0 {a: c0, b: s2}\nconstant struct s1 {a: s0, b: s0}\n"
+                                     "constant struct s2 {a: s1, b: s1}\nconstant struct s3 {a: s2, b: s2}\n"));
     std::vector<RR_SHARED_PTR<ServiceDefinition> > defs2;
     defs2.push_back(def2);
     EXPECT_THROW(VerifyServiceDefinitions(defs2), ServiceDefinitionVerifyException);
