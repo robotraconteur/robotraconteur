@@ -228,6 +228,58 @@ TEST(ServiceTest3Node, SpecialRequestErrorName)
     cfg.Shutdown();
 }
 
+static std::vector<std::string> objecttypename_implements(const RR_SHARED_PTR<RobotRaconteurNode>& node,
+                                                          const RR_INTRUSIVE_PTR<MessageEntry>& ret)
+{
+    RR_INTRUSIVE_PTR<MessageElement> el;
+    if (!ret->TryFindElement("objectimplements", el))
+        return std::vector<std::string>();
+    return RRListToStringVector(node->UnpackListType<RRArray<char> >(el->CastDataToNestedList(DataTypes_list_t)));
+}
+
+TEST_F(ServiceTest, ObjectTypeNameImplementsQualified)
+{
+    // Both ObjectTypeName handlers (node special request and client connection) must return objectimplements,
+    // with implemented objects from the same service definition fully qualified. obj3 implements obj1 and obj2,
+    // which are declared without a service name.
+    RR_SHARED_PTR<RobotRaconteurNode> server_node = test_server_node_config->node;
+    if (!server_node)
+        return;
+    server_node->RegisterService("ObjectTypeNameImplements", "com.robotraconteur.testing.TestService3",
+                                 RR_MAKE_SHARED<com::robotraconteur::testing::TestService3::obj3_default_impl>());
+
+    std::vector<std::string> expected;
+    expected.push_back("com.robotraconteur.testing.TestService3.obj1");
+    expected.push_back("com.robotraconteur.testing.TestService3.obj2");
+
+    RR_INTRUSIVE_PTR<Message> m = CreateMessage();
+    m->header = CreateMessageHeader();
+    m->header->ReceiverNodeID = NodeID::GetAny();
+    m->header->SenderNodeID = NodeID::NewUniqueID();
+    RR_INTRUSIVE_PTR<MessageEntry> e = CreateMessageEntry(MessageEntryType_ObjectTypeName, "");
+    e->ServicePath = "ObjectTypeNameImplements";
+    m->entries.push_back(e);
+    RR_INTRUSIVE_PTR<Message> node_ret = server_node->SpecialRequest(m, 0, RR_SHARED_PTR<ITransportConnection>());
+    ASSERT_TRUE(node_ret);
+    ASSERT_EQ(node_ret->entries.size(), 1u);
+    EXPECT_EQ(node_ret->entries[0]->Error, MessageErrorType_None);
+    EXPECT_EQ(objecttypename_implements(server_node, node_ret->entries[0]), expected);
+
+    RR_SHARED_PTR<RRObject> obj =
+        RobotRaconteurNode::s()->ConnectService(test_server_node_config->GetServiceURL("ObjectTypeNameImplements"));
+    ASSERT_TRUE(obj);
+    RR_INTRUSIVE_PTR<MessageEntry> e2 = CreateMessageEntry(MessageEntryType_ObjectTypeName, "");
+    e2->ServicePath = "ObjectTypeNameImplements";
+    RR_INTRUSIVE_PTR<MessageEntry> client_ret = rr_cast<ServiceStub>(obj)->GetContext()->ProcessRequest(e2);
+    ASSERT_TRUE(client_ret);
+    EXPECT_EQ(client_ret->FindElement("objecttype")->CastDataToString(),
+              "com.robotraconteur.testing.TestService3.obj3");
+    EXPECT_EQ(objecttypename_implements(RobotRaconteurNode::sp(), client_ret), expected);
+
+    RobotRaconteurNode::s()->DisconnectService(obj);
+    server_node->CloseService("ObjectTypeNameImplements");
+}
+
 TEST(NamedArray, MemoryElementTypeID)
 {
     typedef com::robotraconteur::testing::TestService3::vector3 vector3;

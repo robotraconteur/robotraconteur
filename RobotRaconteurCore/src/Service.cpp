@@ -1320,6 +1320,21 @@ RR_INTRUSIVE_PTR<MessageEntry> ServerContext::ProcessMessageEntry(const RR_INTRU
             ret = CreateMessageEntry(MessageEntryType_ObjectTypeNameRet, m->MemberName);
             std::string objtype = GetObjectType(m->ServicePath, v);
             ret->AddElement("objecttype", stringToRRArray(objtype));
+
+            boost::tuple<boost::string_ref, boost::string_ref> objtype_s = SplitQualifiedName(objtype);
+            RR_SHARED_PTR<ServiceEntryDefinition> def =
+                TryFindByName(GetNode()->GetServiceType(objtype_s.get<0>())->ServiceDef()->Objects, objtype_s.get<1>());
+            if (def && !def->Implements.empty())
+            {
+                // Implements names of objects in the same service definition are stored unqualified
+                std::vector<std::string> implements;
+                BOOST_FOREACH (const std::string& s, def->Implements)
+                {
+                    implements.push_back(boost::contains(s, ".") ? s : objtype_s.get<0>() + "." + s);
+                }
+                RR_INTRUSIVE_PTR<RRList<RRArray<char> > > implements_l = stringVectorToRRList(implements);
+                ret->AddElement("objectimplements", GetNode()->PackListType<RRArray<char> >(implements_l));
+            }
         }
 
         // Object member methods

@@ -1170,7 +1170,13 @@ RR_INTRUSIVE_PTR<Message> RobotRaconteurNode::SpecialRequest(const RR_INTRUSIVE_
 
                 if (!def->Implements.empty())
                 {
-                    RR_INTRUSIVE_PTR<RRList<RRArray<char> > > implements = stringVectorToRRList(def->Implements);
+                    // Implements names of objects in the same service definition are stored unqualified
+                    std::vector<std::string> implements_v;
+                    BOOST_FOREACH (const std::string& s2, def->Implements)
+                    {
+                        implements_v.push_back(boost::contains(s2, ".") ? s2 : objtype_s.get<0>() + "." + s2);
+                    }
+                    RR_INTRUSIVE_PTR<RRList<RRArray<char> > > implements = stringVectorToRRList(implements_v);
                     eret->AddElement("objectimplements", PackListType<RRArray<char> >(implements));
                 }
             }
@@ -1437,7 +1443,13 @@ RR_INTRUSIVE_PTR<Message> RobotRaconteurNode::SpecialRequest(const RR_INTRUSIVE_
 
                 if (!def->Implements.empty())
                 {
-                    RR_INTRUSIVE_PTR<RRList<RRArray<char> > > implements = stringVectorToRRList(def->Implements);
+                    // Implements names of objects in the same service definition are stored unqualified
+                    std::vector<std::string> implements_v;
+                    BOOST_FOREACH (const std::string& s2, def->Implements)
+                    {
+                        implements_v.push_back(boost::contains(s2, ".") ? s2 : objtype_s.get<0>() + "." + s2);
+                    }
+                    RR_INTRUSIVE_PTR<RRList<RRArray<char> > > implements = stringVectorToRRList(implements_v);
                     eret->AddElement("objectimplements", PackListType<RRArray<char> >(implements));
                 }
             }
