@@ -892,41 +892,46 @@ class ServiceTestClient:
         r2_o.d1 = [1.0]
         r2_o_o2.data = "Hello world"
         # Make sure that locks work as expected
-        t1 = False
-        t2 = False
+        # Lists, so that f1 sets the shared values and not its own locals
+        t1 = [False]
+        t2 = [False]
         e1 = threading.Event()
-        # AutoResetEvent e2 = new AutoResetEvent(false);
-        threaderr = False
+        threaderr = [None]
 
         def f1():
             try:
-                r2.func3 = (2.2, 3.3)
+                r2.func3(2.2, 3.3)
                 r2_o_o2.data = "Hello world"
 
                 e1.set()
                 RRN.MonitorEnter(r2_o)
-                assert not t1
-                t2 = True
+                try:
+                    assert not t1[0]
+                    t2[0] = True
 
-                r2_o.d1 = [0.0]
-                RRN.MonitorExit(r2_o)
-            except:
-                import traceback
+                    r2_o.d1 = [0.0]
+                finally:
+                    RRN.MonitorExit(r2_o)
+            except Exception as e:
                 traceback.print_exc()
-                threaderr = True
+                threaderr[0] = e
 
+        t = threading.Thread(target=f1)
         with RRN.ScopedMonitorLock(r1_o):
-            RRN.PostToThreadPool(f1)
-            t1 = True
+            t1[0] = True
+            t.start()
+            assert e1.wait(10)
 
-            time.sleep(0.01)
+            time.sleep(0.1)
             r1.func3(2.2, 3.3)
             r1_o.d1 = [0.0]
-            assert not t2
-            t1 = False
+            assert not t2[0]
+            t1[0] = False
 
-        time.sleep(0.5)
-        assert not threaderr
+        t.join(30)
+        assert not t.is_alive()
+        assert threaderr[0] is None
+        assert t2[0]
 
     def TestAsync(self, url):
         async_wait = threading.Event()
