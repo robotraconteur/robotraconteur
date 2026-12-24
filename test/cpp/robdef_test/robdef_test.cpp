@@ -1000,12 +1000,12 @@ TEST(RobDef, MemberCommaLists)
     EXPECT_TRUE(RobDefTest_ParseMember("property double p [readonly]", &modifiers));
     ASSERT_EQ(modifiers.size(), 1u);
     EXPECT_EQ(modifiers[0], "readonly");
-    EXPECT_TRUE(RobDefTest_ParseMember("property double p [ readonly ,urgent(1, 2), nolock,]", &modifiers));
+    EXPECT_TRUE(RobDefTest_ParseMember("property double p [ readonly ,urgent(1, 2), nolock ]", &modifiers));
     ASSERT_EQ(modifiers.size(), 3u);
     EXPECT_EQ(modifiers[0], "readonly");
     EXPECT_EQ(modifiers[1], "urgent(1, 2)");
     EXPECT_EQ(modifiers[2], "nolock");
-    EXPECT_FALSE(RobDefTest_ParseMember("property double p [readonly ]"));
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [readonly,]"));
     EXPECT_FALSE(RobDefTest_ParseMember("property double p [,readonly]"));
     EXPECT_FALSE(RobDefTest_ParseMember("property double p [readonly,,nolock]"));
     EXPECT_FALSE(RobDefTest_ParseMember("property double p [readonly nolock]"));
@@ -1668,7 +1668,6 @@ TEST(RobDef, ModifierParametersNotExponential)
     EXPECT_TRUE(RobDefTest_ParseMember("property double p [x( 1 ,2,-3.5e2, 0x1F,+.5, abc), y(1. ,a)]", &modifiers));
     ASSERT_EQ(modifiers.size(), 2u);
     EXPECT_EQ(modifiers[0], "x( 1 ,2,-3.5e2, 0x1F,+.5, abc)");
-    EXPECT_FALSE(RobDefTest_ParseMember("property double p [x(1,2 ,3)]"));
     EXPECT_FALSE(RobDefTest_ParseMember("property double p [x(1e,2)]"));
     EXPECT_FALSE(RobDefTest_ParseMember("property double p [x(0x,2)]"));
     EXPECT_FALSE(RobDefTest_ParseMember("property double p [x(01)]"));
@@ -1680,6 +1679,50 @@ TEST(RobDef, ModifierParametersNotExponential)
     defs.push_back(def);
     std::vector<ServiceDefinitionParseException> warnings;
     EXPECT_NO_THROW(VerifyServiceDefinitions(defs, warnings));
+}
+
+TEST(RobDef, ModifierListStandardGrammar)
+{
+    // The standard grammar: modifiers ::= '[' S? modifier (S? ',' S? modifier)* S? ']' and
+    // modifier ::= NAME ('(' S? modifier_param (S? ',' S? modifier_param)* S? ')')?
+    // A blank before a later comma or before ']' was rejected, and a trailing comma was accepted
+    std::vector<std::string> modifiers;
+    EXPECT_TRUE(RobDefTest_ParseMember("property double p [readonly ]", &modifiers));
+    ASSERT_EQ(modifiers.size(), 1u);
+    EXPECT_EQ(modifiers[0], "readonly");
+    EXPECT_TRUE(RobDefTest_ParseMember("property double p [\treadonly ,\turgent\t]", &modifiers));
+    ASSERT_EQ(modifiers.size(), 2u);
+    EXPECT_EQ(modifiers[1], "urgent");
+    EXPECT_TRUE(RobDefTest_ParseMember("property double p [x(1, 2 , 3)]", &modifiers));
+    ASSERT_EQ(modifiers.size(), 1u);
+    EXPECT_EQ(modifiers[0], "x(1, 2 , 3)");
+    EXPECT_TRUE(RobDefTest_ParseMember("property double p [ x( 1 ,2\t,\t3 ) , y ]", &modifiers));
+    ASSERT_EQ(modifiers.size(), 2u);
+    EXPECT_EQ(modifiers[0], "x( 1 ,2\t,\t3 )");
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [readonly,]"));
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [readonly, ]"));
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [readonly, urgent ,]"));
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [x (1)]"));
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [x(1 , )]"));
+
+    // The verifier finds each parameter between the blanks: c is a constant, d is not
+    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+    def->FromString("service example.modifierblanks\n\nstdver 0.10\n\nobject O\nconstant int32 c 1\n"
+                    "property double p [x(1 , 2.5 , c ), readonly ]\nproperty double q [x(1 , d )]\nend\n");
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+    defs.push_back(def);
+    std::vector<ServiceDefinitionParseException> warnings;
+    EXPECT_NO_THROW(VerifyServiceDefinitions(defs, warnings));
+    size_t not_verified = 0;
+    for (size_t i = 0; i < warnings.size(); i++)
+    {
+        if (warnings[i].ShortMessage.find("Could not verify modifier parameters") == 0)
+        {
+            not_verified++;
+            EXPECT_EQ(warnings[i].ShortMessage, "Could not verify modifier parameters: [x(1 , d )]");
+        }
+    }
+    EXPECT_EQ(not_verified, 1u);
 }
 
 TEST(RobDef, UnreliableModifierOptionsCheckedOnce)

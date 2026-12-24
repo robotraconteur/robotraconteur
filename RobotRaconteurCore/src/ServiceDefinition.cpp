@@ -190,7 +190,7 @@ RobotRaconteurVersion::operator bool() const { return *this != RobotRaconteurVer
 #define RR_NUMBER_REGEX "(?:" RR_INT_REGEX "|" RR_HEX_REGEX "|" RR_FLOAT_REGEX ")"
 // One parameter of a modifier. Every integer is also a float, so RR_NUMBER_REGEX matches it two ways, and a list of N
 // parameters that does not match is tried 2^N times. The atomic group keeps the one match a parameter can have. The
-// modifier regexes also take the blanks after the first parameter atomically, so they are not split two ways
+// modifier regexes also take the blanks after each parameter atomically, so they are not split two ways
 #define RR_MODIFIER_PARAM_REGEX "(?>" RR_HEX_REGEX "|" RR_FLOAT_REGEX "|" RR_NAME_REGEX ")"
 
 static void ServiceDefinition_FromStringFormat_common(const boost::regex& r, boost::string_ref l,
@@ -1317,11 +1317,10 @@ static const char* MemberDefinition_SkipBlanks(const char* pos, const char* end)
 // the whole remaining text, and then recursed on the remaining text: quadratic in the length of the list, and
 // one stack frame per element.
 //
-// params_format true: blanks are allowed around the commas and at the end, a comma must be followed by an element
-// params_format false: blanks are allowed before an element and before a comma, and a trailing comma is accepted
+// Blanks are allowed around the commas and at both ends, and a comma must be followed by an element, as the
+// parameters and modifiers rules of the Service Definition standard grammar
 template <typename T>
-static bool MemberDefinition_ParseCommaList(const boost::regex& r_element, boost::string_ref s, std::vector<T>& res,
-                                            bool params_format)
+static bool MemberDefinition_ParseCommaList(const boost::regex& r_element, boost::string_ref s, std::vector<T>& res)
 {
     const char* pos = s.begin();
     const char* end = s.end();
@@ -1340,28 +1339,14 @@ static bool MemberDefinition_ParseCommaList(const boost::regex& r_element, boost
         }
 
         res.push_back(r_match[1]);
-        pos = r_match[0].second;
-
-        if (params_format)
-        {
-            pos = MemberDefinition_SkipBlanks(pos, end);
-            if (pos == end)
-                return true;
-            if (*pos != ',')
-                return false;
-            pos = MemberDefinition_SkipBlanks(pos + 1, end);
-            if (pos == end)
-                return false;
-        }
-        else
-        {
-            if (pos == end)
-                return true;
-            pos = MemberDefinition_SkipBlanks(pos, end);
-            if (pos == end || *pos != ',')
-                return false;
-            ++pos;
-        }
+        pos = MemberDefinition_SkipBlanks(r_match[0].second, end);
+        if (pos == end)
+            return true;
+        if (*pos != ',')
+            return false;
+        pos = MemberDefinition_SkipBlanks(pos + 1, end);
+        if (pos == end)
+            return false;
     }
 }
 
@@ -1370,7 +1355,7 @@ static bool MemberDefinition_ParseParameters(boost::string_ref s, std::vector<T>
 {
     static boost::regex r_param("[ \\t]*(" RR_TYPE_REGEX "(?:\\[[0-9\\,\\*\\-]*\\])?(?:\\{\\w{1,16}\\})?[ \\t]+\\w+)");
 
-    return MemberDefinition_ParseCommaList(r_param, s, res, true);
+    return MemberDefinition_ParseCommaList(r_param, s, res);
 }
 
 // No real definition uses more than a few modifiers on a member, or more than a few parameters on a modifier. The
@@ -1383,7 +1368,7 @@ static bool MemberDefinition_ParseModifiers(boost::string_ref s, std::vector<T>&
 {
     static boost::regex r_modifier_element("[ \\t]*(" RR_NAME_REGEX "(?:\\([\\w\\-\\+\\., \\t]*\\))?)");
 
-    if (!MemberDefinition_ParseCommaList(r_modifier_element, s, res, false))
+    if (!MemberDefinition_ParseCommaList(r_modifier_element, s, res))
     {
         return false;
     }
@@ -1405,7 +1390,7 @@ static bool MemberDefinition_ParseModifiers(boost::string_ref s, std::vector<T>&
     if (!res.empty())
     {
         static boost::regex r_modifier("^[ \\t]*" RR_NAME_REGEX "(?:\\([ \\t]*" RR_MODIFIER_PARAM_REGEX
-                                       "(?>[ \\t]*)(?:,[ \\t]*" RR_MODIFIER_PARAM_REGEX ")*[ \\t]*\\))?");
+                                       "(?>[ \\t]*)(?:,[ \\t]*" RR_MODIFIER_PARAM_REGEX "(?>[ \\t]*))*\\))?");
         BOOST_FOREACH (const std::string& s2, res)
         {
             if (!boost::regex_match(s2, r_modifier))
@@ -3824,7 +3809,7 @@ void VerifyModifier(boost::string_ref modifier_str, const RR_SHARED_PTR<MemberDe
                     std::vector<ServiceDefinitionParseException>& warnings)
 {
     static boost::regex r_modifier("^[ \\t]*" RR_NAME_REGEX "(?:\\([ \\t]*(" RR_MODIFIER_PARAM_REGEX
-                                   "(?>[ \\t]*)(?:,[ \\t]*" RR_MODIFIER_PARAM_REGEX ")*)[ \\t]*\\))?");
+                                   "(?>[ \\t]*)(?:,[ \\t]*" RR_MODIFIER_PARAM_REGEX "(?>[ \\t]*))*)\\))?");
     ref_match r_match;
 
     if (!boost::regex_match(modifier_str.begin(), modifier_str.end(), r_match, r_modifier))
