@@ -4388,6 +4388,54 @@ rrimplements get_implements(const RR_SHARED_PTR<ServiceEntryDefinition>& obj,
     return out;
 }
 
+// Blanks in a modifier or a constant value are not significant (outside a string literal), so the implements checks
+// compare the text with them removed
+static std::string ServiceDefinition_RemoveBlanks(boost::string_ref s)
+{
+    std::string o;
+    o.reserve(s.size());
+    bool in_string = false;
+    for (size_t i = 0; i < s.size(); i++)
+    {
+        char c = s[i];
+        if (in_string)
+        {
+            o += c;
+            if (c == '\\' && i + 1 < s.size())
+            {
+                o += s[++i];
+            }
+            else if (c == '"')
+            {
+                in_string = false;
+            }
+            continue;
+        }
+        if (c == '"')
+        {
+            in_string = true;
+        }
+        else if (c == ' ' || c == '\t')
+        {
+            continue;
+        }
+        o += c;
+    }
+    return o;
+}
+
+static bool ServiceDefinition_CompareModifiers(const std::vector<std::string>& m1, const std::vector<std::string>& m2)
+{
+    if (m1.size() != m2.size())
+        return false;
+    for (size_t i = 0; i < m1.size(); i++)
+    {
+        if (ServiceDefinition_RemoveBlanks(m1[i]) != ServiceDefinition_RemoveBlanks(m2[i]))
+            return false;
+    }
+    return true;
+}
+
 bool CompareTypeDefinition(const RR_SHARED_PTR<ServiceDefinition>& d1, const RR_SHARED_PTR<TypeDefinition>& t1,
                            const RR_SHARED_PTR<ServiceDefinition>& d2, const RR_SHARED_PTR<TypeDefinition>& t2)
 {
@@ -4458,7 +4506,7 @@ bool CompareMember(const RR_SHARED_PTR<MemberDefinition>& m1, const RR_SHARED_PT
 {
     if (m1->Name != m2->Name)
         return false;
-    if (!boost::range::equal(m1->Modifiers, m2->Modifiers))
+    if (!ServiceDefinition_CompareModifiers(m1->Modifiers, m2->Modifiers))
         return false;
 
     RR_SHARED_PTR<ServiceEntryDefinition> e1 = m1->ServiceEntry.lock();
@@ -4688,7 +4736,7 @@ void VerifyObject(const RR_SHARED_PTR<ServiceEntryDefinition>& obj, const RR_SHA
                     obj->ParseInfo);
 
             if (c2->Type->ToString() != ee->Type->ToString() ||
-                boost::trim_copy(c2->Value) != boost::trim_copy(ee->Value))
+                ServiceDefinition_RemoveBlanks(c2->Value) != ServiceDefinition_RemoveBlanks(ee->Value))
                 throw ServiceDefinitionVerifyException("Constant \"" + ee->Name + "\" in object \"" + obj->Name +
                                                            "\" does not match implemented constant",
                                                        c2->ParseInfo);

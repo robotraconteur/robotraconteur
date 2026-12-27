@@ -636,6 +636,57 @@ TEST(RobDef, ImplementsChecksConstants)
     }
 }
 
+// Blanks inside a modifier or a constant value are not significant, so an implementing object may write them
+// differently. Blanks inside a string constant are part of the value.
+TEST(RobDef, ImplementsIgnoresBlanks)
+{
+    const char* valid_defs[] = {
+        "object A\nproperty double x [m(1,2)]\nend\n\nobject B\nimplements A\nproperty double x [m( 1 , 2 )]\nend\n",
+        "object A\nconstant int32[] C {1,2}\nproperty int32 p\nend\n\nobject B\nimplements A\nconstant int32[] C { 1, "
+        "2 }\nproperty int32 p\nend\n",
+        "object A\nconstant int32 K 1\nconstant struct S {a:K}\nproperty int32 p\nend\n\nobject B\nimplements "
+        "A\nconstant int32 K 1\nconstant struct S { a: K }\nproperty int32 p\nend\n",
+        "object A\nconstant int32[] C {1, 2}\nproperty int32 p\nend\n\nobject B\nimplements A\nconstant int32[] C {1, "
+        "\\\n    2}\nproperty int32 p\nend\n",
+        "object A\nconstant string S \"a \\\" b\"\nproperty int32 p\nend\n\nobject B\nimplements A\nconstant string S "
+        "\"a \\\" b\"\nproperty int32 p\nend\n",
+    };
+    const char* invalid_defs[] = {
+        "object A\nconstant string S \"a b\"\nproperty int32 p\nend\n\nobject B\nimplements A\nconstant string S "
+        "\"ab\"\nproperty int32 p\nend\n",
+        "object A\nproperty double x [m(1,2)]\nend\n\nobject B\nimplements A\nproperty double x [m(12)]\nend\n",
+        "object A\nconstant int32[] C {1,2}\nproperty int32 p\nend\n\nobject B\nimplements A\nconstant int32[] C "
+        "{12}\nproperty int32 p\nend\n",
+    };
+    for (size_t i = 0; i < sizeof(valid_defs) / sizeof(valid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        EXPECT_NO_THROW({
+            def->FromString(std::string("service example.implblanks\n\nstdver 0.10\n\n") + valid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }) << valid_defs[i];
+    }
+    for (size_t i = 0; i < sizeof(invalid_defs) / sizeof(invalid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        bool rejected = false;
+        try
+        {
+            def->FromString(std::string("service example.implblanks\n\nstdver 0.10\n\n") + invalid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }
+        catch (ServiceDefinitionVerifyException&)
+        {
+            rejected = true;
+        }
+        EXPECT_TRUE(rejected) << invalid_defs[i];
+    }
+}
+
 TEST(RobDef, RecursiveImplementsNotThroughRoot)
 {
     std::string def_text = "service example.implementscycle\n\nstdver 0.10\n\n"
