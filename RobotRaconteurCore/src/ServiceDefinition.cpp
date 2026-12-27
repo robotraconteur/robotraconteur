@@ -3250,7 +3250,17 @@ void EnumDefinition::FromString(boost::string_ref s, const ServiceDefinitionPars
 
         boost::trim(line);
         comma_endl = boost::ends_with(line, ",");
-        boost::trim_right_if(line, boost::is_any_of(","));
+        if (comma_endl)
+        {
+            // Remove the one comma that separates this line from the next value. Another comma before it would be
+            // an empty value
+            line.erase(line.size() - 1);
+            boost::trim_right(line);
+            if (boost::ends_with(line, ","))
+            {
+                throw ServiceDefinitionParseException("Enum parse error", working_info);
+            }
+        }
 
         std::vector<std::string> values2;
         boost::split(values2, line, boost::is_any_of(","));
@@ -3327,6 +3337,12 @@ void EnumDefinition::FromString(boost::string_ref s, const ServiceDefinitionPars
                 enum_i.HexValue = (Values.rbegin() + 1)->HexValue;
             }
         }
+    }
+
+    // Commas separate values: the last value must not be followed by a comma
+    if (!Values.empty() && comma_endl)
+    {
+        throw ServiceDefinitionParseException("Enum parse error", working_info);
     }
 
     if (!VerifyValues())

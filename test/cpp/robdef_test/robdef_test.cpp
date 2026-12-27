@@ -872,6 +872,50 @@ TEST(RobDef, OptionBeforeStdver)
     }
 }
 
+// Commas separate enum values: one comma may end a line when another value follows, and no comma may follow the
+// last value. All trailing commas used to be removed, so a = 0,, and a comma before end were accepted.
+TEST(RobDef, EnumTrailingCommaRejected)
+{
+    const char* valid_defs[] = {
+        "enum E\na = 0,\nb = 1\nend\n",
+        "enum E\na = 0, b = 1\nend\n",
+        "enum E\na = 0 ,\nb\nend\n",
+        "enum E\na = 0,\n\n## doc\nb,\n    c = 5\nend\n",
+    };
+    const char* invalid_defs[] = {
+        "enum E\na = 0,,\nb = 1\nend\n",    "enum E\na = 0,,\nend\n",        "enum E\na = 0, ,\nb = 1\nend\n",
+        "enum E\na = 0,\n,\nb = 1\nend\n",  "enum E\na = 0, b = 1,\nend\n",  "enum E\na = 0,\nend\n",
+        "enum E\na = 0,\nb = 1 ,\n\nend\n", "enum E\na = 0\n, b = 1\nend\n",
+    };
+    for (size_t i = 0; i < sizeof(valid_defs) / sizeof(valid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        EXPECT_NO_THROW({
+            def->FromString(std::string("service example.enumcommas\n\nstdver 0.10\n\n") + valid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }) << valid_defs[i];
+    }
+    for (size_t i = 0; i < sizeof(invalid_defs) / sizeof(invalid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        bool rejected = false;
+        try
+        {
+            def->FromString(std::string("service example.enumcommas\n\nstdver 0.10\n\n") + invalid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }
+        catch (ServiceDefinitionException&)
+        {
+            rejected = true;
+        }
+        EXPECT_TRUE(rejected) << invalid_defs[i];
+    }
+}
+
 TEST(RobDef, EnumMinInt32HexRoundTrip)
 {
     // The most negative hex enum value is printed by negating it, which must not overflow int32_t
