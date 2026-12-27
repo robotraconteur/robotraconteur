@@ -4135,6 +4135,15 @@ std::string VerifyMember(const RR_SHARED_PTR<MemberDefinition>& m, const RR_SHAR
                 std::vector<RR_SHARED_PTR<TypeDefinition> > params2;
                 std::copy(f->Parameters.begin(), --f->Parameters.end(), std::back_inserter(params2));
                 VerifyParameters(params2, def, defs);
+                // The generator parameter follows the same name rules as the others
+                const RR_SHARED_PTR<TypeDefinition>& gen_param = f->Parameters.back();
+                VerifyName(gen_param->Name, def, gen_param->ParseInfo);
+                BOOST_FOREACH (const RR_SHARED_PTR<TypeDefinition>& p3, params2)
+                {
+                    if (p3->Name == gen_param->Name)
+                        throw ServiceDefinitionVerifyException("Parameters must have unique names",
+                                                               gen_param->ParseInfo);
+                }
                 generator_found = true;
             }
             else

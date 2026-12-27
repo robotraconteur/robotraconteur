@@ -1595,6 +1595,51 @@ TEST(RobDef, VarValueArrayRejected)
 // Each of the following definitions has a chain of N types where every type uses the earlier types through
 // more than one path. Walking every path takes 2^N steps, so the verifier must visit each type once.
 
+// The generator parameter (the last parameter of a generator function) follows the same name rules as the other
+// parameters, and its name must be unique among them
+TEST(RobDef, GeneratorParameterNameVerified)
+{
+    const char* valid_defs[] = {
+        "object O\nfunction void f(int32 a, double{generator} b)\nfunction double{generator} g(int32{generator} "
+        "values)\nend\n",
+    };
+    const char* invalid_defs[] = {
+        "object O\nfunction void f(int32{generator} this)\nend\n",
+        "object O\nfunction void f(int32{generator} wire)\nend\n",
+        "object O\nfunction void f(int32{generator} rr_a)\nend\n",
+        "object O\nfunction void f(int32{generator} a_)\nend\n",
+        "object O\nfunction void f(int32{generator} get_a)\nend\n",
+        "object O\nfunction void f(int32 a, double{generator} a)\nend\n",
+    };
+    for (size_t i = 0; i < sizeof(valid_defs) / sizeof(valid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        EXPECT_NO_THROW({
+            def->FromString(std::string("service example.genparamname\n\nstdver 0.10\n\n") + valid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }) << valid_defs[i];
+    }
+    for (size_t i = 0; i < sizeof(invalid_defs) / sizeof(invalid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        bool rejected = false;
+        try
+        {
+            def->FromString(std::string("service example.genparamname\n\nstdver 0.10\n\n") + invalid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }
+        catch (ServiceDefinitionVerifyException&)
+        {
+            rejected = true;
+        }
+        EXPECT_TRUE(rejected) << invalid_defs[i];
+    }
+}
+
 TEST(RobDef, VerifyImplementsChainNotExponential)
 {
     std::stringstream ss;
