@@ -803,6 +803,35 @@ int main(int argc, char* argv[])
     return RUN_ALL_TESTS();
 }
 
+// Documentation comment lines are removed before line continuations are joined, so a documentation comment that
+// ends in a backslash does not swallow the next line. Inside a block it used to, and the next field, constant, enum
+// value or end silently disappeared.
+TEST(RobDef, DocstringBackslashInBlock)
+{
+    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+    defs.push_back(def);
+    ASSERT_NO_THROW({
+        def->FromString("service example.docbackslash\n\nstdver 0.10\n\n"
+                        "enum E\n## enum doc \\\na = 1,\nb = 2\nend\n\n"
+                        "struct S\n## path C:\\\nconstant int32 C 3\n## doc \\\nfield int32 a\n"
+                        "field int32 b\n## last \\\nend\n\n"
+                        "object O\n## member doc \\\nproperty int32 p\nend\n");
+        VerifyServiceDefinitions(defs);
+    });
+    ASSERT_EQ(def->Enums.size(), 1u);
+    ASSERT_EQ(def->Enums[0]->Values.size(), 2u);
+    EXPECT_EQ(def->Enums[0]->Values[0].Name, "a");
+    ASSERT_EQ(def->Structures.size(), 1u);
+    ASSERT_EQ(def->Structures[0]->Constants.size(), 1u);
+    ASSERT_EQ(def->Structures[0]->Members.size(), 2u);
+    EXPECT_EQ(def->Structures[0]->Members[0]->Name, "a");
+    EXPECT_NE(def->Structures[0]->Members[0]->DocString.find("doc \\"), std::string::npos);
+    ASSERT_EQ(def->Objects.size(), 1u);
+    ASSERT_EQ(def->Objects[0]->Members.size(), 1u);
+    EXPECT_EQ(def->Objects[0]->Members[0]->Name, "p");
+}
+
 TEST(RobDef, LineContinuationLineNumbers)
 {
     // The lines joined by a line continuation were counted as one line, so every later line number was low

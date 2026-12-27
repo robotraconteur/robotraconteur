@@ -244,6 +244,7 @@ static bool ServiceDefinition_GetLine(T& is, std::string& l, std::string& docstr
 
     while (true)
     {
+        bool is_docstring = false;
         if (!std::getline(is, l2))
             return false;
         parse_info.LineNumber++;
@@ -267,6 +268,9 @@ static bool ServiceDefinition_GetLine(T& is, std::string& l, std::string& docstr
                 docstring_v.push_back(r_docstring_match[1].str());
                 continue;
             }
+            // Documentation lines are removed before line continuations are joined, so a documentation line that
+            // ends in a backslash does not continue onto the next line
+            is_docstring = true;
         }
 
         if (boost::regex_match(l2, r_comment))
@@ -281,7 +285,7 @@ static bool ServiceDefinition_GetLine(T& is, std::string& l, std::string& docstr
             continue;
         }
 
-        while (boost::ends_with(l2, "\\"))
+        while (!is_docstring && boost::ends_with(l2, "\\"))
         {
             if (l2.empty())
                 throw InternalErrorException("Internal parsing error");
