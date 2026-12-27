@@ -3520,16 +3520,27 @@ void VerifyName(const std::string& name, const RR_SHARED_PTR<ServiceDefinition>&
 
     std::string name2 = boost::to_lower_copy(name);
 
-    if (!ignorereserved)
+    // this, self, Me, and the keywords are reserved in every segment of a service name, also in the names reserved
+    // for Robot Raconteur, which are exempt from the rules on reserved prefixes only
+    std::vector<std::string> segments;
+    if (allowdot)
+        boost::split(segments, name, boost::is_any_of("."));
+    else
+        segments.push_back(name);
+    BOOST_FOREACH (const std::string& segment, segments)
     {
-        if (name == "this" || name == "self" || name == "Me")
+        if (segment == "this" || segment == "self" || segment == "Me")
             throw ServiceDefinitionVerifyException("The names \"this\", \"self\", and \"Me\" are reserved", parse_info);
 
-        if (ServiceDefinition_IsKeyword(name))
+        if (ServiceDefinition_IsKeyword(segment))
         {
             throw ServiceDefinitionVerifyException("Name \"" + name + "\" is reserved", parse_info);
         }
+    }
 
+    // In a service name, the reserved prefixes apply to the first segment only
+    if (!ignorereserved)
+    {
         if (boost::starts_with(name2, "get_") || boost::starts_with(name2, "set_") || boost::starts_with(name2, "rr") ||
             boost::starts_with(name2, "robotraconteur") || boost::starts_with(name2, "async_"))
         {
@@ -5263,8 +5274,10 @@ ROBOTRACONTEUR_CORE_API void VerifyServiceDefinitions(const std::vector<RR_SHARE
     {
         e->CheckVersion();
 
-        if (!boost::starts_with(e->Name, "RobotRaconteurTestService") && !(e->Name == "RobotRaconteurServiceIndex"))
-            VerifyName(e->Name, e, e->ParseInfo, true);
+        // The names reserved for Robot Raconteur are exempt from the rules on reserved prefixes only
+        bool rr_reserved_name =
+            boost::starts_with(e->Name, "RobotRaconteurTestService") || e->Name == "RobotRaconteurServiceIndex";
+        VerifyName(e->Name, e, e->ParseInfo, true, rr_reserved_name);
 
         if (boost::ends_with(e->Name, "_signed"))
             throw ServiceDefinitionVerifyException("Service definition names ending with \"_signed\" are reserved",

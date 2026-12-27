@@ -175,6 +175,57 @@ TEST(RobDef, FromStringRecordsFirstLine)
     EXPECT_EQ(def->ParseInfo.Line, "service example.firstline");
 }
 
+// this, self, and Me are reserved in every segment of a service name, also for the names reserved for Robot Raconteur,
+// which are exempt from the rules on reserved prefixes only
+TEST(RobDef, ReservedNamesInServiceNameSegments)
+{
+    const char* valid_defs[] = {
+        "service example.thistle.selfish\n\nstdver 0.10\n\nstruct S\nfield int32 a\nend\n",
+        "service RobotRaconteurTestService3.sub\n\nstdver 0.10\n\nstruct S\nfield int32 a\nend\n",
+        "service RobotRaconteurServiceIndex\n\nstdver 0.10\n\nstruct S\nfield int32 a\nend\n",
+        "service com.robotraconteur.objects.rrx\n\nstdver 0.10\n\nstruct S\nfield int32 a\nend\n",
+        "service example.get_x.pipes\n\nstdver 0.10\n\nstruct S\nfield int32 a\nend\n",
+    };
+    const char* invalid_defs[] = {
+        "service com.this.x\n\nstdver 0.10\n\nstruct S\nfield int32 a\nend\n",
+        "service this.d\n\nstdver 0.10\n\nstruct S\nfield int32 a\nend\n",
+        "service a.self\n\nstdver 0.10\n\nstruct S\nfield int32 a\nend\n",
+        "service Me.l0\n\nstdver 0.10\n\nstruct S\nfield int32 a\nend\n",
+        "service RobotRaconteurTestService.this\n\nstdver 0.10\n\nstruct S\nfield int32 a\nend\n",
+        "service experimental.pipe\n\nstdver 0.10\n\nstruct S\nfield int32 a\nend\n",
+        "service object.x\n\nstdver 0.10\n\nstruct S\nfield int32 a\nend\n",
+        "service com.end.x\n\nstdver 0.10\n\nstruct S\nfield int32 a\nend\n",
+        "service RobotRaconteurTestService.struct\n\nstdver 0.10\n\nstruct S\nfield int32 a\nend\n",
+    };
+    for (size_t i = 0; i < sizeof(valid_defs) / sizeof(valid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        EXPECT_NO_THROW({
+            def->FromString(valid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }) << valid_defs[i];
+    }
+    for (size_t i = 0; i < sizeof(invalid_defs) / sizeof(invalid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        bool rejected = false;
+        try
+        {
+            def->FromString(invalid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }
+        catch (ServiceDefinitionVerifyException&)
+        {
+            rejected = true;
+        }
+        EXPECT_TRUE(rejected) << invalid_defs[i];
+    }
+}
+
 TEST(RobDef, StdVerOnlyOnce)
 {
     RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
