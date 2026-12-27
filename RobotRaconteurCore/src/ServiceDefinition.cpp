@@ -2912,6 +2912,8 @@ bool ConstantDefinition::VerifyTypeAndValue(TypeDefinition& t, boost::string_ref
     {
         if (t.ArrayType != DataTypes_ArrayTypes_none)
             return false;
+        if (t.ContainerType != DataTypes_ContainerTypes_none)
+            return false;
         if (t.Type == DataTypes_string_t)
         {
             // Printable ASCII only, as ValueToString reads it: other characters must be written as escapes

@@ -1416,6 +1416,48 @@ TEST(RobDef, VerifyImplementsChainNotExponential)
 }
 
 // Struct constants must be declared with the struct keyword
+// String and structure constants take no array or container suffix, the same as numeric constants
+TEST(RobDef, StringStructConstantContainerRejected)
+{
+    const char* valid_defs[] = {
+        "constant string S \"x\"\nconstant int32 C 1\nconstant struct K {a: C}\n",
+    };
+    const char* invalid_defs[] = {
+        "constant string{list} S \"x\"\n",
+        "constant string{int32} S \"x\"\n",
+        "constant string{generator} S \"x\"\n",
+        "constant int32 C 1\nconstant struct{string} K {a: C}\n",
+        "constant int32 C 1\nconstant struct{list} K {a: C}\n",
+    };
+    for (size_t i = 0; i < sizeof(valid_defs) / sizeof(valid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        EXPECT_NO_THROW({
+            def->FromString(std::string("service example.constcontainer\n\nstdver 0.10\n\n") + valid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }) << valid_defs[i];
+    }
+    for (size_t i = 0; i < sizeof(invalid_defs) / sizeof(invalid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        bool rejected = false;
+        try
+        {
+            def->FromString(std::string("service example.constcontainer\n\nstdver 0.10\n\n") + invalid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }
+        catch (ServiceDefinitionException&)
+        {
+            rejected = true;
+        }
+        EXPECT_TRUE(rejected) << invalid_defs[i];
+    }
+}
+
 TEST(RobDef, StructConstantKeywordRequired)
 {
     const char* valid_defs[] = {
