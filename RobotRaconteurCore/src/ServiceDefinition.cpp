@@ -4105,6 +4105,8 @@ std::string VerifyMember(const RR_SHARED_PTR<MemberDefinition>& m, const RR_SHAR
                     throw ServiceDefinitionVerifyException("Generator return must use generator container",
                                                            f->ParseInfo);
                 }
+                // void takes no array or container, as for a function that is not a generator
+                VerifyReturnType(f->ReturnType, def, defs);
             }
 
             if (!f->Parameters.empty() && f->Parameters.back()->ContainerType == DataTypes_ContainerTypes_generator)

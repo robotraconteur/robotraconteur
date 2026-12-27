@@ -1457,6 +1457,47 @@ TEST(RobDef, ParameterNamesVerified)
     }
 }
 
+// The void return of a generator function takes no array or container suffix, as for any other function
+TEST(RobDef, GeneratorVoidReturnSuffixRejected)
+{
+    const char* valid_defs[] = {
+        "object O\nfunction void f(int32{generator} g)\nfunction double{generator} h(int32{generator} g)\nend\n",
+    };
+    const char* invalid_defs[] = {
+        "object O\nfunction void[] f(int32{generator} g)\nend\n",
+        "object O\nfunction void[]{string} f(int32{generator} g)\nend\n",
+        "object O\nfunction void{list} f(int32{generator} g)\nend\n",
+        "object O\nfunction void[*] f(int32{generator} g)\nend\n",
+    };
+    for (size_t i = 0; i < sizeof(valid_defs) / sizeof(valid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        EXPECT_NO_THROW({
+            def->FromString(std::string("service example.genvoid\n\nstdver 0.10\n\n") + valid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }) << valid_defs[i];
+    }
+    for (size_t i = 0; i < sizeof(invalid_defs) / sizeof(invalid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        bool rejected = false;
+        try
+        {
+            def->FromString(std::string("service example.genvoid\n\nstdver 0.10\n\n") + invalid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }
+        catch (ServiceDefinitionException&)
+        {
+            rejected = true;
+        }
+        EXPECT_TRUE(rejected) << invalid_defs[i];
+    }
+}
+
 TEST(RobDef, VarValueArrayRejected)
 {
     const char* valid_defs[] = {
