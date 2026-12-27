@@ -346,6 +346,47 @@ TEST(RobDef, ObjRefArrayWithContainerRejected)
 }
 
 // Memory members cannot have a container type
+// A maximum array length must be positive. [0-] was stored the same as [], so memory and objref members accepted
+// it and printed it back as [].
+TEST(RobDef, ZeroMaxArrayLengthRejected)
+{
+    const char* valid_defs[] = {
+        "object O\nmemory int32[] m\nobjref O[] o\nproperty double[3-] p\nend\n",
+    };
+    const char* invalid_defs[] = {
+        "object O\nmemory int32[0-] m\nend\n",     "object O\nobjref O[0-] o\nend\n",
+        "object O\nobjref varobject[0-] o\nend\n", "struct S\nfield double[0-] a\nend\n",
+        "object O\nproperty double[0-] p\nend\n",
+    };
+    for (size_t i = 0; i < sizeof(valid_defs) / sizeof(valid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        EXPECT_NO_THROW({
+            def->FromString(std::string("service example.zeromax\n\nstdver 0.10\n\n") + valid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }) << valid_defs[i];
+    }
+    for (size_t i = 0; i < sizeof(invalid_defs) / sizeof(invalid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        bool rejected = false;
+        try
+        {
+            def->FromString(std::string("service example.zeromax\n\nstdver 0.10\n\n") + invalid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }
+        catch (ServiceDefinitionException&)
+        {
+            rejected = true;
+        }
+        EXPECT_TRUE(rejected) << invalid_defs[i];
+    }
+}
+
 TEST(RobDef, MemoryContainerRejected)
 {
     const char* valid_defs[] = {

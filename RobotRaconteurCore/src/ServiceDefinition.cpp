@@ -2273,6 +2273,12 @@ void TypeDefinition::FromString(boost::string_ref s, const ServiceDefinitionPars
             ArrayLength.resize(1);
             ArrayLength.at(0) = TypeDefinition_ParseArrayLength(array_max_var_result, s, ParseInfo);
             ArrayVarLength = true;
+            // A maximum length of zero would be stored the same as [] (unbounded), so [0-] is not a maximum length
+            if (ArrayLength.at(0) == 0)
+            {
+                throw ServiceDefinitionParseException(
+                    "Could not parse type \"" + trim_copy(s.to_string()) + "\": invalid array length", ParseInfo);
+            }
         }
         else if (array_multi_result.matched)
         {
