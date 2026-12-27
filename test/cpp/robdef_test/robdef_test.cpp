@@ -524,6 +524,35 @@ TEST(RobDef, PipeUnreliableModifierAndOptionWarning)
     EXPECT_EQ(combination_warnings, 1u);
 }
 
+// Modifiers must be unique, or have different parameters when the name is repeated. A repeated known modifier
+// already gave a warning; a repeated unknown modifier with the same parameters gave none.
+TEST(RobDef, RepeatedUnknownModifierWarning)
+{
+    const char* defs_text[] = {
+        "object O\nproperty int32 a [m(1), m(1)]\nend\n", "object O\nproperty int32 a [m(1), m( 1 )]\nend\n",
+        "object O\nproperty int32 a [m, m]\nend\n",       "object O\nproperty int32 a [m(1), m(2)]\nend\n",
+        "object O\nproperty int32 a [m, n]\nend\n",
+    };
+    const size_t expected_warnings[] = {1, 1, 1, 0, 0};
+    for (size_t i = 0; i < sizeof(defs_text) / sizeof(defs_text[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        ASSERT_NO_THROW(
+            def->FromString(std::string("service example.repeatedmodifier\n\nstdver 0.10\n\n") + defs_text[i]));
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        std::vector<ServiceDefinitionParseException> warnings;
+        ASSERT_NO_THROW(VerifyServiceDefinitions(defs, warnings)) << defs_text[i];
+        size_t combination_warnings = 0;
+        for (size_t j = 0; j < warnings.size(); j++)
+        {
+            if (warnings[j].ShortMessage.find("Invalid member modifier combination") == 0)
+                combination_warnings++;
+        }
+        EXPECT_EQ(combination_warnings, expected_warnings[i]) << defs_text[i];
+    }
+}
+
 TEST(RobDef, PhysicalActionModifiers)
 {
     std::string def_text = "service example.physicalaction\n\n"

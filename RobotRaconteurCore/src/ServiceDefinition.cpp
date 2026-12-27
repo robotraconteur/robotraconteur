@@ -3945,6 +3945,7 @@ void VerifyModifiers(const RR_SHARED_PTR<MemberDefinition>& m, bool readwrite, b
     bool nolock_found = false;
     bool perclient_found = false;
     bool urgent_found = false;
+    std::set<std::string> unknown_found;
 
     BOOST_FOREACH (std::string& s, m->Modifiers)
     {
@@ -4070,6 +4071,17 @@ void VerifyModifiers(const RR_SHARED_PTR<MemberDefinition>& m, bool readwrite, b
         VerifyModifier(s, m, warnings);
 
         warnings.push_back(ServiceDefinitionParseException("Unknown member modifier: [" + s + "]", m->ParseInfo));
+
+        // Modifiers must be unique, or have different parameters when the name is repeated. Known modifiers are
+        // checked above; blanks are not significant
+        std::string s_key = s;
+        boost::erase_all(s_key, " ");
+        boost::erase_all(s_key, "\t");
+        if (!unknown_found.insert(s_key).second)
+        {
+            warnings.push_back(
+                ServiceDefinitionParseException("Invalid member modifier combination: [" + s + "]", m->ParseInfo));
+        }
     }
 
     // actuates and influences describe what writing or calling a member does, so they do not apply to a member
