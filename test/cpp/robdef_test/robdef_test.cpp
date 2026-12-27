@@ -916,6 +916,49 @@ TEST(RobDef, LineContinuationLineNumbers)
     }
 }
 
+// A line that is joined by a continuation is a statement, even if it would otherwise be a comment line. A line that is
+// only a backslash followed by a comment line used to be read as a comment inside a block.
+TEST(RobDef, ContinuationIntoCommentLineRejected)
+{
+    const char* valid_defs[] = {
+        "struct S\nfield int32 a\n# comment \\\nfield int32 b\nend\n",
+        "struct S\nfield int32 \\\na\nend\n",
+    };
+    const char* invalid_defs[] = {
+        "struct S\nfield int32 a\n\\\n# not a comment after joining\nend\n",
+        "struct S\nfield int32 a\n\\\n## not documentation\nend\n",
+        "\\\n# top level\nstruct S\nfield int32 a\nend\n",
+        "struct S\nfield int32 a \\\n# note\nend\n",
+    };
+    for (size_t i = 0; i < sizeof(valid_defs) / sizeof(valid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        EXPECT_NO_THROW({
+            def->FromString(std::string("service example.continuationcomment\n\nstdver 0.10\n\n") + valid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }) << valid_defs[i];
+    }
+    for (size_t i = 0; i < sizeof(invalid_defs) / sizeof(invalid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        bool rejected = false;
+        try
+        {
+            def->FromString(std::string("service example.continuationcomment\n\nstdver 0.10\n\n") + invalid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }
+        catch (ServiceDefinitionException&)
+        {
+            rejected = true;
+        }
+        EXPECT_TRUE(rejected) << invalid_defs[i];
+    }
+}
+
 TEST(RobDef, RecursionCheckUsesQualifiedNames)
 {
     // A pod or namedarray that contains a type with the same name from another service definition is not

@@ -285,8 +285,10 @@ static bool ServiceDefinition_GetLine(T& is, std::string& l, std::string& docstr
             continue;
         }
 
+        bool continued = false;
         while (!is_docstring && boost::ends_with(l2, "\\"))
         {
+            continued = true;
             if (l2.empty())
                 throw InternalErrorException("Internal parsing error");
             *l2.rbegin() = ' ';
@@ -306,6 +308,13 @@ static bool ServiceDefinition_GetLine(T& is, std::string& l, std::string& docstr
         if (!boost::regex_match(l2, r_valid))
         {
             throw ServiceDefinitionParseException("Service definition must contain only ASCII characters", parse_info);
+        }
+
+        // A line joined by a continuation is a statement even when it starts with #. The text of a block is read a
+        // second time, where such a line would be taken for a comment and dropped
+        if (continued && (boost::regex_match(l2, r_comment) || boost::regex_match(l2, r_docstring)))
+        {
+            throw ServiceDefinitionParseException("Line continuation must not join a comment line", parse_info);
         }
 
         l.swap(l2);
