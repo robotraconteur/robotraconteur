@@ -696,6 +696,61 @@ TEST(RobDef, DuplicateImportWarning)
     EXPECT_TRUE(found);
 }
 
+// using brings imported types into scope. A constant is not a type, and imported constants cannot be used, so using a
+// constant is rejected. Exceptions are types and can be used.
+TEST(RobDef, UsingConstantRejected)
+{
+    const char* extra_defs[] = {
+        "service example.imported\n\nstdver 0.10\n\nconstant int32 C 5\nexception E\n\nstruct A\nfield int32 a\nend\n",
+    };
+    const char* valid_defs[] = {
+        "import example.imported\n\nusing example.imported.A\nusing example.imported.E\n\nstruct S\nfield A a\nend\n",
+    };
+    const char* invalid_defs[] = {
+        "import example.imported\n\nusing example.imported.C\n\nstruct S\nfield int32 a\nend\n",
+        "import example.imported\n\nusing example.imported.C as K\n\nstruct S\nfield int32 a\nend\n",
+    };
+    for (size_t i = 0; i < sizeof(valid_defs) / sizeof(valid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        for (size_t j = 0; j < sizeof(extra_defs) / sizeof(extra_defs[0]); j++)
+        {
+            RR_SHARED_PTR<ServiceDefinition> d2 = RR_MAKE_SHARED<ServiceDefinition>();
+            d2->FromString(extra_defs[j]);
+            defs.push_back(d2);
+        }
+        defs.push_back(def);
+        EXPECT_NO_THROW({
+            def->FromString(std::string("service example.usingconst\n\nstdver 0.10\n\n") + valid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }) << valid_defs[i];
+    }
+    for (size_t i = 0; i < sizeof(invalid_defs) / sizeof(invalid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        for (size_t j = 0; j < sizeof(extra_defs) / sizeof(extra_defs[0]); j++)
+        {
+            RR_SHARED_PTR<ServiceDefinition> d2 = RR_MAKE_SHARED<ServiceDefinition>();
+            d2->FromString(extra_defs[j]);
+            defs.push_back(d2);
+        }
+        defs.push_back(def);
+        bool rejected = false;
+        try
+        {
+            def->FromString(std::string("service example.usingconst\n\nstdver 0.10\n\n") + invalid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }
+        catch (ServiceDefinitionVerifyException&)
+        {
+            rejected = true;
+        }
+        EXPECT_TRUE(rejected) << invalid_defs[i];
+    }
+}
+
 TEST(RobDef, UsingAsMultipleBlanks)
 {
     RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();

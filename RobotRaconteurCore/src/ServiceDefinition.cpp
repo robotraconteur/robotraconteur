@@ -3747,6 +3747,12 @@ void VerifyUsing(UsingDefinition& e, const RR_SHARED_PTR<ServiceDefinition>& def
             {
                 throw ServiceDefinitionVerifyException("Using \"" + e.QualifiedName + "\" is invalid", e.ParseInfo);
             }
+            // using brings in imported types. A constant is not a type, and an imported constant cannot be used
+            if (TryFindByName(d1->Constants, s1.get<1>()))
+            {
+                throw ServiceDefinitionVerifyException(
+                    "Using \"" + e.QualifiedName + "\" is invalid: constants cannot be used with using", e.ParseInfo);
+            }
             return;
         }
     }
