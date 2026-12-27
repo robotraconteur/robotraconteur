@@ -1058,6 +1058,46 @@ TEST(RobDef, ModifierCountLimits)
     EXPECT_LT(elapsed, 2.0);
 }
 
+// Modifier names and name parameters are NAMEs: keywords and the reserved names this, self, and Me are rejected
+TEST(RobDef, ModifierNamesNotKeywords)
+{
+    const char* valid_defs[] = {
+        "object O\nconstant int32 K 1\nproperty int32 a [readonly, m(K, 2), rr_custom, get_x]\nend\n",
+    };
+    const char* invalid_defs[] = {
+        "object O\nproperty int32 a [function]\nend\n",          "object O\nproperty int32 a [m(void)]\nend\n",
+        "object O\nproperty int32 a [import(1), urgent]\nend\n", "object O\nproperty int32 a [self]\nend\n",
+        "object O\nproperty int32 a [m(this)]\nend\n",           "struct S\nfield int32 a [int16]\nend\n",
+    };
+    for (size_t i = 0; i < sizeof(valid_defs) / sizeof(valid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        EXPECT_NO_THROW({
+            def->FromString(std::string("service example.modifiernames\n\nstdver 0.10\n\n") + valid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }) << valid_defs[i];
+    }
+    for (size_t i = 0; i < sizeof(invalid_defs) / sizeof(invalid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        bool rejected = false;
+        try
+        {
+            def->FromString(std::string("service example.modifiernames\n\nstdver 0.10\n\n") + invalid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }
+        catch (ServiceDefinitionVerifyException&)
+        {
+            rejected = true;
+        }
+        EXPECT_TRUE(rejected) << invalid_defs[i];
+    }
+}
+
 TEST(RobDef, MemberCommaLists)
 {
     // The accepted forms of parameter and modifier lists

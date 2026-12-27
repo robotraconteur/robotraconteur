@@ -3462,6 +3462,24 @@ static void VerifyVersionSupport(const RR_SHARED_PTR<ServiceDefinition>& def, in
     }
 }
 
+static bool ServiceDefinition_IsKeyword(boost::string_ref name)
+{
+    // NOLINTBEGIN(cppcoreguidelines-avoid-c-arrays)
+    static const char* res_str[] = {"object",    "end",       "option",   "service",  "struct", "import", "implements",
+                                    "field",     "property",  "function", "event",    "objref", "pipe",   "callback",
+                                    "wire",      "memory",    "void",     "int8",     "uint8",  "int16",  "uint16",
+                                    "int32",     "uint32",    "int64",    "uint64",   "single", "double", "varvalue",
+                                    "varobject", "exception", "using",    "constant", "enum",   "pod",    "namedarray",
+                                    "cdouble",   "csingle",   "bool",     "stdver",   "string"};
+    // NOLINTEND(cppcoreguidelines-avoid-c-arrays)
+    for (size_t i = 0; i < sizeof(res_str) / sizeof(res_str[0]); i++)
+    {
+        if (name == res_str[i])
+            return true;
+    }
+    return false;
+}
+
 void VerifyName(const std::string& name, const RR_SHARED_PTR<ServiceDefinition>& def,
                 const ServiceDefinitionParseInfo& parse_info, bool allowdot = false, bool ignorereserved = false)
 {
@@ -3476,18 +3494,7 @@ void VerifyName(const std::string& name, const RR_SHARED_PTR<ServiceDefinition>&
         if (name == "this" || name == "self" || name == "Me")
             throw ServiceDefinitionVerifyException("The names \"this\", \"self\", and \"Me\" are reserved", parse_info);
 
-        // NOLINTBEGIN(cppcoreguidelines-avoid-c-arrays)
-        const char* res_str[] = {"object",    "end",       "option",   "service",  "struct", "import", "implements",
-                                 "field",     "property",  "function", "event",    "objref", "pipe",   "callback",
-                                 "wire",      "memory",    "void",     "int8",     "uint8",  "int16",  "uint16",
-                                 "int32",     "uint32",    "int64",    "uint64",   "single", "double", "varvalue",
-                                 "varobject", "exception", "using",    "constant", "enum",   "pod",    "namedarray",
-                                 "cdouble",   "csingle",   "bool",     "stdver",   "string"};
-        // NOLINTEND(cppcoreguidelines-avoid-c-arrays)
-
-        std::vector<std::string> reserved(res_str, res_str + sizeof(res_str) / (sizeof(res_str[0])));
-
-        if (boost::range::find(reserved, name) != reserved.end())
+        if (ServiceDefinition_IsKeyword(name))
         {
             throw ServiceDefinitionVerifyException("Name \"" + name + "\" is reserved", parse_info);
         }
@@ -3823,6 +3830,15 @@ void VerifyModifier(boost::string_ref modifier_str, const RR_SHARED_PTR<MemberDe
         throw ServiceDefinitionVerifyException("Invalid modifier: [" + modifier_str.to_string() + "]", m->ParseInfo);
     }
 
+    // A modifier name is a NAME: not a keyword, and not one of the reserved names this, self, and Me
+    std::string modifier_name = boost::trim_copy(modifier_str.substr(0, modifier_str.find('(')).to_string());
+    if (ServiceDefinition_IsKeyword(modifier_name) || modifier_name == "this" || modifier_name == "self" ||
+        modifier_name == "Me")
+    {
+        throw ServiceDefinitionVerifyException("Invalid modifier name: [" + modifier_str.to_string() + "]",
+                                               m->ParseInfo);
+    }
+
     if (r_match[1].matched)
     {
         std::vector<std::string> modifier_params;
@@ -3840,6 +3856,13 @@ void VerifyModifier(boost::string_ref modifier_str, const RR_SHARED_PTR<MemberDe
             static boost::regex r_name(RR_NAME_REGEX);
             if (boost::regex_match(p, r_name))
             {
+                // A name parameter refers to a constant, so it cannot be a keyword or a reserved name
+                if (ServiceDefinition_IsKeyword(p) || p == "this" || p == "self" || p == "Me")
+                {
+                    throw ServiceDefinitionVerifyException(
+                        "Invalid modifier parameter: [" + modifier_str.to_string() + "]", m->ParseInfo);
+                }
+
                 RR_SHARED_PTR<ServiceEntryDefinition> entry_def = m->ServiceEntry.lock();
                 if (!entry_def)
                 {
