@@ -2071,6 +2071,37 @@ TEST(RobDef, VerifyServiceDefinitionLimits)
     EXPECT_LT(elapsed, 2.0);
 }
 
+// A modifier parameter that is a name refers to a constant of the same block or of the service definition. A
+// service level constant used to give a warning.
+TEST(RobDef, ModifierParameterServiceConstant)
+{
+    const char* defs_text[] = {
+        "constant int32 K 3\nobject O\nproperty int32 a [m(K)]\nend\n",
+        "object O\nconstant int32 K 3\nproperty int32 a [m(K)]\nend\n",
+        "object O\nproperty int32 a [m(nosuchconst)]\nend\n",
+        "struct T\nconstant int32 K 3\nfield int32 b\nend\nobject O\nproperty int32 a [m(K)]\nend\n",
+    };
+    const size_t expected_warnings[] = {0, 0, 1, 1};
+    for (size_t i = 0; i < sizeof(defs_text) / sizeof(defs_text[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        ASSERT_NO_THROW(
+            def->FromString(std::string("service example.modparamscope\n\nstdver 0.10\n\n") + defs_text[i]));
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        std::vector<ServiceDefinitionParseException> warnings;
+        ASSERT_NO_THROW(VerifyServiceDefinitions(defs, warnings)) << defs_text[i];
+        size_t param_warnings = 0;
+        for (size_t j = 0; j < warnings.size(); j++)
+        {
+            if (warnings[j].ShortMessage ==
+                "Could not verify modifier parameters: [m(" + std::string(i == 2 ? "nosuchconst" : "K") + ")]")
+                param_warnings++;
+        }
+        EXPECT_EQ(param_warnings, expected_warnings[i]) << defs_text[i];
+    }
+}
+
 TEST(RobDef, ModifierParametersNotExponential)
 {
     // An integer modifier parameter matched both the integer and the floating point number in the modifier regex, so

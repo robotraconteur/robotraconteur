@@ -3913,7 +3913,16 @@ void VerifyModifier(boost::string_ref modifier_str, const RR_SHARED_PTR<MemberDe
                     continue;
                 }
 
+                // A name parameter refers to a constant of the block or of the service definition
                 RR_SHARED_PTR<ConstantDefinition> param_const = TryFindByName(entry_def->Constants, p);
+                if (!param_const)
+                {
+                    RR_SHARED_PTR<ServiceDefinition> service_def = entry_def->ServiceDefinition_.lock();
+                    if (service_def)
+                    {
+                        param_const = TryFindByName(service_def->Constants, p);
+                    }
+                }
                 if (!param_const)
                 {
                     warnings.push_back(ServiceDefinitionParseException(
