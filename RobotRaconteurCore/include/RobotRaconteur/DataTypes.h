@@ -3070,12 +3070,13 @@ bool try_convert_string_to_number(const U& arg, int8_t& result)
 template <typename U>
 bool try_convert_string_to_number(const U& arg, uint8_t& result)
 {
-    int32_t v = 0;
+    // Convert through an unsigned type so a minus sign is rejected, also for zero (-0)
+    uint32_t v = 0;
     if (!try_convert_string_to_number(arg, v))
     {
         return false;
     }
-    if (v < 0 || v > std::numeric_limits<uint8_t>::max())
+    if (v > std::numeric_limits<uint8_t>::max())
     {
         return false;
     }
