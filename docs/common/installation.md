@@ -37,6 +37,15 @@ The Python wrappers are distributed using PyPi.
 pip install robotraconteur
 ```
 
+NumPy 2.6.0 and later do not have wheels for 32-bit (x86) Windows. With 32-bit Python 3.12 or later, use the
+following command so `pip` selects an older NumPy version that has a wheel:
+
+```
+pip install --only-binary numpy robotraconteur
+```
+
+This is not necessary for 64-bit Python.
+
 #### C\#
 
 The C\# library is available on NuGet. Search for "RobotRaconteurNET".
