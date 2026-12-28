@@ -254,12 +254,22 @@ TEST(RobDef, NegativeUnsignedConstantRejected)
     const char* valid_defs[] = {
         "constant uint16 A 65535\nconstant uint32 B 0xFFFFFFFF\nconstant uint64 C 18446744073709551615\nconstant int32 "
         "D -1\nconstant uint32[] E {0, 1, 0x2}\n",
+        "constant uint8 A 255\nconstant uint8 B 0x0\nconstant uint8 C +5\nconstant uint8[] D {0, 0xFF}\n",
     };
     const char* invalid_defs[] = {
-        "constant uint16 A -1\n",        "constant uint32 A -1\n",
-        "constant uint64 A -1\n",        "constant uint32 A -0x1\n",
-        "constant uint64 A -0x10\n",     "constant uint8 A -1\n",
-        "constant uint32[] A {1, -1}\n", "object O\nconstant uint16 A -2\nend\n",
+        "constant uint16 A -1\n",
+        "constant uint32 A -1\n",
+        "constant uint64 A -1\n",
+        "constant uint32 A -0x1\n",
+        "constant uint64 A -0x10\n",
+        "constant uint8 A -1\n",
+        "constant uint32[] A {1, -1}\n",
+        "object O\nconstant uint16 A -2\nend\n",
+        // uint8 converts through a wider type: a minus sign must still be rejected, also for zero
+        "constant uint8 A -0\n",
+        "constant uint8 A -0x0\n",
+        "constant uint8[] A {1, -0}\n",
+        "constant uint32 A -0\n",
     };
     for (size_t i = 0; i < sizeof(valid_defs) / sizeof(valid_defs[0]); i++)
     {
