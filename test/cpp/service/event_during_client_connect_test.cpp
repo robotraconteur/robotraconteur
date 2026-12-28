@@ -135,3 +135,60 @@ TEST(RobotRaconteurService, EventToLostClient)
     }
     EXPECT_EQ(n.listener.disconnected.load(), 1);
 }
+
+namespace
+{
+void send_events(const RR_SHARED_PTR<RobotRaconteurTest_testroot>& obj, const boost::atomic<bool>* run)
+{
+    while (run->load())
+    {
+        obj->get_ev1()();
+        boost::this_thread::sleep(boost::posix_time::microseconds(50));
+    }
+}
+
+void connect_clients(event_connect_nodes* n, int count, boost::atomic<int>* failed)
+{
+    for (int i = 0; i < count; i++)
+    {
+        try
+        {
+            RR_SHARED_PTR<testroot> c = n->connect();
+            c->func3(1.0, 2.0);
+            n->client_node->DisconnectService(c);
+        }
+        catch (std::exception& e)
+        {
+            // A connect can time out on a loaded machine. That is not the error this test is for
+            if (std::string(e.what()).find("Connection timed out") != std::string::npos)
+            {
+                continue;
+            }
+            if ((*failed)++ == 0)
+            {
+                ADD_FAILURE() << "connect " << i << ": " << e.what();
+            }
+        }
+    }
+}
+} // namespace
+
+// Events sent right behind the connect reply were read by the client before it processed the reply. The endpoints
+// omitted from the message were then filled in as zero, and TcpTransport rejected it with an InvalidEndpoint error,
+// which made the server remove the client. Depends on timing, so connect many times from several threads
+TEST(RobotRaconteurService, EventsWhileClientsConnect)
+{
+    event_connect_nodes n;
+    boost::atomic<bool> run(true);
+    boost::atomic<int> failed(0);
+    boost::thread event_thread(boost::bind(&send_events, n.listener.obj, &run));
+    boost::thread_group clients;
+    for (int i = 0; i < 16; i++)
+    {
+        clients.create_thread(boost::bind(&connect_clients, &n, 250, &failed));
+    }
+    clients.join_all();
+    run.store(false);
+    event_thread.join();
+    EXPECT_EQ(failed.load(), 0);
+}
