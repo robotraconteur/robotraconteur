@@ -2785,7 +2785,14 @@ void TcpTransport::StartServer(const std::vector<boost::asio::ip::tcp::endpoint>
     }
 #endif
 
+    // On Linux, SO_REUSEADDR allows restarting a server while its old connections are in TIME_WAIT, and does not let
+    // two listening sockets share a port. On Windows it does let them, so leave it off by default on other platforms.
+    // ROBOTRACONTEUR_TCP_SERVER_REUSEADDR overrides the default
+#ifdef ROBOTRACONTEUR_LINUX
+    bool reuse_addr = true;
+#else
     bool reuse_addr = false;
+#endif
 
     const char* reuse_addr_env1 = std::getenv("ROBOTRACONTEUR_TCP_SERVER_REUSEADDR");
     if (reuse_addr_env1)
@@ -2795,6 +2802,10 @@ void TcpTransport::StartServer(const std::vector<boost::asio::ip::tcp::endpoint>
         if (reuse_addr_env == "true" || reuse_addr_env == "on" || reuse_addr_env == "1")
         {
             reuse_addr = true;
+        }
+        else if (reuse_addr_env == "false" || reuse_addr_env == "off" || reuse_addr_env == "0")
+        {
+            reuse_addr = false;
         }
     }
 

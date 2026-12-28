@@ -454,6 +454,8 @@ class ROBOTRACONTEUR_CORE_API CommandLineConfigParser
  * LocalTransport::StartClientAsNodeName() are used to load the NodeID.
  * See LocalTransport for more information on this procedure.
  *
+ * If setup fails, the constructor shuts down the node and rethrows the exception. The node cannot be used again.
+ *
  */
 class ROBOTRACONTEUR_CORE_API RobotRaconteurNodeSetup : boost::noncopyable
 {
@@ -469,6 +471,13 @@ class ROBOTRACONTEUR_CORE_API RobotRaconteurNodeSetup : boost::noncopyable
     void DoSetup(const RR_SHARED_PTR<RobotRaconteurNode>& node,
                  const std::vector<RR_SHARED_PTR<ServiceFactory> >& service_types,
                  const RR_SHARED_PTR<CommandLineConfigParser>& config);
+
+    // Call DoSetup(), and shut down the node before rethrowing if it fails
+    void DoSetupOrShutdown(const RR_SHARED_PTR<RobotRaconteurNode>& node,
+                           const std::vector<RR_SHARED_PTR<ServiceFactory> >& service_types,
+                           const RR_SHARED_PTR<CommandLineConfigParser>& config);
+
+    void ShutdownNode();
 
   public:
     /**

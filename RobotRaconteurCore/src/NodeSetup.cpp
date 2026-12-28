@@ -360,6 +360,40 @@ void RobotRaconteurNodeSetup::DoSetup(const RR_SHARED_PTR<RobotRaconteurNode>& n
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT(node, NodeSetup, -1, "Node setup complete");
 }
 
+void RobotRaconteurNodeSetup::ShutdownNode()
+{
+    if (!node)
+        return;
+    try
+    {
+        if (detail::ThreadPool_IsNodeMultithreaded(node))
+        {
+            node->Shutdown();
+        }
+    }
+    catch (std::exception&)
+    {
+        // TODO: Log this error? To where?
+    }
+}
+
+void RobotRaconteurNodeSetup::DoSetupOrShutdown(const RR_SHARED_PTR<RobotRaconteurNode>& node,
+                                                const std::vector<RR_SHARED_PTR<ServiceFactory> >& service_types,
+                                                const RR_SHARED_PTR<CommandLineConfigParser>& config)
+{
+    try
+    {
+        DoSetup(node, service_types, config);
+    }
+    catch (...)
+    {
+        // The destructor does not run if the constructor throws. Shut down here so the threads that setup already
+        // started do not keep running, possibly into static destruction
+        ShutdownNode();
+        throw;
+    }
+}
+
 RobotRaconteurNodeSetup::RobotRaconteurNodeSetup(const RR_SHARED_PTR<RobotRaconteurNode>& node,
                                                  const std::vector<RR_SHARED_PTR<ServiceFactory> >& service_types,
                                                  const std::string& node_name, uint16_t tcp_port, uint32_t flags)
@@ -367,7 +401,7 @@ RobotRaconteurNodeSetup::RobotRaconteurNodeSetup(const RR_SHARED_PTR<RobotRacont
     release_node = false;
     RR_SHARED_PTR<CommandLineConfigParser> c = RR_MAKE_SHARED<CommandLineConfigParser>(0);
     c->SetDefaults(node_name, tcp_port, flags);
-    DoSetup(node, service_types, c);
+    DoSetupOrShutdown(node, service_types, c);
 }
 
 RobotRaconteurNodeSetup::RobotRaconteurNodeSetup(const RR_SHARED_PTR<RobotRaconteurNode>& node,
@@ -388,7 +422,7 @@ RobotRaconteurNodeSetup::RobotRaconteurNodeSetup(const RR_SHARED_PTR<RobotRacont
         ROBOTRACONTEUR_LOG_ERROR_COMPONENT(node, NodeSetup, -1, "Command line parsing error: " << exp.what());
         throw;
     }
-    DoSetup(node, service_types, c);
+    DoSetupOrShutdown(node, service_types, c);
 }
 
 RobotRaconteurNodeSetup::RobotRaconteurNodeSetup(const RR_SHARED_PTR<RobotRaconteurNode>& node,
@@ -408,7 +442,7 @@ RobotRaconteurNodeSetup::RobotRaconteurNodeSetup(const RR_SHARED_PTR<RobotRacont
         ROBOTRACONTEUR_LOG_ERROR_COMPONENT(node, NodeSetup, -1, "Command line parsing error: " << exp.what());
         throw;
     }
-    DoSetup(node, service_types, c);
+    DoSetupOrShutdown(node, service_types, c);
 }
 
 RobotRaconteurNodeSetup::RobotRaconteurNodeSetup(const RR_SHARED_PTR<RobotRaconteurNode>& node,
@@ -416,7 +450,7 @@ RobotRaconteurNodeSetup::RobotRaconteurNodeSetup(const RR_SHARED_PTR<RobotRacont
                                                  const RR_SHARED_PTR<CommandLineConfigParser>& config)
 {
     release_node = false;
-    DoSetup(node, service_types, config);
+    DoSetupOrShutdown(node, service_types, config);
 }
 
 RR_SHARED_PTR<LocalTransport> RobotRaconteurNodeSetup::GetLocalTransport() { return local_transport; }
@@ -432,20 +466,7 @@ RobotRaconteurNodeSetup::~RobotRaconteurNodeSetup()
 {
     if (release_node)
         return;
-    if (node)
-    {
-        try
-        {
-            if (detail::ThreadPool_IsNodeMultithreaded(node))
-            {
-                node->Shutdown();
-            }
-        }
-        catch (std::exception&)
-        {
-            // TODO: Log this error? To where?
-        }
-    }
+    ShutdownNode();
 }
 
 ClientNodeSetup::ClientNodeSetup(const RR_SHARED_PTR<RobotRaconteurNode>& node,
