@@ -190,7 +190,7 @@ RobotRaconteurVersion::operator bool() const { return *this != RobotRaconteurVer
 #define RR_NUMBER_REGEX "(?:" RR_INT_REGEX "|" RR_HEX_REGEX "|" RR_FLOAT_REGEX ")"
 // One parameter of a modifier. Every integer is also a float, so RR_NUMBER_REGEX matches it two ways, and a list of N
 // parameters that does not match is tried 2^N times. The atomic group keeps the one match a parameter can have. The
-// modifier regexes also take the blanks after the first parameter atomically, so they are not split two ways
+// modifier regexes also take the blanks after each parameter atomically, so they are not split two ways
 #define RR_MODIFIER_PARAM_REGEX "(?>" RR_HEX_REGEX "|" RR_FLOAT_REGEX "|" RR_NAME_REGEX ")"
 
 static void ServiceDefinition_FromStringFormat_common(const boost::regex& r, boost::string_ref l,
@@ -244,6 +244,7 @@ static bool ServiceDefinition_GetLine(T& is, std::string& l, std::string& docstr
 
     while (true)
     {
+        bool is_docstring = false;
         if (!std::getline(is, l2))
             return false;
         parse_info.LineNumber++;
@@ -267,6 +268,9 @@ static bool ServiceDefinition_GetLine(T& is, std::string& l, std::string& docstr
                 docstring_v.push_back(r_docstring_match[1].str());
                 continue;
             }
+            // Documentation lines are removed before line continuations are joined, so a documentation line that
+            // ends in a backslash does not continue onto the next line
+            is_docstring = true;
         }
 
         if (boost::regex_match(l2, r_comment))
@@ -281,8 +285,10 @@ static bool ServiceDefinition_GetLine(T& is, std::string& l, std::string& docstr
             continue;
         }
 
-        while (boost::ends_with(l2, "\\"))
+        bool continued = false;
+        while (!is_docstring && boost::ends_with(l2, "\\"))
         {
+            continued = true;
             if (l2.empty())
                 throw InternalErrorException("Internal parsing error");
             *l2.rbegin() = ' ';
@@ -302,6 +308,13 @@ static bool ServiceDefinition_GetLine(T& is, std::string& l, std::string& docstr
         if (!boost::regex_match(l2, r_valid))
         {
             throw ServiceDefinitionParseException("Service definition must contain only ASCII characters", parse_info);
+        }
+
+        // A line joined by a continuation is a statement even when it starts with #. The text of a block is read a
+        // second time, where such a line would be taken for a comment and dropped
+        if (continued && (boost::regex_match(l2, r_comment) || boost::regex_match(l2, r_docstring)))
+        {
+            throw ServiceDefinitionParseException("Line continuation must not join a comment line", parse_info);
         }
 
         l.swap(l2);
@@ -1317,11 +1330,10 @@ static const char* MemberDefinition_SkipBlanks(const char* pos, const char* end)
 // the whole remaining text, and then recursed on the remaining text: quadratic in the length of the list, and
 // one stack frame per element.
 //
-// params_format true: blanks are allowed around the commas and at the end, a comma must be followed by an element
-// params_format false: blanks are allowed before an element and before a comma, and a trailing comma is accepted
+// Blanks are allowed around the commas and at both ends, and a comma must be followed by an element, as the
+// parameters and modifiers rules of the Service Definition standard grammar
 template <typename T>
-static bool MemberDefinition_ParseCommaList(const boost::regex& r_element, boost::string_ref s, std::vector<T>& res,
-                                            bool params_format)
+static bool MemberDefinition_ParseCommaList(const boost::regex& r_element, boost::string_ref s, std::vector<T>& res)
 {
     const char* pos = s.begin();
     const char* end = s.end();
@@ -1340,28 +1352,14 @@ static bool MemberDefinition_ParseCommaList(const boost::regex& r_element, boost
         }
 
         res.push_back(r_match[1]);
-        pos = r_match[0].second;
-
-        if (params_format)
-        {
-            pos = MemberDefinition_SkipBlanks(pos, end);
-            if (pos == end)
-                return true;
-            if (*pos != ',')
-                return false;
-            pos = MemberDefinition_SkipBlanks(pos + 1, end);
-            if (pos == end)
-                return false;
-        }
-        else
-        {
-            if (pos == end)
-                return true;
-            pos = MemberDefinition_SkipBlanks(pos, end);
-            if (pos == end || *pos != ',')
-                return false;
-            ++pos;
-        }
+        pos = MemberDefinition_SkipBlanks(r_match[0].second, end);
+        if (pos == end)
+            return true;
+        if (*pos != ',')
+            return false;
+        pos = MemberDefinition_SkipBlanks(pos + 1, end);
+        if (pos == end)
+            return false;
     }
 }
 
@@ -1370,7 +1368,7 @@ static bool MemberDefinition_ParseParameters(boost::string_ref s, std::vector<T>
 {
     static boost::regex r_param("[ \\t]*(" RR_TYPE_REGEX "(?:\\[[0-9\\,\\*\\-]*\\])?(?:\\{\\w{1,16}\\})?[ \\t]+\\w+)");
 
-    return MemberDefinition_ParseCommaList(r_param, s, res, true);
+    return MemberDefinition_ParseCommaList(r_param, s, res);
 }
 
 // No real definition uses more than a few modifiers on a member, or more than a few parameters on a modifier. The
@@ -1383,7 +1381,7 @@ static bool MemberDefinition_ParseModifiers(boost::string_ref s, std::vector<T>&
 {
     static boost::regex r_modifier_element("[ \\t]*(" RR_NAME_REGEX "(?:\\([\\w\\-\\+\\., \\t]*\\))?)");
 
-    if (!MemberDefinition_ParseCommaList(r_modifier_element, s, res, false))
+    if (!MemberDefinition_ParseCommaList(r_modifier_element, s, res))
     {
         return false;
     }
@@ -1405,7 +1403,7 @@ static bool MemberDefinition_ParseModifiers(boost::string_ref s, std::vector<T>&
     if (!res.empty())
     {
         static boost::regex r_modifier("^[ \\t]*" RR_NAME_REGEX "(?:\\([ \\t]*" RR_MODIFIER_PARAM_REGEX
-                                       "(?>[ \\t]*)(?:,[ \\t]*" RR_MODIFIER_PARAM_REGEX ")*[ \\t]*\\))?");
+                                       "(?>[ \\t]*)(?:,[ \\t]*" RR_MODIFIER_PARAM_REGEX "(?>[ \\t]*))*\\))?");
         BOOST_FOREACH (const std::string& s2, res)
         {
             if (!boost::regex_match(s2, r_modifier))
@@ -2275,6 +2273,12 @@ void TypeDefinition::FromString(boost::string_ref s, const ServiceDefinitionPars
             ArrayLength.resize(1);
             ArrayLength.at(0) = TypeDefinition_ParseArrayLength(array_max_var_result, s, ParseInfo);
             ArrayVarLength = true;
+            // A maximum length of zero would be stored the same as [] (unbounded), so [0-] is not a maximum length
+            if (ArrayLength.at(0) == 0)
+            {
+                throw ServiceDefinitionParseException(
+                    "Could not parse type \"" + trim_copy(s.to_string()) + "\": invalid array length", ParseInfo);
+            }
         }
         else if (array_multi_result.matched)
         {
@@ -2923,6 +2927,8 @@ bool ConstantDefinition::VerifyTypeAndValue(TypeDefinition& t, boost::string_ref
     {
         if (t.ArrayType != DataTypes_ArrayTypes_none)
             return false;
+        if (t.ContainerType != DataTypes_ContainerTypes_none)
+            return false;
         if (t.Type == DataTypes_string_t)
         {
             // Printable ASCII only, as ValueToString reads it: other characters must be written as escapes
@@ -3244,7 +3250,17 @@ void EnumDefinition::FromString(boost::string_ref s, const ServiceDefinitionPars
 
         boost::trim(line);
         comma_endl = boost::ends_with(line, ",");
-        boost::trim_right_if(line, boost::is_any_of(","));
+        if (comma_endl)
+        {
+            // Remove the one comma that separates this line from the next value. Another comma before it would be
+            // an empty value
+            line.erase(line.size() - 1);
+            boost::trim_right(line);
+            if (boost::ends_with(line, ","))
+            {
+                throw ServiceDefinitionParseException("Enum parse error", working_info);
+            }
+        }
 
         std::vector<std::string> values2;
         boost::split(values2, line, boost::is_any_of(","));
@@ -3321,6 +3337,12 @@ void EnumDefinition::FromString(boost::string_ref s, const ServiceDefinitionPars
                 enum_i.HexValue = (Values.rbegin() + 1)->HexValue;
             }
         }
+    }
+
+    // Commas separate values: the last value must not be followed by a comma
+    if (!Values.empty() && comma_endl)
+    {
+        throw ServiceDefinitionParseException("Enum parse error", working_info);
     }
 
     if (!VerifyValues())
@@ -3471,6 +3493,24 @@ static void VerifyVersionSupport(const RR_SHARED_PTR<ServiceDefinition>& def, in
     }
 }
 
+static bool ServiceDefinition_IsKeyword(boost::string_ref name)
+{
+    // NOLINTBEGIN(cppcoreguidelines-avoid-c-arrays)
+    static const char* res_str[] = {"object",    "end",       "option",   "service",  "struct", "import", "implements",
+                                    "field",     "property",  "function", "event",    "objref", "pipe",   "callback",
+                                    "wire",      "memory",    "void",     "int8",     "uint8",  "int16",  "uint16",
+                                    "int32",     "uint32",    "int64",    "uint64",   "single", "double", "varvalue",
+                                    "varobject", "exception", "using",    "constant", "enum",   "pod",    "namedarray",
+                                    "cdouble",   "csingle",   "bool",     "stdver",   "string"};
+    // NOLINTEND(cppcoreguidelines-avoid-c-arrays)
+    for (size_t i = 0; i < sizeof(res_str) / sizeof(res_str[0]); i++)
+    {
+        if (name == res_str[i])
+            return true;
+    }
+    return false;
+}
+
 void VerifyName(const std::string& name, const RR_SHARED_PTR<ServiceDefinition>& def,
                 const ServiceDefinitionParseInfo& parse_info, bool allowdot = false, bool ignorereserved = false)
 {
@@ -3480,27 +3520,27 @@ void VerifyName(const std::string& name, const RR_SHARED_PTR<ServiceDefinition>&
 
     std::string name2 = boost::to_lower_copy(name);
 
-    if (!ignorereserved)
+    // this, self, Me, and the keywords are reserved in every segment of a service name, also in the names reserved
+    // for Robot Raconteur, which are exempt from the rules on reserved prefixes only
+    std::vector<std::string> segments;
+    if (allowdot)
+        boost::split(segments, name, boost::is_any_of("."));
+    else
+        segments.push_back(name);
+    BOOST_FOREACH (const std::string& segment, segments)
     {
-        if (name == "this" || name == "self" || name == "Me")
+        if (segment == "this" || segment == "self" || segment == "Me")
             throw ServiceDefinitionVerifyException("The names \"this\", \"self\", and \"Me\" are reserved", parse_info);
 
-        // NOLINTBEGIN(cppcoreguidelines-avoid-c-arrays)
-        const char* res_str[] = {"object",    "end",       "option",   "service",  "struct", "import", "implements",
-                                 "field",     "property",  "function", "event",    "objref", "pipe",   "callback",
-                                 "wire",      "memory",    "void",     "int8",     "uint8",  "int16",  "uint16",
-                                 "int32",     "uint32",    "int64",    "uint64",   "single", "double", "varvalue",
-                                 "varobject", "exception", "using",    "constant", "enum",   "pod",    "namedarray",
-                                 "cdouble",   "csingle",   "bool",     "stdver",   "string"};
-        // NOLINTEND(cppcoreguidelines-avoid-c-arrays)
-
-        std::vector<std::string> reserved(res_str, res_str + sizeof(res_str) / (sizeof(res_str[0])));
-
-        if (boost::range::find(reserved, name) != reserved.end())
+        if (ServiceDefinition_IsKeyword(segment))
         {
             throw ServiceDefinitionVerifyException("Name \"" + name + "\" is reserved", parse_info);
         }
+    }
 
+    // In a service name, the reserved prefixes apply to the first segment only
+    if (!ignorereserved)
+    {
         if (boost::starts_with(name2, "get_") || boost::starts_with(name2, "set_") || boost::starts_with(name2, "rr") ||
             boost::starts_with(name2, "robotraconteur") || boost::starts_with(name2, "async_"))
         {
@@ -3707,6 +3747,12 @@ void VerifyUsing(UsingDefinition& e, const RR_SHARED_PTR<ServiceDefinition>& def
             {
                 throw ServiceDefinitionVerifyException("Using \"" + e.QualifiedName + "\" is invalid", e.ParseInfo);
             }
+            // using brings in imported types. A constant is not a type, and an imported constant cannot be used
+            if (TryFindByName(d1->Constants, s1.get<1>()))
+            {
+                throw ServiceDefinitionVerifyException(
+                    "Using \"" + e.QualifiedName + "\" is invalid: constants cannot be used with using", e.ParseInfo);
+            }
             return;
         }
     }
@@ -3824,12 +3870,21 @@ void VerifyModifier(boost::string_ref modifier_str, const RR_SHARED_PTR<MemberDe
                     std::vector<ServiceDefinitionParseException>& warnings)
 {
     static boost::regex r_modifier("^[ \\t]*" RR_NAME_REGEX "(?:\\([ \\t]*(" RR_MODIFIER_PARAM_REGEX
-                                   "(?>[ \\t]*)(?:,[ \\t]*" RR_MODIFIER_PARAM_REGEX ")*)[ \\t]*\\))?");
+                                   "(?>[ \\t]*)(?:,[ \\t]*" RR_MODIFIER_PARAM_REGEX "(?>[ \\t]*))*)\\))?");
     ref_match r_match;
 
     if (!boost::regex_match(modifier_str.begin(), modifier_str.end(), r_match, r_modifier))
     {
         throw ServiceDefinitionVerifyException("Invalid modifier: [" + modifier_str.to_string() + "]", m->ParseInfo);
+    }
+
+    // A modifier name is a NAME: not a keyword, and not one of the reserved names this, self, and Me
+    std::string modifier_name = boost::trim_copy(modifier_str.substr(0, modifier_str.find('(')).to_string());
+    if (ServiceDefinition_IsKeyword(modifier_name) || modifier_name == "this" || modifier_name == "self" ||
+        modifier_name == "Me")
+    {
+        throw ServiceDefinitionVerifyException("Invalid modifier name: [" + modifier_str.to_string() + "]",
+                                               m->ParseInfo);
     }
 
     if (r_match[1].matched)
@@ -3849,6 +3904,13 @@ void VerifyModifier(boost::string_ref modifier_str, const RR_SHARED_PTR<MemberDe
             static boost::regex r_name(RR_NAME_REGEX);
             if (boost::regex_match(p, r_name))
             {
+                // A name parameter refers to a constant, so it cannot be a keyword or a reserved name
+                if (ServiceDefinition_IsKeyword(p) || p == "this" || p == "self" || p == "Me")
+                {
+                    throw ServiceDefinitionVerifyException(
+                        "Invalid modifier parameter: [" + modifier_str.to_string() + "]", m->ParseInfo);
+                }
+
                 RR_SHARED_PTR<ServiceEntryDefinition> entry_def = m->ServiceEntry.lock();
                 if (!entry_def)
                 {
@@ -3857,7 +3919,16 @@ void VerifyModifier(boost::string_ref modifier_str, const RR_SHARED_PTR<MemberDe
                     continue;
                 }
 
+                // A name parameter refers to a constant of the block or of the service definition
                 RR_SHARED_PTR<ConstantDefinition> param_const = TryFindByName(entry_def->Constants, p);
+                if (!param_const)
+                {
+                    RR_SHARED_PTR<ServiceDefinition> service_def = entry_def->ServiceDefinition_.lock();
+                    if (service_def)
+                    {
+                        param_const = TryFindByName(service_def->Constants, p);
+                    }
+                }
                 if (!param_const)
                 {
                     warnings.push_back(ServiceDefinitionParseException(
@@ -3880,6 +3951,7 @@ void VerifyModifiers(const RR_SHARED_PTR<MemberDefinition>& m, bool readwrite, b
     bool nolock_found = false;
     bool perclient_found = false;
     bool urgent_found = false;
+    std::set<std::string> unknown_found;
 
     BOOST_FOREACH (std::string& s, m->Modifiers)
     {
@@ -4005,6 +4077,17 @@ void VerifyModifiers(const RR_SHARED_PTR<MemberDefinition>& m, bool readwrite, b
         VerifyModifier(s, m, warnings);
 
         warnings.push_back(ServiceDefinitionParseException("Unknown member modifier: [" + s + "]", m->ParseInfo));
+
+        // Modifiers must be unique, or have different parameters when the name is repeated. Known modifiers are
+        // checked above; blanks are not significant
+        std::string s_key = s;
+        boost::erase_all(s_key, " ");
+        boost::erase_all(s_key, "\t");
+        if (!unknown_found.insert(s_key).second)
+        {
+            warnings.push_back(
+                ServiceDefinitionParseException("Invalid member modifier combination: [" + s + "]", m->ParseInfo));
+        }
     }
 
     // actuates and influences describe what writing or calling a member does, so they do not apply to a member
@@ -4076,6 +4159,8 @@ std::string VerifyMember(const RR_SHARED_PTR<MemberDefinition>& m, const RR_SHAR
                     throw ServiceDefinitionVerifyException("Generator return must use generator container",
                                                            f->ParseInfo);
                 }
+                // void takes no array or container, as for a function that is not a generator
+                VerifyReturnType(f->ReturnType, def, defs);
             }
 
             if (!f->Parameters.empty() && f->Parameters.back()->ContainerType == DataTypes_ContainerTypes_generator)
@@ -4088,6 +4173,15 @@ std::string VerifyMember(const RR_SHARED_PTR<MemberDefinition>& m, const RR_SHAR
                 std::vector<RR_SHARED_PTR<TypeDefinition> > params2;
                 std::copy(f->Parameters.begin(), --f->Parameters.end(), std::back_inserter(params2));
                 VerifyParameters(params2, def, defs);
+                // The generator parameter follows the same name rules as the others
+                const RR_SHARED_PTR<TypeDefinition>& gen_param = f->Parameters.back();
+                VerifyName(gen_param->Name, def, gen_param->ParseInfo);
+                BOOST_FOREACH (const RR_SHARED_PTR<TypeDefinition>& p3, params2)
+                {
+                    if (p3->Name == gen_param->Name)
+                        throw ServiceDefinitionVerifyException("Parameters must have unique names",
+                                                               gen_param->ParseInfo);
+                }
                 generator_found = true;
             }
             else
@@ -4399,6 +4493,54 @@ rrimplements get_implements(const RR_SHARED_PTR<ServiceEntryDefinition>& obj,
     return out;
 }
 
+// Blanks in a modifier or a constant value are not significant (outside a string literal), so the implements checks
+// compare the text with them removed
+static std::string ServiceDefinition_RemoveBlanks(boost::string_ref s)
+{
+    std::string o;
+    o.reserve(s.size());
+    bool in_string = false;
+    for (size_t i = 0; i < s.size(); i++)
+    {
+        char c = s[i];
+        if (in_string)
+        {
+            o += c;
+            if (c == '\\' && i + 1 < s.size())
+            {
+                o += s[++i];
+            }
+            else if (c == '"')
+            {
+                in_string = false;
+            }
+            continue;
+        }
+        if (c == '"')
+        {
+            in_string = true;
+        }
+        else if (c == ' ' || c == '\t')
+        {
+            continue;
+        }
+        o += c;
+    }
+    return o;
+}
+
+static bool ServiceDefinition_CompareModifiers(const std::vector<std::string>& m1, const std::vector<std::string>& m2)
+{
+    if (m1.size() != m2.size())
+        return false;
+    for (size_t i = 0; i < m1.size(); i++)
+    {
+        if (ServiceDefinition_RemoveBlanks(m1[i]) != ServiceDefinition_RemoveBlanks(m2[i]))
+            return false;
+    }
+    return true;
+}
+
 bool CompareTypeDefinition(const RR_SHARED_PTR<ServiceDefinition>& d1, const RR_SHARED_PTR<TypeDefinition>& t1,
                            const RR_SHARED_PTR<ServiceDefinition>& d2, const RR_SHARED_PTR<TypeDefinition>& t2)
 {
@@ -4469,7 +4611,7 @@ bool CompareMember(const RR_SHARED_PTR<MemberDefinition>& m1, const RR_SHARED_PT
 {
     if (m1->Name != m2->Name)
         return false;
-    if (!boost::range::equal(m1->Modifiers, m2->Modifiers))
+    if (!ServiceDefinition_CompareModifiers(m1->Modifiers, m2->Modifiers))
         return false;
 
     RR_SHARED_PTR<ServiceEntryDefinition> e1 = m1->ServiceEntry.lock();
@@ -4699,7 +4841,7 @@ void VerifyObject(const RR_SHARED_PTR<ServiceEntryDefinition>& obj, const RR_SHA
                     obj->ParseInfo);
 
             if (c2->Type->ToString() != ee->Type->ToString() ||
-                boost::trim_copy(c2->Value) != boost::trim_copy(ee->Value))
+                ServiceDefinition_RemoveBlanks(c2->Value) != ServiceDefinition_RemoveBlanks(ee->Value))
                 throw ServiceDefinitionVerifyException("Constant \"" + ee->Name + "\" in object \"" + obj->Name +
                                                            "\" does not match implemented constant",
                                                        c2->ParseInfo);
@@ -5159,8 +5301,10 @@ ROBOTRACONTEUR_CORE_API void VerifyServiceDefinitions(const std::vector<RR_SHARE
     {
         e->CheckVersion();
 
-        if (!boost::starts_with(e->Name, "RobotRaconteurTestService") && !(e->Name == "RobotRaconteurServiceIndex"))
-            VerifyName(e->Name, e, e->ParseInfo, true);
+        // The names reserved for Robot Raconteur are exempt from the rules on reserved prefixes only
+        bool rr_reserved_name =
+            boost::starts_with(e->Name, "RobotRaconteurTestService") || e->Name == "RobotRaconteurServiceIndex";
+        VerifyName(e->Name, e, e->ParseInfo, true, rr_reserved_name);
 
         if (boost::ends_with(e->Name, "_signed"))
             throw ServiceDefinitionVerifyException("Service definition names ending with \"_signed\" are reserved",

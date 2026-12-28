@@ -175,6 +175,57 @@ TEST(RobDef, FromStringRecordsFirstLine)
     EXPECT_EQ(def->ParseInfo.Line, "service example.firstline");
 }
 
+// this, self, and Me are reserved in every segment of a service name, also for the names reserved for Robot Raconteur,
+// which are exempt from the rules on reserved prefixes only
+TEST(RobDef, ReservedNamesInServiceNameSegments)
+{
+    const char* valid_defs[] = {
+        "service example.thistle.selfish\n\nstdver 0.10\n\nstruct S\nfield int32 a\nend\n",
+        "service RobotRaconteurTestService3.sub\n\nstdver 0.10\n\nstruct S\nfield int32 a\nend\n",
+        "service RobotRaconteurServiceIndex\n\nstdver 0.10\n\nstruct S\nfield int32 a\nend\n",
+        "service com.robotraconteur.objects.rrx\n\nstdver 0.10\n\nstruct S\nfield int32 a\nend\n",
+        "service example.get_x.pipes\n\nstdver 0.10\n\nstruct S\nfield int32 a\nend\n",
+    };
+    const char* invalid_defs[] = {
+        "service com.this.x\n\nstdver 0.10\n\nstruct S\nfield int32 a\nend\n",
+        "service this.d\n\nstdver 0.10\n\nstruct S\nfield int32 a\nend\n",
+        "service a.self\n\nstdver 0.10\n\nstruct S\nfield int32 a\nend\n",
+        "service Me.l0\n\nstdver 0.10\n\nstruct S\nfield int32 a\nend\n",
+        "service RobotRaconteurTestService.this\n\nstdver 0.10\n\nstruct S\nfield int32 a\nend\n",
+        "service experimental.pipe\n\nstdver 0.10\n\nstruct S\nfield int32 a\nend\n",
+        "service object.x\n\nstdver 0.10\n\nstruct S\nfield int32 a\nend\n",
+        "service com.end.x\n\nstdver 0.10\n\nstruct S\nfield int32 a\nend\n",
+        "service RobotRaconteurTestService.struct\n\nstdver 0.10\n\nstruct S\nfield int32 a\nend\n",
+    };
+    for (size_t i = 0; i < sizeof(valid_defs) / sizeof(valid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        EXPECT_NO_THROW({
+            def->FromString(valid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }) << valid_defs[i];
+    }
+    for (size_t i = 0; i < sizeof(invalid_defs) / sizeof(invalid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        bool rejected = false;
+        try
+        {
+            def->FromString(invalid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }
+        catch (ServiceDefinitionVerifyException&)
+        {
+            rejected = true;
+        }
+        EXPECT_TRUE(rejected) << invalid_defs[i];
+    }
+}
+
 TEST(RobDef, StdVerOnlyOnce)
 {
     RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
@@ -346,6 +397,47 @@ TEST(RobDef, ObjRefArrayWithContainerRejected)
 }
 
 // Memory members cannot have a container type
+// A maximum array length must be positive. [0-] was stored the same as [], so memory and objref members accepted
+// it and printed it back as [].
+TEST(RobDef, ZeroMaxArrayLengthRejected)
+{
+    const char* valid_defs[] = {
+        "object O\nmemory int32[] m\nobjref O[] o\nproperty double[3-] p\nend\n",
+    };
+    const char* invalid_defs[] = {
+        "object O\nmemory int32[0-] m\nend\n",     "object O\nobjref O[0-] o\nend\n",
+        "object O\nobjref varobject[0-] o\nend\n", "struct S\nfield double[0-] a\nend\n",
+        "object O\nproperty double[0-] p\nend\n",
+    };
+    for (size_t i = 0; i < sizeof(valid_defs) / sizeof(valid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        EXPECT_NO_THROW({
+            def->FromString(std::string("service example.zeromax\n\nstdver 0.10\n\n") + valid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }) << valid_defs[i];
+    }
+    for (size_t i = 0; i < sizeof(invalid_defs) / sizeof(invalid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        bool rejected = false;
+        try
+        {
+            def->FromString(std::string("service example.zeromax\n\nstdver 0.10\n\n") + invalid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }
+        catch (ServiceDefinitionException&)
+        {
+            rejected = true;
+        }
+        EXPECT_TRUE(rejected) << invalid_defs[i];
+    }
+}
+
 TEST(RobDef, MemoryContainerRejected)
 {
     const char* valid_defs[] = {
@@ -430,6 +522,35 @@ TEST(RobDef, PipeUnreliableModifierAndOptionWarning)
     }
     // Only q2 has both the modifier and the legacy option
     EXPECT_EQ(combination_warnings, 1u);
+}
+
+// Modifiers must be unique, or have different parameters when the name is repeated. A repeated known modifier
+// already gave a warning; a repeated unknown modifier with the same parameters gave none.
+TEST(RobDef, RepeatedUnknownModifierWarning)
+{
+    const char* defs_text[] = {
+        "object O\nproperty int32 a [m(1), m(1)]\nend\n", "object O\nproperty int32 a [m(1), m( 1 )]\nend\n",
+        "object O\nproperty int32 a [m, m]\nend\n",       "object O\nproperty int32 a [m(1), m(2)]\nend\n",
+        "object O\nproperty int32 a [m, n]\nend\n",
+    };
+    const size_t expected_warnings[] = {1, 1, 1, 0, 0};
+    for (size_t i = 0; i < sizeof(defs_text) / sizeof(defs_text[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        ASSERT_NO_THROW(
+            def->FromString(std::string("service example.repeatedmodifier\n\nstdver 0.10\n\n") + defs_text[i]));
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        std::vector<ServiceDefinitionParseException> warnings;
+        ASSERT_NO_THROW(VerifyServiceDefinitions(defs, warnings)) << defs_text[i];
+        size_t combination_warnings = 0;
+        for (size_t j = 0; j < warnings.size(); j++)
+        {
+            if (warnings[j].ShortMessage.find("Invalid member modifier combination") == 0)
+                combination_warnings++;
+        }
+        EXPECT_EQ(combination_warnings, expected_warnings[i]) << defs_text[i];
+    }
 }
 
 TEST(RobDef, PhysicalActionModifiers)
@@ -575,6 +696,61 @@ TEST(RobDef, DuplicateImportWarning)
     EXPECT_TRUE(found);
 }
 
+// using brings imported types into scope. A constant is not a type, and imported constants cannot be used, so using a
+// constant is rejected. Exceptions are types and can be used.
+TEST(RobDef, UsingConstantRejected)
+{
+    const char* extra_defs[] = {
+        "service example.imported\n\nstdver 0.10\n\nconstant int32 C 5\nexception E\n\nstruct A\nfield int32 a\nend\n",
+    };
+    const char* valid_defs[] = {
+        "import example.imported\n\nusing example.imported.A\nusing example.imported.E\n\nstruct S\nfield A a\nend\n",
+    };
+    const char* invalid_defs[] = {
+        "import example.imported\n\nusing example.imported.C\n\nstruct S\nfield int32 a\nend\n",
+        "import example.imported\n\nusing example.imported.C as K\n\nstruct S\nfield int32 a\nend\n",
+    };
+    for (size_t i = 0; i < sizeof(valid_defs) / sizeof(valid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        for (size_t j = 0; j < sizeof(extra_defs) / sizeof(extra_defs[0]); j++)
+        {
+            RR_SHARED_PTR<ServiceDefinition> d2 = RR_MAKE_SHARED<ServiceDefinition>();
+            d2->FromString(extra_defs[j]);
+            defs.push_back(d2);
+        }
+        defs.push_back(def);
+        EXPECT_NO_THROW({
+            def->FromString(std::string("service example.usingconst\n\nstdver 0.10\n\n") + valid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }) << valid_defs[i];
+    }
+    for (size_t i = 0; i < sizeof(invalid_defs) / sizeof(invalid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        for (size_t j = 0; j < sizeof(extra_defs) / sizeof(extra_defs[0]); j++)
+        {
+            RR_SHARED_PTR<ServiceDefinition> d2 = RR_MAKE_SHARED<ServiceDefinition>();
+            d2->FromString(extra_defs[j]);
+            defs.push_back(d2);
+        }
+        defs.push_back(def);
+        bool rejected = false;
+        try
+        {
+            def->FromString(std::string("service example.usingconst\n\nstdver 0.10\n\n") + invalid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }
+        catch (ServiceDefinitionVerifyException&)
+        {
+            rejected = true;
+        }
+        EXPECT_TRUE(rejected) << invalid_defs[i];
+    }
+}
+
 TEST(RobDef, UsingAsMultipleBlanks)
 {
     RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
@@ -626,6 +802,57 @@ TEST(RobDef, ImplementsChecksConstants)
         try
         {
             def->FromString(std::string("service example.implconst\n\nstdver 0.10\n\n") + invalid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }
+        catch (ServiceDefinitionVerifyException&)
+        {
+            rejected = true;
+        }
+        EXPECT_TRUE(rejected) << invalid_defs[i];
+    }
+}
+
+// Blanks inside a modifier or a constant value are not significant, so an implementing object may write them
+// differently. Blanks inside a string constant are part of the value.
+TEST(RobDef, ImplementsIgnoresBlanks)
+{
+    const char* valid_defs[] = {
+        "object A\nproperty double x [m(1,2)]\nend\n\nobject B\nimplements A\nproperty double x [m( 1 , 2 )]\nend\n",
+        "object A\nconstant int32[] C {1,2}\nproperty int32 p\nend\n\nobject B\nimplements A\nconstant int32[] C { 1, "
+        "2 }\nproperty int32 p\nend\n",
+        "object A\nconstant int32 K 1\nconstant struct S {a:K}\nproperty int32 p\nend\n\nobject B\nimplements "
+        "A\nconstant int32 K 1\nconstant struct S { a: K }\nproperty int32 p\nend\n",
+        "object A\nconstant int32[] C {1, 2}\nproperty int32 p\nend\n\nobject B\nimplements A\nconstant int32[] C {1, "
+        "\\\n    2}\nproperty int32 p\nend\n",
+        "object A\nconstant string S \"a \\\" b\"\nproperty int32 p\nend\n\nobject B\nimplements A\nconstant string S "
+        "\"a \\\" b\"\nproperty int32 p\nend\n",
+    };
+    const char* invalid_defs[] = {
+        "object A\nconstant string S \"a b\"\nproperty int32 p\nend\n\nobject B\nimplements A\nconstant string S "
+        "\"ab\"\nproperty int32 p\nend\n",
+        "object A\nproperty double x [m(1,2)]\nend\n\nobject B\nimplements A\nproperty double x [m(12)]\nend\n",
+        "object A\nconstant int32[] C {1,2}\nproperty int32 p\nend\n\nobject B\nimplements A\nconstant int32[] C "
+        "{12}\nproperty int32 p\nend\n",
+    };
+    for (size_t i = 0; i < sizeof(valid_defs) / sizeof(valid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        EXPECT_NO_THROW({
+            def->FromString(std::string("service example.implblanks\n\nstdver 0.10\n\n") + valid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }) << valid_defs[i];
+    }
+    for (size_t i = 0; i < sizeof(invalid_defs) / sizeof(invalid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        bool rejected = false;
+        try
+        {
+            def->FromString(std::string("service example.implblanks\n\nstdver 0.10\n\n") + invalid_defs[i]);
             VerifyServiceDefinitions(defs);
         }
         catch (ServiceDefinitionVerifyException&)
@@ -780,6 +1007,50 @@ TEST(RobDef, OptionBeforeStdver)
     }
 }
 
+// Commas separate enum values: one comma may end a line when another value follows, and no comma may follow the
+// last value. All trailing commas used to be removed, so a = 0,, and a comma before end were accepted.
+TEST(RobDef, EnumTrailingCommaRejected)
+{
+    const char* valid_defs[] = {
+        "enum E\na = 0,\nb = 1\nend\n",
+        "enum E\na = 0, b = 1\nend\n",
+        "enum E\na = 0 ,\nb\nend\n",
+        "enum E\na = 0,\n\n## doc\nb,\n    c = 5\nend\n",
+    };
+    const char* invalid_defs[] = {
+        "enum E\na = 0,,\nb = 1\nend\n",    "enum E\na = 0,,\nend\n",        "enum E\na = 0, ,\nb = 1\nend\n",
+        "enum E\na = 0,\n,\nb = 1\nend\n",  "enum E\na = 0, b = 1,\nend\n",  "enum E\na = 0,\nend\n",
+        "enum E\na = 0,\nb = 1 ,\n\nend\n", "enum E\na = 0\n, b = 1\nend\n",
+    };
+    for (size_t i = 0; i < sizeof(valid_defs) / sizeof(valid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        EXPECT_NO_THROW({
+            def->FromString(std::string("service example.enumcommas\n\nstdver 0.10\n\n") + valid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }) << valid_defs[i];
+    }
+    for (size_t i = 0; i < sizeof(invalid_defs) / sizeof(invalid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        bool rejected = false;
+        try
+        {
+            def->FromString(std::string("service example.enumcommas\n\nstdver 0.10\n\n") + invalid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }
+        catch (ServiceDefinitionException&)
+        {
+            rejected = true;
+        }
+        EXPECT_TRUE(rejected) << invalid_defs[i];
+    }
+}
+
 TEST(RobDef, EnumMinInt32HexRoundTrip)
 {
     // The most negative hex enum value is printed by negating it, which must not overflow int32_t
@@ -801,6 +1072,35 @@ int main(int argc, char* argv[])
     testing::InitGoogleTest(&argc, argv);
 
     return RUN_ALL_TESTS();
+}
+
+// Documentation comment lines are removed before line continuations are joined, so a documentation comment that
+// ends in a backslash does not swallow the next line. Inside a block it used to, and the next field, constant, enum
+// value or end silently disappeared.
+TEST(RobDef, DocstringBackslashInBlock)
+{
+    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+    defs.push_back(def);
+    ASSERT_NO_THROW({
+        def->FromString("service example.docbackslash\n\nstdver 0.10\n\n"
+                        "enum E\n## enum doc \\\na = 1,\nb = 2\nend\n\n"
+                        "struct S\n## path C:\\\nconstant int32 C 3\n## doc \\\nfield int32 a\n"
+                        "field int32 b\n## last \\\nend\n\n"
+                        "object O\n## member doc \\\nproperty int32 p\nend\n");
+        VerifyServiceDefinitions(defs);
+    });
+    ASSERT_EQ(def->Enums.size(), 1u);
+    ASSERT_EQ(def->Enums[0]->Values.size(), 2u);
+    EXPECT_EQ(def->Enums[0]->Values[0].Name, "a");
+    ASSERT_EQ(def->Structures.size(), 1u);
+    ASSERT_EQ(def->Structures[0]->Constants.size(), 1u);
+    ASSERT_EQ(def->Structures[0]->Members.size(), 2u);
+    EXPECT_EQ(def->Structures[0]->Members[0]->Name, "a");
+    EXPECT_NE(def->Structures[0]->Members[0]->DocString.find("doc \\"), std::string::npos);
+    ASSERT_EQ(def->Objects.size(), 1u);
+    ASSERT_EQ(def->Objects[0]->Members.size(), 1u);
+    EXPECT_EQ(def->Objects[0]->Members[0]->Name, "p");
 }
 
 TEST(RobDef, LineContinuationLineNumbers)
@@ -833,6 +1133,49 @@ TEST(RobDef, LineContinuationLineNumbers)
     catch (ServiceDefinitionParseException& e)
     {
         EXPECT_EQ(e.ParseInfo.LineNumber, 14);
+    }
+}
+
+// A line that is joined by a continuation is a statement, even if it would otherwise be a comment line. A line that is
+// only a backslash followed by a comment line used to be read as a comment inside a block.
+TEST(RobDef, ContinuationIntoCommentLineRejected)
+{
+    const char* valid_defs[] = {
+        "struct S\nfield int32 a\n# comment \\\nfield int32 b\nend\n",
+        "struct S\nfield int32 \\\na\nend\n",
+    };
+    const char* invalid_defs[] = {
+        "struct S\nfield int32 a\n\\\n# not a comment after joining\nend\n",
+        "struct S\nfield int32 a\n\\\n## not documentation\nend\n",
+        "\\\n# top level\nstruct S\nfield int32 a\nend\n",
+        "struct S\nfield int32 a \\\n# note\nend\n",
+    };
+    for (size_t i = 0; i < sizeof(valid_defs) / sizeof(valid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        EXPECT_NO_THROW({
+            def->FromString(std::string("service example.continuationcomment\n\nstdver 0.10\n\n") + valid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }) << valid_defs[i];
+    }
+    for (size_t i = 0; i < sizeof(invalid_defs) / sizeof(invalid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        bool rejected = false;
+        try
+        {
+            def->FromString(std::string("service example.continuationcomment\n\nstdver 0.10\n\n") + invalid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }
+        catch (ServiceDefinitionException&)
+        {
+            rejected = true;
+        }
+        EXPECT_TRUE(rejected) << invalid_defs[i];
     }
 }
 
@@ -978,6 +1321,46 @@ TEST(RobDef, ModifierCountLimits)
     EXPECT_LT(elapsed, 2.0);
 }
 
+// Modifier names and name parameters are NAMEs: keywords and the reserved names this, self, and Me are rejected
+TEST(RobDef, ModifierNamesNotKeywords)
+{
+    const char* valid_defs[] = {
+        "object O\nconstant int32 K 1\nproperty int32 a [readonly, m(K, 2), rr_custom, get_x]\nend\n",
+    };
+    const char* invalid_defs[] = {
+        "object O\nproperty int32 a [function]\nend\n",          "object O\nproperty int32 a [m(void)]\nend\n",
+        "object O\nproperty int32 a [import(1), urgent]\nend\n", "object O\nproperty int32 a [self]\nend\n",
+        "object O\nproperty int32 a [m(this)]\nend\n",           "struct S\nfield int32 a [int16]\nend\n",
+    };
+    for (size_t i = 0; i < sizeof(valid_defs) / sizeof(valid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        EXPECT_NO_THROW({
+            def->FromString(std::string("service example.modifiernames\n\nstdver 0.10\n\n") + valid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }) << valid_defs[i];
+    }
+    for (size_t i = 0; i < sizeof(invalid_defs) / sizeof(invalid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        bool rejected = false;
+        try
+        {
+            def->FromString(std::string("service example.modifiernames\n\nstdver 0.10\n\n") + invalid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }
+        catch (ServiceDefinitionVerifyException&)
+        {
+            rejected = true;
+        }
+        EXPECT_TRUE(rejected) << invalid_defs[i];
+    }
+}
+
 TEST(RobDef, MemberCommaLists)
 {
     // The accepted forms of parameter and modifier lists
@@ -1000,12 +1383,12 @@ TEST(RobDef, MemberCommaLists)
     EXPECT_TRUE(RobDefTest_ParseMember("property double p [readonly]", &modifiers));
     ASSERT_EQ(modifiers.size(), 1u);
     EXPECT_EQ(modifiers[0], "readonly");
-    EXPECT_TRUE(RobDefTest_ParseMember("property double p [ readonly ,urgent(1, 2), nolock,]", &modifiers));
+    EXPECT_TRUE(RobDefTest_ParseMember("property double p [ readonly ,urgent(1, 2), nolock ]", &modifiers));
     ASSERT_EQ(modifiers.size(), 3u);
     EXPECT_EQ(modifiers[0], "readonly");
     EXPECT_EQ(modifiers[1], "urgent(1, 2)");
     EXPECT_EQ(modifiers[2], "nolock");
-    EXPECT_FALSE(RobDefTest_ParseMember("property double p [readonly ]"));
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [readonly,]"));
     EXPECT_FALSE(RobDefTest_ParseMember("property double p [,readonly]"));
     EXPECT_FALSE(RobDefTest_ParseMember("property double p [readonly,,nolock]"));
     EXPECT_FALSE(RobDefTest_ParseMember("property double p [readonly nolock]"));
@@ -1253,6 +1636,47 @@ TEST(RobDef, ParameterNamesVerified)
     }
 }
 
+// The void return of a generator function takes no array or container suffix, as for any other function
+TEST(RobDef, GeneratorVoidReturnSuffixRejected)
+{
+    const char* valid_defs[] = {
+        "object O\nfunction void f(int32{generator} g)\nfunction double{generator} h(int32{generator} g)\nend\n",
+    };
+    const char* invalid_defs[] = {
+        "object O\nfunction void[] f(int32{generator} g)\nend\n",
+        "object O\nfunction void[]{string} f(int32{generator} g)\nend\n",
+        "object O\nfunction void{list} f(int32{generator} g)\nend\n",
+        "object O\nfunction void[*] f(int32{generator} g)\nend\n",
+    };
+    for (size_t i = 0; i < sizeof(valid_defs) / sizeof(valid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        EXPECT_NO_THROW({
+            def->FromString(std::string("service example.genvoid\n\nstdver 0.10\n\n") + valid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }) << valid_defs[i];
+    }
+    for (size_t i = 0; i < sizeof(invalid_defs) / sizeof(invalid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        bool rejected = false;
+        try
+        {
+            def->FromString(std::string("service example.genvoid\n\nstdver 0.10\n\n") + invalid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }
+        catch (ServiceDefinitionException&)
+        {
+            rejected = true;
+        }
+        EXPECT_TRUE(rejected) << invalid_defs[i];
+    }
+}
+
 TEST(RobDef, VarValueArrayRejected)
 {
     const char* valid_defs[] = {
@@ -1306,6 +1730,51 @@ TEST(RobDef, VarValueArrayRejected)
 // Each of the following definitions has a chain of N types where every type uses the earlier types through
 // more than one path. Walking every path takes 2^N steps, so the verifier must visit each type once.
 
+// The generator parameter (the last parameter of a generator function) follows the same name rules as the other
+// parameters, and its name must be unique among them
+TEST(RobDef, GeneratorParameterNameVerified)
+{
+    const char* valid_defs[] = {
+        "object O\nfunction void f(int32 a, double{generator} b)\nfunction double{generator} g(int32{generator} "
+        "values)\nend\n",
+    };
+    const char* invalid_defs[] = {
+        "object O\nfunction void f(int32{generator} this)\nend\n",
+        "object O\nfunction void f(int32{generator} wire)\nend\n",
+        "object O\nfunction void f(int32{generator} rr_a)\nend\n",
+        "object O\nfunction void f(int32{generator} a_)\nend\n",
+        "object O\nfunction void f(int32{generator} get_a)\nend\n",
+        "object O\nfunction void f(int32 a, double{generator} a)\nend\n",
+    };
+    for (size_t i = 0; i < sizeof(valid_defs) / sizeof(valid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        EXPECT_NO_THROW({
+            def->FromString(std::string("service example.genparamname\n\nstdver 0.10\n\n") + valid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }) << valid_defs[i];
+    }
+    for (size_t i = 0; i < sizeof(invalid_defs) / sizeof(invalid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        bool rejected = false;
+        try
+        {
+            def->FromString(std::string("service example.genparamname\n\nstdver 0.10\n\n") + invalid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }
+        catch (ServiceDefinitionVerifyException&)
+        {
+            rejected = true;
+        }
+        EXPECT_TRUE(rejected) << invalid_defs[i];
+    }
+}
+
 TEST(RobDef, VerifyImplementsChainNotExponential)
 {
     std::stringstream ss;
@@ -1336,6 +1805,48 @@ TEST(RobDef, VerifyImplementsChainNotExponential)
 }
 
 // Struct constants must be declared with the struct keyword
+// String and structure constants take no array or container suffix, the same as numeric constants
+TEST(RobDef, StringStructConstantContainerRejected)
+{
+    const char* valid_defs[] = {
+        "constant string S \"x\"\nconstant int32 C 1\nconstant struct K {a: C}\n",
+    };
+    const char* invalid_defs[] = {
+        "constant string{list} S \"x\"\n",
+        "constant string{int32} S \"x\"\n",
+        "constant string{generator} S \"x\"\n",
+        "constant int32 C 1\nconstant struct{string} K {a: C}\n",
+        "constant int32 C 1\nconstant struct{list} K {a: C}\n",
+    };
+    for (size_t i = 0; i < sizeof(valid_defs) / sizeof(valid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        EXPECT_NO_THROW({
+            def->FromString(std::string("service example.constcontainer\n\nstdver 0.10\n\n") + valid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }) << valid_defs[i];
+    }
+    for (size_t i = 0; i < sizeof(invalid_defs) / sizeof(invalid_defs[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        bool rejected = false;
+        try
+        {
+            def->FromString(std::string("service example.constcontainer\n\nstdver 0.10\n\n") + invalid_defs[i]);
+            VerifyServiceDefinitions(defs);
+        }
+        catch (ServiceDefinitionException&)
+        {
+            rejected = true;
+        }
+        EXPECT_TRUE(rejected) << invalid_defs[i];
+    }
+}
+
 TEST(RobDef, StructConstantKeywordRequired)
 {
     const char* valid_defs[] = {
@@ -1644,6 +2155,37 @@ TEST(RobDef, VerifyServiceDefinitionLimits)
     EXPECT_LT(elapsed, 2.0);
 }
 
+// A modifier parameter that is a name refers to a constant of the same block or of the service definition. A
+// service level constant used to give a warning.
+TEST(RobDef, ModifierParameterServiceConstant)
+{
+    const char* defs_text[] = {
+        "constant int32 K 3\nobject O\nproperty int32 a [m(K)]\nend\n",
+        "object O\nconstant int32 K 3\nproperty int32 a [m(K)]\nend\n",
+        "object O\nproperty int32 a [m(nosuchconst)]\nend\n",
+        "struct T\nconstant int32 K 3\nfield int32 b\nend\nobject O\nproperty int32 a [m(K)]\nend\n",
+    };
+    const size_t expected_warnings[] = {0, 0, 1, 1};
+    for (size_t i = 0; i < sizeof(defs_text) / sizeof(defs_text[0]); i++)
+    {
+        RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+        ASSERT_NO_THROW(
+            def->FromString(std::string("service example.modparamscope\n\nstdver 0.10\n\n") + defs_text[i]));
+        std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+        defs.push_back(def);
+        std::vector<ServiceDefinitionParseException> warnings;
+        ASSERT_NO_THROW(VerifyServiceDefinitions(defs, warnings)) << defs_text[i];
+        size_t param_warnings = 0;
+        for (size_t j = 0; j < warnings.size(); j++)
+        {
+            if (warnings[j].ShortMessage ==
+                "Could not verify modifier parameters: [m(" + std::string(i == 2 ? "nosuchconst" : "K") + ")]")
+                param_warnings++;
+        }
+        EXPECT_EQ(param_warnings, expected_warnings[i]) << defs_text[i];
+    }
+}
+
 TEST(RobDef, ModifierParametersNotExponential)
 {
     // An integer modifier parameter matched both the integer and the floating point number in the modifier regex, so
@@ -1668,7 +2210,6 @@ TEST(RobDef, ModifierParametersNotExponential)
     EXPECT_TRUE(RobDefTest_ParseMember("property double p [x( 1 ,2,-3.5e2, 0x1F,+.5, abc), y(1. ,a)]", &modifiers));
     ASSERT_EQ(modifiers.size(), 2u);
     EXPECT_EQ(modifiers[0], "x( 1 ,2,-3.5e2, 0x1F,+.5, abc)");
-    EXPECT_FALSE(RobDefTest_ParseMember("property double p [x(1,2 ,3)]"));
     EXPECT_FALSE(RobDefTest_ParseMember("property double p [x(1e,2)]"));
     EXPECT_FALSE(RobDefTest_ParseMember("property double p [x(0x,2)]"));
     EXPECT_FALSE(RobDefTest_ParseMember("property double p [x(01)]"));
@@ -1680,6 +2221,50 @@ TEST(RobDef, ModifierParametersNotExponential)
     defs.push_back(def);
     std::vector<ServiceDefinitionParseException> warnings;
     EXPECT_NO_THROW(VerifyServiceDefinitions(defs, warnings));
+}
+
+TEST(RobDef, ModifierListStandardGrammar)
+{
+    // The standard grammar: modifiers ::= '[' S? modifier (S? ',' S? modifier)* S? ']' and
+    // modifier ::= NAME ('(' S? modifier_param (S? ',' S? modifier_param)* S? ')')?
+    // A blank before a later comma or before ']' was rejected, and a trailing comma was accepted
+    std::vector<std::string> modifiers;
+    EXPECT_TRUE(RobDefTest_ParseMember("property double p [readonly ]", &modifiers));
+    ASSERT_EQ(modifiers.size(), 1u);
+    EXPECT_EQ(modifiers[0], "readonly");
+    EXPECT_TRUE(RobDefTest_ParseMember("property double p [\treadonly ,\turgent\t]", &modifiers));
+    ASSERT_EQ(modifiers.size(), 2u);
+    EXPECT_EQ(modifiers[1], "urgent");
+    EXPECT_TRUE(RobDefTest_ParseMember("property double p [x(1, 2 , 3)]", &modifiers));
+    ASSERT_EQ(modifiers.size(), 1u);
+    EXPECT_EQ(modifiers[0], "x(1, 2 , 3)");
+    EXPECT_TRUE(RobDefTest_ParseMember("property double p [ x( 1 ,2\t,\t3 ) , y ]", &modifiers));
+    ASSERT_EQ(modifiers.size(), 2u);
+    EXPECT_EQ(modifiers[0], "x( 1 ,2\t,\t3 )");
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [readonly,]"));
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [readonly, ]"));
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [readonly, urgent ,]"));
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [x (1)]"));
+    EXPECT_FALSE(RobDefTest_ParseMember("property double p [x(1 , )]"));
+
+    // The verifier finds each parameter between the blanks: c is a constant, d is not
+    RR_SHARED_PTR<ServiceDefinition> def = RR_MAKE_SHARED<ServiceDefinition>();
+    def->FromString("service example.modifierblanks\n\nstdver 0.10\n\nobject O\nconstant int32 c 1\n"
+                    "property double p [x(1 , 2.5 , c ), readonly ]\nproperty double q [x(1 , d )]\nend\n");
+    std::vector<RR_SHARED_PTR<ServiceDefinition> > defs;
+    defs.push_back(def);
+    std::vector<ServiceDefinitionParseException> warnings;
+    EXPECT_NO_THROW(VerifyServiceDefinitions(defs, warnings));
+    size_t not_verified = 0;
+    for (size_t i = 0; i < warnings.size(); i++)
+    {
+        if (warnings[i].ShortMessage.find("Could not verify modifier parameters") == 0)
+        {
+            not_verified++;
+            EXPECT_EQ(warnings[i].ShortMessage, "Could not verify modifier parameters: [x(1 , d )]");
+        }
+    }
+    EXPECT_EQ(not_verified, 1u);
 }
 
 TEST(RobDef, UnreliableModifierOptionsCheckedOnce)
