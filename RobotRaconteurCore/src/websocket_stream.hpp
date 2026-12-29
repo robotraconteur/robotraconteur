@@ -1690,8 +1690,11 @@ class websocket_stream : private boost::noncopyable
 
         void do_complete(const boost::system::error_code& ec, const std::size_t& bytes_transferred)
         {
+            // binder2 moves from the handler it is given. Give it a copy: another thread may still be inside the call
+            // that started this operation, and handler_ keeps the owner of this stream alive until that call returns
+            HandlerValueType handler1(handler_);
             boost::asio::detail::binder2<HandlerValueType, boost::system::error_code, std::size_t> handler(
-                handler_, ec, bytes_transferred);
+                handler1, ec, bytes_transferred);
 #if BOOST_ASIO_VERSION >= 101200
             boost::asio::post(boost::asio::get_associated_executor(handler, executor_), handler);
 #else
