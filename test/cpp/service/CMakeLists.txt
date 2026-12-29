@@ -86,6 +86,8 @@ rr_service_test_add_test(node_setup_failure_shutdown SRC node_setup_failure_shut
 
 rr_service_test_add_test(monitor_exit_spin SRC monitor_exit_spin_test.cpp)
 
+rr_service_test_add_test(event_during_client_connect SRC event_during_client_connect_test.cpp)
+
 # The behavior of SO_REUSEADDR depends on the platform
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     rr_service_test_add_test(tcp_server_restart SRC tcp_server_restart_test.cpp)

@@ -820,12 +820,7 @@ void ServerContext::SendEvent(const RR_INTRUSIVE_PTR<MessageEntry>& m)
                     ROBOTRACONTEUR_LOG_DEBUG_COMPONENT_PATH(node, Service, c->GetLocalEndpoint(), m->ServicePath,
                                                             m->MemberName,
                                                             "Sending event to client failed: " << exp2.what());
-                    try
-                    {
-                        RemoveClient(c);
-                    }
-                    catch (std::exception&)
-                    {};
+                    // Do not remove the client, it may still be connecting. PeriodicCleanupTask removes lost clients
                 }
             }
         }
@@ -2580,12 +2575,7 @@ void ServerContext::ReleaseServicePath(boost::string_ref path, const std::vector
                 ROBOTRACONTEUR_LOG_DEBUG_COMPONENT_PATH(
                     node, Service, c->GetLocalEndpoint(), path, "",
                     "Error sending ReleaseServicePath event to client: " << exp.what());
-                try
-                {
-                    RemoveClient(c);
-                }
-                catch (std::exception&)
-                {};
+                // Do not remove the client, it may still be connecting. PeriodicCleanupTask removes lost clients
             }
         }
     }

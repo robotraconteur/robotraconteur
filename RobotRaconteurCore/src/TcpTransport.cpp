@@ -5234,6 +5234,17 @@ void TcpTransportConnection::MessageReceived(const RR_INTRUSIVE_PTR<Message>& m)
         }
     }
 
+    // A message right behind the connect reply can be read before the reply is processed. If the sender omitted the
+    // endpoints, they were filled in while the remote endpoint was not known yet. Drop the message without an error
+    // reply, which would make the service remove the client. The user does not have an object reference yet
+    if (local_ep != 0 && m->header->SenderEndpoint == 0 && !(m->header->MessageFlags & MessageFlags_ENDPOINT_INFO) &&
+        !m->entries.empty() && m->entries[0]->EntryType > 500)
+    {
+        ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(node, Transport, m_LocalEndpoint,
+                                           "Dropping message received before the connect reply was processed");
+        return;
+    }
+
     // A connection carries one client/service endpoint pair. Check the header against it on every connection, not
     // only with TLS, so a peer cannot address another client's server endpoint (session) over its own connection.
     {
