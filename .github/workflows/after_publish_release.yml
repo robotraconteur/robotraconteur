@@ -13,6 +13,9 @@ on:
 jobs:
   publish-files:
     runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+      id-token: write # PyPI and NuGet trusted publishing
     steps:
     - uses: robinraju/release-downloader@v1.13
       with:
@@ -24,20 +27,29 @@ jobs:
       run: |
         sudo apt install tree -qq
         tree
-    - name: pip
-      run: python3 -m pip install --user twine
     - uses: nuget/setup-nuget@v4
-      with:
-        nuget-api-key: ${{ secrets.NuGetAPIKey }}
-    - name: twine upload
+    # The PyPI action uploads everything in packages-dir, so separate the wheels
+    - name: collect wheels
+      run: |
+        mkdir wheels
+        cp files/*.whl wheels/
+    - name: pypi upload
       if: always()
-      run: python3 -m twine upload files/*.whl
-      env:
-        TWINE_USERNAME: __token__
-        TWINE_PASSWORD: ${{ secrets.TWINE_TOKEN }}
+      uses: pypa/gh-action-pypi-publish@release/v1
+      with:
+        packages-dir: wheels/
+        skip-existing: true
+    - name: nuget login
+      id: nuget_login
+      if: always()
+      uses: NuGet/login@v1
+      with:
+        user: wasontech
     - name: nuget upload
       if: always()
-      run: nuget push files/*.nupkg -Source https://api.nuget.org/v3/index.json
+      run: nuget push files/*.nupkg -ApiKey "$NUGET_API_KEY" -Source https://api.nuget.org/v3/index.json -SkipDuplicate
+      env:
+        NUGET_API_KEY: ${{ steps.nuget_login.outputs.NUGET_API_KEY }}
     - name: update vcpkg
       if: always()
       uses: benc-uk/workflow-dispatch@v1
