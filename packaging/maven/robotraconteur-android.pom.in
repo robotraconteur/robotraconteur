@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>com.robotraconteur</groupId>
+  <artifactId>robotraconteur-android</artifactId>
+  <version>@{VERSION}</version>
+  <packaging>aar</packaging>
+  <name>Robot Raconteur for Android</name>
+  <description>Robot Raconteur library for Android wrapping the RobotRaconteurCore native library, for the x86, x86_64, armeabi-v7a and arm64-v8a ABIs.</description>
+  <url>https://github.com/robotraconteur/robotraconteur</url>
+  <licenses>
+    <license>
+      <name>Apache-2.0</name>
+      <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+      <distribution>repo</distribution>
+    </license>
+  </licenses>
+  <developers>
+    <developer>
+      <name>John Wason</name>
+      <organization>Wason Technology, LLC</organization>
+    </developer>
+  </developers>
+  <scm>
+    <connection>scm:git:https://github.com/robotraconteur/robotraconteur.git</connection>
+    <developerConnection>scm:git:ssh://git@github.com/robotraconteur/robotraconteur.git</developerConnection>
+    <url>https://github.com/robotraconteur/robotraconteur</url>
+    <tag>v@{VERSION}</tag>
+  </scm>
+</project>
