@@ -149,9 +149,15 @@ void TcpConnector::TransportClosed()
     // connect_timer is reset once the connect has finished
     if (connect_timer)
         connect_timer->cancel(ec);
+    close_pending_sockets();
+}
+
+void TcpConnector::close_pending_sockets()
+{
     BOOST_FOREACH (RR_WEAK_PTR<boost::asio::ip::tcp::socket>& e, pending_sockets)
     {
         RR_SHARED_PTR<boost::asio::ip::tcp::socket> s = e.lock();
+        boost::system::error_code ec;
         if (s)
             s->close(ec);
     }
@@ -642,6 +648,8 @@ void TcpConnector::connected_callback2(const RR_SHARED_PTR<boost::asio::ip::tcp:
                 boost::mutex::scoped_lock lock(this_lock);
                 c = connecting;
                 connecting = false;
+                // The first connection wins. Do not leave the operating system connecting the other candidates
+                close_pending_sockets();
             }
             if (!c)
             {
@@ -704,14 +712,7 @@ void TcpConnector::connect_timer_callback(const boost::system::error_code& e)
                 return;
             connecting = false;
             // Otherwise the operating system keeps trying to connect
-            BOOST_FOREACH (RR_WEAK_PTR<boost::asio::ip::tcp::socket>& e1, pending_sockets)
-            {
-                RR_SHARED_PTR<boost::asio::ip::tcp::socket> s = e1.lock();
-                boost::system::error_code ec;
-                if (s)
-                    s->close(ec);
-            }
-            pending_sockets.clear();
+            close_pending_sockets();
         }
         try
         {

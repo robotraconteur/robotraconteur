@@ -250,7 +250,7 @@ class TcpConnector : public RR_ENABLE_SHARED_FROM_THIS<TcpConnector>
 
     RR_SHARED_PTR<boost::asio::ip::tcp::resolver> _resolver;
 
-    // Candidate sockets with a connect in progress. TransportClosed() closes them under this_lock; a socket is
+    // Candidate sockets with a connect in progress. close_pending_sockets() closes them under this_lock; a socket is
     // removed when it is handed to a TcpTransportConnection, which then closes it.
     std::list<RR_WEAK_PTR<boost::asio::ip::tcp::socket> > pending_sockets;
     bool transport_closed;
@@ -258,6 +258,9 @@ class TcpConnector : public RR_ENABLE_SHARED_FROM_THIS<TcpConnector>
     // Close listener: cancels the resolver and connect timer and closes the pending candidate sockets under
     // this_lock, so it is serialized with the connector's own operations on them
     void TransportClosed();
+
+    // Call with this_lock held once the connect has finished, or the operating system keeps trying to connect
+    void close_pending_sockets();
 
     uint32_t endpoint;
 
