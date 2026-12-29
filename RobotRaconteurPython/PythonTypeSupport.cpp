@@ -499,7 +499,7 @@ static PyObject* GetNumPyDescrForType(const RR_SHARED_PTR<ServiceEntryDefinition
 
             PyAutoPtr<PyObject> f_decr_list(PyList_New(2));
             PyList_SetItem(f_decr_list.get(), 0,
-                           Py_BuildValue("(s,O,O)", "len", PyArray_DescrNewFromType(NPY_INT32), PyTuple_New(0)));
+                           Py_BuildValue("(s,N,N)", "len", PyArray_DescrNewFromType(NPY_INT32), PyTuple_New(0)));
             PyTuple_SetItem(f.get(), 0, stringToPyObject("array").detach());
             PyList_SetItem(f_decr_list.get(), 1, f.detach());
 
