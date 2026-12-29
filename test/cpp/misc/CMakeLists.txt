@@ -8,6 +8,12 @@ rr_test_add_executable(
     robotraconteur_test_cpp_common
     GTest::Main)
 
+# Derives from ASIOStreamBaseTransport, which is not exported from the shared core library
+if(NOT BUILD_SHARED_LIBS)
+    rr_test_add_executable(robotraconteur_stream_send_after_close_test SRC stream_send_after_close_test.cpp DEPS
+                           RobotRaconteurCore GTest::Main)
+endif()
+
 # Parses USB descriptors with the private USB transport parser, only compiled into the static core library on these
 # platforms
 if(NOT BUILD_SHARED_LIBS AND (WIN32 OR ("${CMAKE_SYSTEM}" MATCHES "Linux" AND NOT ANDROID)))

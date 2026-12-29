@@ -289,6 +289,13 @@ void ASIOStreamBaseTransport::AsyncSendMessage(
 
     boost::mutex::scoped_lock lock(send_lock);
 
+    // Check again under send_lock: Close() empties send_queue once, so a message queued after that would never be sent
+    // or failed, and its callback would never be released
+    if (!connected.load())
+    {
+        throw ConnectionException("Transport not connected");
+    }
+
     size_t message_size = 0;
     if (!send_4)
     {
