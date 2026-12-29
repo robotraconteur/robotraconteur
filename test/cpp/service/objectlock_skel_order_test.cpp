@@ -32,6 +32,39 @@ RR_SHARED_PTR<RobotRaconteurNode> objectlock_order_make_node(const std::string& 
     t->StartServer();
     return node;
 }
+
+// Counts the ServicePathReleased events of a client. The event is sent after the released stubs are removed
+class objectlock_order_release_waiter
+{
+  public:
+    objectlock_order_release_waiter() : count(0) {}
+
+    void handler(const RR_SHARED_PTR<ClientContext>&, ClientServiceListenerEventType ev, const RR_SHARED_PTR<void>&)
+    {
+        if (ev != ClientServiceListenerEventType_ServicePathReleased)
+            return;
+        boost::mutex::scoped_lock lock(this_lock);
+        count++;
+        cond.notify_all();
+    }
+
+    bool wait_for_count(int expected)
+    {
+        boost::system_time deadline = boost::get_system_time() + boost::posix_time::seconds(30);
+        boost::mutex::scoped_lock lock(this_lock);
+        while (count < expected)
+        {
+            if (!cond.timed_wait(lock, deadline))
+                return count >= expected;
+        }
+        return true;
+    }
+
+  private:
+    boost::mutex this_lock;
+    boost::condition_variable cond;
+    int count;
+};
 } // namespace
 
 TEST(RobotRaconteurService, ObjectLockSubObjectSkelOrder)
@@ -51,8 +84,11 @@ TEST(RobotRaconteurService, ObjectLockSubObjectSkelOrder)
     RR_SHARED_PTR<RobotRaconteurNode> client_node = objectlock_order_make_node("");
     RR_INTRUSIVE_PTR<RRMap<std::string, RRValue> > cred = AllocateEmptyRRMap<std::string, RRValue>();
     cred->insert(std::make_pair("password", stringToRRArray("testpass1")));
+    RR_SHARED_PTR<objectlock_order_release_waiter> release_waiter = RR_MAKE_SHARED<objectlock_order_release_waiter>();
     RR_SHARED_PTR<testroot3> c = rr_cast<testroot3>(client_node->ConnectService(
-        "rr+intra:///?nodename=" + server_nodename + "&service=objectlock_order", "testuser1", cred));
+        "rr+intra:///?nodename=" + server_nodename + "&service=objectlock_order", "testuser1", cred,
+        boost::bind(&objectlock_order_release_waiter::handler, release_waiter, RR_BOOST_PLACEHOLDERS(_1),
+                    RR_BOOST_PLACEHOLDERS(_2), RR_BOOST_PLACEHOLDERS(_3))));
 
     for (int i = 0; i < 3; i++)
     {
@@ -64,6 +100,9 @@ TEST(RobotRaconteurService, ObjectLockSubObjectSkelOrder)
         ASSERT_NO_THROW(client_node->ReleaseObjectLock(c));
         // Replace the sub-object so the next pass creates its skel again
         server_node->GetService("objectlock_order")->ReleaseServicePath("objectlock_order.o4");
+        // The client removes its stub asynchronously. Until then get_o4() returns the old stub without asking the
+        // server, and the next pass would not create a skel
+        ASSERT_TRUE(release_waiter->wait_for_count(i + 1));
     }
 
     client_node->Shutdown();
