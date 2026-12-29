@@ -23,7 +23,7 @@
 namespace RobotRaconteur
 {
 
-boost::mutex RRNativeObjectHeapSupport::support_lock;
+boost::mutex& RRNativeObjectHeapSupport::support_lock = *new boost::mutex();
 RRNativeObjectHeapSupport* RRNativeObjectHeapSupport::support = NULL;
 
 #ifdef RR_PYTHON

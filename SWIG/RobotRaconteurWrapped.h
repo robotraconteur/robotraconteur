@@ -156,7 +156,8 @@ class RRDirectorExceptionHelper
 class RRNativeObjectHeapSupport
 {
   protected:
-    static boost::mutex support_lock;
+    // Never destroyed; pool threads may still call DeleteObject() while the process exits
+    static boost::mutex& support_lock;
     static RRNativeObjectHeapSupport* support;
 
   public:

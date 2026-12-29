@@ -19,8 +19,24 @@ public class RRObjectHeap
 
     static
     {
-        support = new RRObjectHeap_support();
-        RRNativeObjectHeapSupport.set_Support(support);
+        // Pool threads keep releasing directors while the JVM exits, and the C runtime then destroys the static
+        // native objects they use. Drop the support first, as shutdown() does; otherwise a program that exits without
+        // RobotRaconteurNode.s().shutdown() crashes.
+        try
+        {
+            Runtime.getRuntime().addShutdownHook(new Thread() {
+                @Override public void run()
+                {
+                    RRNativeObjectHeapSupport.set_Support(null);
+                }
+            });
+            support = new RRObjectHeap_support();
+            RRNativeObjectHeapSupport.set_Support(support);
+        }
+        catch (IllegalStateException e)
+        {
+            // The JVM is already exiting
+        }
     }
 
     public static int addObject(Object o)
