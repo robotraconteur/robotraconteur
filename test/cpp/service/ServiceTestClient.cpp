@@ -826,15 +826,25 @@ void ServiceTestClient::TestObjRefs()
     ShouldBeErr_Timeout({ o6_1->set_d1(ScalarToRRArray(0.0)); }, 1000);
     ShouldBeErr_Timeout({ o6_1_1->set_data("Hello world!"); }, 1000);
 
-    RR_SHARED_PTR<sub2> o6_2 = rr_cast<sub2>(r->get_o6());
-    EXPECT_NO_THROW(o6_2->set_data("Hello world!"));
+    // get_o6() can return the stub of the released object until the client has processed ServicePathReleased
+    RR_SHARED_PTR<sub2> o6_2;
+    ShouldNotBeErr_Timeout(
+        {
+            o6_2 = rr_cast<sub2>(r->get_o6());
+            o6_2->set_data("Hello world!");
+        },
+        1000);
 
     EXPECT_NO_THROW(r->o6_op(2));
     ShouldBeErr_Timeout({ o6_2->set_data("Hello world!"); }, 1000);
 
-    RR_SHARED_PTR<com::robotraconteur::testing::TestService2::subobj> o6_3 =
-        rr_cast<com::robotraconteur::testing::TestService2::subobj>(r->get_o6());
-    EXPECT_NO_THROW(o6_3->add_val(2));
+    RR_SHARED_PTR<com::robotraconteur::testing::TestService2::subobj> o6_3;
+    ShouldNotBeErr_Timeout(
+        {
+            o6_3 = rr_cast<com::robotraconteur::testing::TestService2::subobj>(r->get_o6());
+            o6_3->add_val(2);
+        },
+        1000);
 }
 
 void ServiceTestClient::TestCallbacks()
