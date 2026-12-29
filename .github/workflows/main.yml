@@ -882,9 +882,12 @@ jobs:
       if: matrix.config.docs
       run: |
         cmake --build build2 --config Release --target RobotRaconteurJava_doc
-        mkdir -p java-docs-out
-        jar cf java-docs-out/RobotRaconteur-sources.jar -C robotraconteur/RobotRaconteurJava/src com \
-          -C build2/RobotRaconteurJava/swigsrc com -C build2/RobotRaconteurJava/exceptionsrc com
+        mkdir -p java-docs-out java-sources
+        # Merge the source trees first: the Java 8 jar tool fails on directories repeated across -C options
+        for d in robotraconteur/RobotRaconteurJava/src build2/RobotRaconteurJava/swigsrc build2/RobotRaconteurJava/exceptionsrc; do
+          cp -r "$d/com" java-sources/
+        done
+        jar cf java-docs-out/RobotRaconteur-sources.jar -C java-sources com
         jar cf java-docs-out/RobotRaconteur-javadoc.jar -C build2/docs/java .
     - name: archive sources and javadoc jars
       if: matrix.config.docs
