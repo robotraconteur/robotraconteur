@@ -1108,8 +1108,8 @@ RR_INTRUSIVE_PTR<Message> RobotRaconteurNode::SpecialRequest(const RR_INTRUSIVE_
     if (m->header->ReceiverEndpoint != 0 && m->entries.size() == 1 &&
         m->entries.at(0)->EntryType == MessageEntryType_ObjectTypeName)
     {
-        // Workaround for security of getting object types
-        MessageReceived(m);
+        // Object types on a client connection are looked up by the service, which checks the user. The transport passes
+        // the message to MessageReceived when no reply is returned here, so do not process it here as well
         return RR_INTRUSIVE_PTR<Message>();
     }
 
