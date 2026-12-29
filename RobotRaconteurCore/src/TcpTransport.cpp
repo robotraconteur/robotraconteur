@@ -1425,25 +1425,26 @@ void TcpWebSocketConnector::Connect(
 
 namespace detail
 {
-#ifdef ROBOTRACONTEUR_USE_SCHANNEL
+// The callbacks below are called with the lock of the TLS stream locked. They use the socket directly because the
+// caller may already have the thread_pool_lock of the node, which the RobotRaconteurNode::asio_async_* functions lock.
 static void TcpTransportConnection_socket_read_adapter(
-    RR_WEAK_PTR<RobotRaconteurNode> node, RR_WEAK_PTR<boost::asio::ip::tcp::socket> sock, mutable_buffers& b,
+    RR_WEAK_PTR<boost::asio::ip::tcp::socket> sock, mutable_buffers& b,
     const boost::function<void(const boost::system::error_code&, size_t)>& handler)
 {
     RR_SHARED_PTR<boost::asio::ip::tcp::socket> sock1 = sock.lock();
     if (!sock1)
         return;
-    RobotRaconteurNode::asio_async_read_some(node, sock1, b, handler);
+    sock1->async_read_some(b, handler);
 }
 
 static void TcpTransportConnection_socket_write_adapter(
-    RR_WEAK_PTR<RobotRaconteurNode> node, RR_WEAK_PTR<boost::asio::ip::tcp::socket> sock, const_buffers& b,
+    RR_WEAK_PTR<boost::asio::ip::tcp::socket> sock, const_buffers& b,
     const boost::function<void(const boost::system::error_code&, size_t)>& handler)
 {
     RR_SHARED_PTR<boost::asio::ip::tcp::socket> sock1 = sock.lock();
     if (!sock1)
         return;
-    RobotRaconteurNode::asio_async_write_some(node, sock1, b, handler);
+    sock1->async_write_some(b, handler);
 }
 
 static void TcpTransportConnection_socket_close_adapter(RR_WEAK_PTR<boost::asio::ip::tcp::socket> sock)
@@ -1451,18 +1452,19 @@ static void TcpTransportConnection_socket_close_adapter(RR_WEAK_PTR<boost::asio:
     RR_SHARED_PTR<boost::asio::ip::tcp::socket> sock1 = sock.lock();
     if (!sock1)
         return;
-    sock1->close();
+    boost::system::error_code ec;
+    sock1->close(ec);
 }
 
-static void TcpWSSWebSocketConnector_schannel_handshake_timeout(
+static void TcpWSSWebSocketConnector_handshake_timeout(
     const RR_SHARED_PTR<TcpWSSWebSocketConnector>& connector, const boost::system::error_code& ec,
-    const RR_WEAK_PTR<RobotRaconteur::detail::TlsSchannelAsyncStreamAdapter>& tls_stream)
+    const RR_WEAK_PTR<RobotRaconteur::detail::TlsAsyncStreamAdapter>& tls_stream)
 {
     // The bound connector keeps handshake_timer_lock alive for the node shutdown listener
     RR_UNUSED(connector);
     if (ec)
         return;
-    RR_SHARED_PTR<RobotRaconteur::detail::TlsSchannelAsyncStreamAdapter> tls_stream1 = tls_stream.lock();
+    RR_SHARED_PTR<RobotRaconteur::detail::TlsAsyncStreamAdapter> tls_stream1 = tls_stream.lock();
     if (!tls_stream1)
         return;
     // The pending TLS or websocket handshake completes with an error and reports the failed connect
@@ -1481,9 +1483,8 @@ void TcpWSSWebSocketConnector::CancelHandshakeTimer()
 
 void TcpWSSWebSocketConnector::Connect4(
     const RR_SHARED_PTR<RobotRaconteurException>& err, const RR_SHARED_PTR<ITransportConnection>& connection,
-    const RR_SHARED_PTR<boost::asio::ip::tcp::socket>& socket,
-    const RR_SHARED_PTR<TlsSchannelAsyncStreamAdapter>& tls_stream,
-    RR_SHARED_PTR<websocket_stream<TlsSchannelAsyncStreamAdapter_ASIO_adapter&> > websocket,
+    const RR_SHARED_PTR<boost::asio::ip::tcp::socket>& socket, const RR_SHARED_PTR<TlsAsyncStreamAdapter>& tls_stream,
+    RR_SHARED_PTR<websocket_stream<TlsAsyncStreamAdapter_ASIO_adapter&> > websocket,
     const boost::function<void(const RR_SHARED_PTR<ITransportConnection>&,
                                const RR_SHARED_PTR<RobotRaconteurException>&)>& handler)
 {
@@ -1517,8 +1518,8 @@ void TcpWSSWebSocketConnector::Connect4(
 void TcpWSSWebSocketConnector::Connect3(
     const boost::system::error_code& ec, const RR_SHARED_PTR<boost::asio::ip::tcp::socket>& socket,
     const RR_SHARED_PTR<boost::signals2::scoped_connection>& socket_closer,
-    const RR_SHARED_PTR<TlsSchannelAsyncStreamAdapter>& tls_stream,
-    RR_SHARED_PTR<websocket_stream<TlsSchannelAsyncStreamAdapter_ASIO_adapter&> > websocket,
+    const RR_SHARED_PTR<TlsAsyncStreamAdapter>& tls_stream,
+    RR_SHARED_PTR<websocket_stream<TlsAsyncStreamAdapter_ASIO_adapter&> > websocket,
     const boost::function<void(const RR_SHARED_PTR<ITransportConnection>&,
                                const RR_SHARED_PTR<RobotRaconteurException>&)>& handler)
 {
@@ -1560,7 +1561,7 @@ void TcpWSSWebSocketConnector::Connect3(
 void TcpWSSWebSocketConnector::Connect2_1(
     const boost::system::error_code& ec, const RR_SHARED_PTR<boost::asio::ip::tcp::socket>& socket,
     const RR_SHARED_PTR<boost::signals2::scoped_connection>& socket_closer,
-    const RR_SHARED_PTR<TlsSchannelAsyncStreamAdapter>& tls_stream,
+    const RR_SHARED_PTR<TlsAsyncStreamAdapter>& tls_stream,
     const boost::function<void(const RR_SHARED_PTR<ITransportConnection>&,
                                const RR_SHARED_PTR<RobotRaconteurException>&)>& handler)
 {
@@ -1588,8 +1589,8 @@ void TcpWSSWebSocketConnector::Connect2_1(
     try
     {
         ROBOTRACONTEUR_LOG_TRACE_COMPONENT(node, Transport, endpoint, "wss tcp socket connected, begin handshake");
-        RR_SHARED_PTR<websocket_stream<TlsSchannelAsyncStreamAdapter_ASIO_adapter&> > websocket =
-            RR_MAKE_SHARED<websocket_stream<TlsSchannelAsyncStreamAdapter_ASIO_adapter&> >(
+        RR_SHARED_PTR<websocket_stream<TlsAsyncStreamAdapter_ASIO_adapter&> > websocket =
+            RR_MAKE_SHARED<websocket_stream<TlsAsyncStreamAdapter_ASIO_adapter&> >(
                 boost::ref(tls_stream->get_asio_adapter()));
         websocket->async_client_handshake(ws_url, "robotraconteur.robotraconteur.com",
                                           boost::bind(&TcpWSSWebSocketConnector::Connect3, shared_from_this(),
@@ -1607,261 +1608,6 @@ void TcpWSSWebSocketConnector::Connect2_1(
     }
 }
 
-void TcpWSSWebSocketConnector::Connect2(
-    const boost::system::error_code& ec, const RR_SHARED_PTR<boost::asio::ip::tcp::socket>& socket,
-    const RR_SHARED_PTR<websocket_tcp_connector>& socket_connector,
-    const boost::function<void(const RR_SHARED_PTR<ITransportConnection>&,
-                               const RR_SHARED_PTR<RobotRaconteurException>&)>& handler)
-{
-    if (ec)
-    {
-        ROBOTRACONTEUR_LOG_INFO_COMPONENT(node, Transport, endpoint,
-                                          "TcpTransport websocket could not connect to supplied URL: " << ec);
-        RR_SHARED_PTR<ConnectionException> err = RR_MAKE_SHARED<ConnectionException>("Could not contact remote host");
-        handler(RR_SHARED_PTR<ITransportConnection>(), err);
-        return;
-    }
-
-    ROBOTRACONTEUR_LOG_TRACE_COMPONENT(node, Transport, endpoint,
-                                       "Websocket tcp socket connected, begin wss HTTP TLS handshake");
-    try
-    {
-
-        RR_WEAK_PTR<boost::asio::ip::tcp::socket> socket1 = socket;
-        RR_SHARED_PTR<TlsSchannelAsyncStreamAdapterContext> context =
-            RR_MAKE_SHARED<TlsSchannelAsyncStreamAdapterContext>(parent->GetNode()->NodeID());
-        RR_SHARED_PTR<RobotRaconteur::detail::TlsSchannelAsyncStreamAdapter> tls_stream =
-            RR_MAKE_SHARED<RobotRaconteur::detail::TlsSchannelAsyncStreamAdapter>(
-                boost::ref(parent->GetNode()->GetThreadPool()->get_io_context()), context,
-                RobotRaconteur::detail::TlsSchannelAsyncStreamAdapter::client, servername,
-                boost::bind(TcpTransportConnection_socket_read_adapter, node, socket1, RR_BOOST_PLACEHOLDERS(_1),
-                            RR_BOOST_PLACEHOLDERS(_2)),
-                boost::bind(TcpTransportConnection_socket_write_adapter, node, socket1, RR_BOOST_PLACEHOLDERS(_1),
-                            RR_BOOST_PLACEHOLDERS(_2)),
-                boost::bind(TcpTransportConnection_socket_close_adapter, socket1));
-
-        // Close through the TLS adapter, which closes the socket under its stream lock, serialized with the
-        // handshake's operations on the socket
-        RR_SHARED_PTR<boost::signals2::scoped_connection> socket_closer =
-            RR_MAKE_SHARED<boost::signals2::scoped_connection>(
-                parent->AddCloseListener(tls_stream, &RobotRaconteur::detail::TlsSchannelAsyncStreamAdapter::close));
-
-        {
-            // The handshake completion handlers cancel handshake_timer on pool threads under handshake_timer_lock,
-            // so Shutdown() must take it too
-            boost::mutex::scoped_lock lock(handshake_timer_lock);
-            handshake_timer = RR_SHARED_PTR<boost::asio::deadline_timer>(
-                new boost::asio::deadline_timer(parent->GetNode()->GetThreadPool()->get_io_context()));
-            handshake_timer->expires_from_now(boost::posix_time::milliseconds(parent->GetDefaultConnectTimeout()));
-            RobotRaconteurNode::asio_async_wait(
-                node, handshake_timer, handshake_timer_lock,
-                boost::bind(&TcpWSSWebSocketConnector_schannel_handshake_timeout, shared_from_this(),
-                            boost::asio::placeholders::error,
-                            RR_WEAK_PTR<RobotRaconteur::detail::TlsSchannelAsyncStreamAdapter>(tls_stream)));
-        }
-
-        RobotRaconteurNode::asio_async_handshake(node, tls_stream,
-                                                 boost::bind(&TcpWSSWebSocketConnector::Connect2_1, shared_from_this(),
-                                                             RR_BOOST_PLACEHOLDERS(_1), socket, socket_closer,
-                                                             tls_stream, boost::protect(handler)));
-    }
-    catch (std::exception& exp)
-    {
-        CancelHandshakeTimer();
-        ROBOTRACONTEUR_LOG_INFO_COMPONENT(node, Transport, endpoint,
-                                          "TcpTransport wss HTTP TLS client handshake failed" << exp.what());
-        RR_SHARED_PTR<ConnectionException> err = RR_MAKE_SHARED<ConnectionException>("Could not contact remote host");
-        handler(RR_SHARED_PTR<ITransportConnection>(), err);
-        return;
-    }
-}
-
-TcpWSSWebSocketConnector::TcpWSSWebSocketConnector(const RR_SHARED_PTR<TcpTransport>& parent)
-{
-    this->endpoint = 0;
-    this->parent = parent;
-    this->node = parent->GetNode();
-}
-
-void TcpWSSWebSocketConnector::Connect(
-    boost::string_ref url, uint32_t endpoint,
-    boost::function<void(const RR_SHARED_PTR<ITransportConnection>&, const RR_SHARED_PTR<RobotRaconteurException>&)>
-        handler)
-{
-
-    ROBOTRACONTEUR_LOG_TRACE_COMPONENT(node, Transport, endpoint,
-                                       "TcpTransport begin wss connection with URL: " << url);
-
-    this->url = RR_MOVE(url.to_string());
-    this->endpoint = endpoint;
-
-    try
-    {
-        ParseConnectionURLResult url_res = ParseConnectionURL(url);
-
-        if (url_res.scheme != "rr+wss" && url_res.scheme != "rrs+wss")
-            throw InvalidArgumentException("Invalid transport type for TcpTransport");
-
-        std::string host = url_res.host;
-        servername = host;
-        std::string port = boost::lexical_cast<std::string>(url_res.port);
-
-        std::string path = url_res.path;
-
-        if (url_res.scheme == "rr+wss")
-        {
-            ws_url = boost::replace_first_copy(this->url, "rr+wss", "wss");
-        }
-
-        if (url_res.scheme == "rrs+wss")
-        {
-            ws_url = boost::replace_first_copy(this->url, "rrs+wss", "wss");
-        }
-        if (url_res.host == "")
-            throw ConnectionException("Invalid host for websocket transport");
-
-        RR_SHARED_PTR<detail::websocket_tcp_connector> socket_connector =
-            RR_MAKE_SHARED<detail::websocket_tcp_connector>(
-                boost::ref(parent->GetNode()->GetThreadPool()->get_io_context()));
-
-        socket_connector->connect(ws_url, boost::bind(&TcpWSSWebSocketConnector::Connect2, shared_from_this(),
-                                                      RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2),
-                                                      socket_connector, boost::protect(handler)));
-        parent->AddCloseListener(socket_connector, &detail::websocket_tcp_connector::cancel);
-    }
-    catch (std::exception& exp)
-    {
-        ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(node, Transport, endpoint,
-                                           "Invalid websocket URL: " << url << " " << exp.what());
-        throw ConnectionException("Invalid URL for websocket connection");
-    }
-}
-
-#endif
-
-#ifdef ROBOTRACONTEUR_USE_OPENSSL
-
-void TcpWSSWebSocketConnector::Connect4(
-    const RR_SHARED_PTR<RobotRaconteurException>& err, const RR_SHARED_PTR<ITransportConnection>& connection,
-    const RR_SHARED_PTR<boost::asio::ip::tcp::socket>& socket,
-    const RR_SHARED_PTR<detail::asio_ssl_stream_threadsafe<boost::asio::ip::tcp::socket&> >& tls_stream,
-    const RR_SHARED_PTR<websocket_stream<detail::asio_ssl_stream_threadsafe<boost::asio::ip::tcp::socket&>&> >&
-        websocket,
-    const boost::function<void(const RR_SHARED_PTR<ITransportConnection>&,
-                               const RR_SHARED_PTR<RobotRaconteurException>&)>& handler)
-{
-    RR_UNUSED(tls_stream);
-    RR_UNUSED(websocket);
-    if (err)
-    {
-        try
-        {
-            if (connection)
-            {
-                connection->Close();
-            }
-        }
-        catch (std::exception&)
-        {}
-
-        ROBOTRACONTEUR_LOG_INFO_COMPONENT(node, Transport, endpoint,
-                                          "TcpTransport wss stream attach failed: " << err->what());
-        handler(RR_SHARED_PTR<ITransportConnection>(), err);
-        return;
-    }
-
-    parent->register_transport(connection);
-
-    ROBOTRACONTEUR_LOG_INFO_COMPONENT(node, Transport, endpoint,
-                                      "TcpTransport connected wss transport to "
-                                          << TcpTransport_socket_remote_endpoint(socket) << " from "
-                                          << TcpTransport_socket_local_endpoint(socket));
-    handler(connection, RR_SHARED_PTR<RobotRaconteurException>());
-}
-
-void TcpWSSWebSocketConnector::Connect3(
-    const boost::system::error_code& ec, const RR_SHARED_PTR<boost::asio::ip::tcp::socket>& socket,
-    const RR_SHARED_PTR<boost::signals2::scoped_connection>& socket_closer,
-    const RR_SHARED_PTR<detail::asio_ssl_stream_threadsafe<boost::asio::ip::tcp::socket&> >& tls_stream,
-    const RR_SHARED_PTR<websocket_stream<detail::asio_ssl_stream_threadsafe<boost::asio::ip::tcp::socket&>&> >&
-        websocket,
-    const boost::function<void(const RR_SHARED_PTR<ITransportConnection>&,
-                               const RR_SHARED_PTR<RobotRaconteurException>&)>& handler)
-{
-    RR_UNUSED(socket_closer);
-    CancelHandshakeTimer();
-    if (ec)
-    {
-        ROBOTRACONTEUR_LOG_INFO_COMPONENT(node, Transport, endpoint,
-                                          "TcpTransport wss websocket handshake failed: " << ec);
-        RR_SHARED_PTR<ConnectionException> err =
-            RR_MAKE_SHARED<ConnectionException>("Could not connect to remote websocket");
-        handler(RR_SHARED_PTR<ITransportConnection>(), err);
-        return;
-    }
-
-    // Non-throwing overload: an exception here would escape the asio handler without calling handler (the attach
-    // below sets linger again)
-    boost::system::error_code linger_ec;
-    socket->set_option(boost::asio::ip::tcp::socket::linger(true, 5), linger_ec);
-
-    try
-    {
-        ROBOTRACONTEUR_LOG_TRACE_COMPONENT(node, Transport, endpoint, "wss connected, begin attach transport");
-        RR_SHARED_PTR<TcpTransportConnection> t = RR_MAKE_SHARED<TcpTransportConnection>(parent, url, false, endpoint);
-        boost::function<void(const RR_SHARED_PTR<RobotRaconteurException>&)> h =
-            boost::bind(&TcpWSSWebSocketConnector::Connect4, shared_from_this(), RR_BOOST_PLACEHOLDERS(_1), t, socket,
-                        tls_stream, websocket, handler);
-        t->AsyncAttachWSSWebSocket(socket, tls_stream, websocket, context, h);
-        parent->AddCloseListener(t, &TcpTransportConnection::Close);
-    }
-    catch (std::exception& exp)
-    {
-        ROBOTRACONTEUR_LOG_INFO_COMPONENT(node, Transport, endpoint,
-                                          "TcpTransport wss could not connect to supplied URL: " << exp.what());
-        handler(RR_SHARED_PTR<TcpTransportConnection>(),
-                RR_MAKE_SHARED<ConnectionException>("Could not connect to service"));
-    }
-}
-
-void TcpWSSWebSocketConnector::Connect2_1(
-    const boost::system::error_code& ec, const RR_SHARED_PTR<boost::asio::ip::tcp::socket>& socket,
-    const RR_SHARED_PTR<boost::signals2::scoped_connection>& socket_closer,
-    const RR_SHARED_PTR<detail::asio_ssl_stream_threadsafe<boost::asio::ip::tcp::socket&> >& tls_stream,
-    const boost::function<void(const RR_SHARED_PTR<ITransportConnection>&,
-                               const RR_SHARED_PTR<RobotRaconteurException>&)>& handler)
-{
-    if (ec)
-    {
-        CancelHandshakeTimer();
-        ROBOTRACONTEUR_LOG_INFO_COMPONENT(node, Transport, endpoint,
-                                          "TcpTransport wss HTTP TLS client handshake failed: " << ec.message());
-        RR_SHARED_PTR<ConnectionException> err = RR_MAKE_SHARED<ConnectionException>("Could not contact remote host");
-        handler(RR_SHARED_PTR<ITransportConnection>(), err);
-        return;
-    }
-
-    try
-    {
-        ROBOTRACONTEUR_LOG_TRACE_COMPONENT(node, Transport, endpoint, "wss tcp socket connected, begin handshake");
-        RR_SHARED_PTR<websocket_stream<detail::asio_ssl_stream_threadsafe<boost::asio::ip::tcp::socket&>&> > websocket =
-            RR_MAKE_SHARED<websocket_stream<detail::asio_ssl_stream_threadsafe<boost::asio::ip::tcp::socket&>&> >(
-                boost::ref(*tls_stream));
-        websocket->async_client_handshake(ws_url, "robotraconteur.robotraconteur.com",
-                                          boost::bind(&TcpWSSWebSocketConnector::Connect3, shared_from_this(),
-                                                      RR_BOOST_PLACEHOLDERS(_1), socket, socket_closer, tls_stream,
-                                                      websocket, boost::protect(handler)));
-    }
-    catch (std::exception& exp)
-    {
-        CancelHandshakeTimer();
-        ROBOTRACONTEUR_LOG_INFO_COMPONENT(node, Transport, endpoint,
-                                          "TcpTransport wss could not connect to supplied URL: " << exp.what());
-        RR_SHARED_PTR<ConnectionException> err = RR_MAKE_SHARED<ConnectionException>("Could not contact remote host");
-        handler(RR_SHARED_PTR<ITransportConnection>(), err);
-        return;
-    }
-}
 #ifdef ROBOTRACONTEUR_APPLE
 bool TcpWSSWebSocketConnector::verify_callback(bool preverified, boost::asio::ssl::verify_context& ctx,
                                                boost::string_ref servername)
@@ -1963,36 +1709,6 @@ bool TcpWSSWebSocketConnector::verify_callback(bool preverified, boost::asio::ss
     return false;
 }
 #endif
-static void TcpWSSWebSocketConnector_close_tls_stream(
-    const RR_WEAK_PTR<detail::asio_ssl_stream_threadsafe<boost::asio::ip::tcp::socket&> >& tls_stream)
-{
-    RR_SHARED_PTR<detail::asio_ssl_stream_threadsafe<boost::asio::ip::tcp::socket&> > tls_stream1 = tls_stream.lock();
-    if (!tls_stream1)
-        return;
-    detail::asio_ssl_stream_threadsafe<boost::asio::ip::tcp::socket&>::close_on_strand(tls_stream1);
-}
-
-static void TcpWSSWebSocketConnector_handshake_timeout(
-    const RR_SHARED_PTR<TcpWSSWebSocketConnector>& connector, const boost::system::error_code& ec,
-    const RR_WEAK_PTR<detail::asio_ssl_stream_threadsafe<boost::asio::ip::tcp::socket&> >& tls_stream)
-{
-    // The bound connector keeps handshake_timer_lock alive for the node shutdown listener
-    RR_UNUSED(connector);
-    if (ec)
-        return;
-    // The pending TLS or websocket handshake completes with an error and reports the failed connect
-    TcpWSSWebSocketConnector_close_tls_stream(tls_stream);
-}
-
-void TcpWSSWebSocketConnector::CancelHandshakeTimer()
-{
-    boost::mutex::scoped_lock lock(handshake_timer_lock);
-    if (handshake_timer)
-    {
-        boost::system::error_code ec;
-        handshake_timer->cancel(ec);
-    }
-}
 
 void TcpWSSWebSocketConnector::Connect2(
     const boost::system::error_code& ec, const RR_SHARED_PTR<boost::asio::ip::tcp::socket>& socket,
@@ -2000,7 +1716,6 @@ void TcpWSSWebSocketConnector::Connect2(
     const boost::function<void(const RR_SHARED_PTR<ITransportConnection>&,
                                const RR_SHARED_PTR<RobotRaconteurException>&)>& handler)
 {
-    RR_UNUSED(socket_connector);
     if (ec)
     {
         ROBOTRACONTEUR_LOG_INFO_COMPONENT(node, Transport, endpoint,
@@ -2011,10 +1726,18 @@ void TcpWSSWebSocketConnector::Connect2(
     }
 
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT(node, Transport, endpoint,
-                                       "wss tcp socket connected, begin wss HTTP TLS handshake");
+                                       "Websocket tcp socket connected, begin wss HTTP TLS handshake");
     try
     {
-        context = RR_MAKE_SHARED<boost::asio::ssl::context>(ROBOTRACONTEUR_BOOST_ASIO_TLS_METHOD_HTTPS);
+
+        RR_WEAK_PTR<boost::asio::ip::tcp::socket> socket1 = socket;
+#ifdef ROBOTRACONTEUR_USE_SCHANNEL
+        RR_SHARED_PTR<TlsSchannelAsyncStreamAdapterContext> context =
+            RR_MAKE_SHARED<TlsSchannelAsyncStreamAdapterContext>(parent->GetNode()->NodeID());
+#endif
+#ifdef ROBOTRACONTEUR_USE_OPENSSL
+        RR_SHARED_PTR<boost::asio::ssl::context> context =
+            RR_MAKE_SHARED<boost::asio::ssl::context>(ROBOTRACONTEUR_BOOST_ASIO_TLS_METHOD_HTTPS);
 
         context->set_default_verify_paths();
 
@@ -2029,23 +1752,22 @@ void TcpWSSWebSocketConnector::Connect2(
         context->set_verify_callback(boost::bind(&TcpWSSWebSocketConnector::verify_callback, RR_BOOST_PLACEHOLDERS(_1),
                                                  RR_BOOST_PLACEHOLDERS(_2), servername));
 #endif
+#endif
+        RR_SHARED_PTR<RobotRaconteur::detail::TlsAsyncStreamAdapter> tls_stream =
+            RR_MAKE_SHARED<RobotRaconteur::detail::TlsAsyncStreamAdapter>(
+                boost::ref(parent->GetNode()->GetThreadPool()->get_io_context()), context,
+                RobotRaconteur::detail::TlsAsyncStreamAdapter::client, servername,
+                boost::bind(TcpTransportConnection_socket_read_adapter, socket1, RR_BOOST_PLACEHOLDERS(_1),
+                            RR_BOOST_PLACEHOLDERS(_2)),
+                boost::bind(TcpTransportConnection_socket_write_adapter, socket1, RR_BOOST_PLACEHOLDERS(_1),
+                            RR_BOOST_PLACEHOLDERS(_2)),
+                boost::bind(TcpTransportConnection_socket_close_adapter, socket1));
 
-        RR_SHARED_PTR<detail::asio_ssl_stream_threadsafe<boost::asio::ip::tcp::socket&> > tls_stream =
-            RR_MAKE_SHARED<detail::asio_ssl_stream_threadsafe<boost::asio::ip::tcp::socket&> >(boost::ref(*socket),
-                                                                                               boost::ref(*context));
-
-        if (SSL_set_tlsext_host_name(tls_stream->native_handle(), servername.c_str()) != 1)
-        {
-            ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(node, Transport, endpoint, "Could not set TLS SNI hostname");
-        }
-
-        // Close on the TLS stream's strand, serialized with the handshake's operations on the socket. The
-        // listener holds the stream weakly.
+        // Close through the TLS adapter, which closes the socket under its stream lock, serialized with the
+        // handshake's operations on the socket
         RR_SHARED_PTR<boost::signals2::scoped_connection> socket_closer =
-            RR_MAKE_SHARED<boost::signals2::scoped_connection>(parent->AddCloseListener(
-                tls_stream, boost::bind(&TcpWSSWebSocketConnector_close_tls_stream,
-                                        RR_WEAK_PTR<detail::asio_ssl_stream_threadsafe<boost::asio::ip::tcp::socket&> >(
-                                            tls_stream))));
+            RR_MAKE_SHARED<boost::signals2::scoped_connection>(
+                parent->AddCloseListener(tls_stream, &RobotRaconteur::detail::TlsAsyncStreamAdapter::close));
 
         {
             // The handshake completion handlers cancel handshake_timer on pool threads under handshake_timer_lock,
@@ -2056,12 +1778,12 @@ void TcpWSSWebSocketConnector::Connect2(
             handshake_timer->expires_from_now(boost::posix_time::milliseconds(parent->GetDefaultConnectTimeout()));
             RobotRaconteurNode::asio_async_wait(
                 node, handshake_timer, handshake_timer_lock,
-                boost::bind(
-                    &TcpWSSWebSocketConnector_handshake_timeout, shared_from_this(), boost::asio::placeholders::error,
-                    RR_WEAK_PTR<detail::asio_ssl_stream_threadsafe<boost::asio::ip::tcp::socket&> >(tls_stream)));
+                boost::bind(&TcpWSSWebSocketConnector_handshake_timeout, shared_from_this(),
+                            boost::asio::placeholders::error,
+                            RR_WEAK_PTR<RobotRaconteur::detail::TlsAsyncStreamAdapter>(tls_stream)));
         }
 
-        RobotRaconteurNode::asio_async_handshake(node, tls_stream, boost::asio::ssl::stream_base::client,
+        RobotRaconteurNode::asio_async_handshake(node, tls_stream,
                                                  boost::bind(&TcpWSSWebSocketConnector::Connect2_1, shared_from_this(),
                                                              RR_BOOST_PLACEHOLDERS(_1), socket, socket_closer,
                                                              tls_stream, boost::protect(handler)));
@@ -2077,8 +1799,7 @@ void TcpWSSWebSocketConnector::Connect2(
     }
 }
 
-TcpWSSWebSocketConnector::TcpWSSWebSocketConnector( // cppcheck-suppress uninitMemberVar
-    const RR_SHARED_PTR<TcpTransport>& parent)
+TcpWSSWebSocketConnector::TcpWSSWebSocketConnector(const RR_SHARED_PTR<TcpTransport>& parent)
 {
     this->endpoint = 0;
     this->parent = parent;
@@ -2105,22 +1826,22 @@ void TcpWSSWebSocketConnector::Connect(
             throw InvalidArgumentException("Invalid transport type for TcpTransport");
 
         std::string host = url_res.host;
-        servername = RR_MOVE(host);
+        servername = host;
         std::string port = boost::lexical_cast<std::string>(url_res.port);
 
         std::string path = url_res.path;
 
         if (url_res.scheme == "rr+wss")
         {
-            std::string url1 = url.to_string();
-            ws_url = boost::replace_first_copy(url1, "rr+wss", "wss");
+            ws_url = boost::replace_first_copy(this->url, "rr+wss", "wss");
         }
 
         if (url_res.scheme == "rrs+wss")
         {
-            std::string url1 = url.to_string();
-            ws_url = boost::replace_first_copy(url1, "rrs+wss", "wss");
+            ws_url = boost::replace_first_copy(this->url, "rrs+wss", "wss");
         }
+        if (url_res.host == "")
+            throw ConnectionException("Invalid host for websocket transport");
 
         RR_SHARED_PTR<detail::websocket_tcp_connector> socket_connector =
             RR_MAKE_SHARED<detail::websocket_tcp_connector>(
@@ -2128,7 +1849,7 @@ void TcpWSSWebSocketConnector::Connect(
 
         socket_connector->connect(ws_url, boost::bind(&TcpWSSWebSocketConnector::Connect2, shared_from_this(),
                                                       RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2),
-                                                      socket_connector, boost::protect(RR_MOVE(handler))));
+                                                      socket_connector, boost::protect(handler)));
         parent->AddCloseListener(socket_connector, &detail::websocket_tcp_connector::cancel);
     }
     catch (std::exception& exp)
@@ -2138,8 +1859,6 @@ void TcpWSSWebSocketConnector::Connect(
         throw ConnectionException("Invalid URL for websocket connection");
     }
 }
-
-#endif
 
 } // namespace detail
 
@@ -3528,15 +3247,9 @@ boost::shared_ptr<void> TcpTransport::GetTlsContext()
     boost::mutex::scoped_lock lock(tls_context_lock);
     if (!tls_context)
     {
-#ifdef ROBOTRACONTEUR_USE_SCHANNEL
         NodeID id = GetNode()->NodeID();
-        tls_context = RR_MAKE_SHARED<detail::TlsSchannelAsyncStreamAdapterContext>(id);
-#endif
+        tls_context = RR_MAKE_SHARED<detail::TlsAsyncStreamAdapterContext>(id);
 
-#ifdef ROBOTRACONTEUR_USE_OPENSSL
-        NodeID id = GetNode()->NodeID();
-        tls_context = RR_MAKE_SHARED<detail::OpenSSLAuthContext>(id);
-#endif
         if (!tls_context)
         {
             ROBOTRACONTEUR_LOG_ERROR_COMPONENT(node, Transport, -1, "Could not initialize TLS context");
@@ -3563,18 +3276,9 @@ void TcpTransport::SetRequireTls(bool require_tls)
 
 bool TcpTransport::IsTlsNodeCertificateLoaded()
 {
-#ifdef ROBOTRACONTEUR_USE_SCHANNEL
-    RR_SHARED_PTR<detail::TlsSchannelAsyncStreamAdapterContext> c =
-        RR_STATIC_POINTER_CAST<detail::TlsSchannelAsyncStreamAdapterContext>(GetTlsContext());
+    RR_SHARED_PTR<detail::TlsAsyncStreamAdapterContext> c =
+        RR_STATIC_POINTER_CAST<detail::TlsAsyncStreamAdapterContext>(GetTlsContext());
     return c->IsCertificateLoaded();
-#endif
-
-#ifdef ROBOTRACONTEUR_USE_OPENSSL
-    RR_SHARED_PTR<detail::OpenSSLAuthContext> c = RR_STATIC_POINTER_CAST<detail::OpenSSLAuthContext>(GetTlsContext());
-    return c->IsCertificateLoaded();
-#endif
-
-    throw NotImplementedException("Not implemented");
 }
 
 void TcpTransport_connected_callback2(const RR_SHARED_PTR<TcpTransport>& parent,
@@ -4212,11 +3916,10 @@ void TcpTransportConnection::AsyncAttachWebSocket(
     }
 }
 
-#ifdef ROBOTRACONTEUR_USE_SCHANNEL
 void TcpTransportConnection::AsyncAttachWSSWebSocket(
     const RR_SHARED_PTR<boost::asio::ip::tcp::socket>& socket,
-    const RR_SHARED_PTR<detail::TlsSchannelAsyncStreamAdapter>& wss_websocket_tls,
-    const RR_SHARED_PTR<detail::websocket_stream<detail::TlsSchannelAsyncStreamAdapter_ASIO_adapter&> >& wss_websocket,
+    const RR_SHARED_PTR<detail::TlsAsyncStreamAdapter>& wss_websocket_tls,
+    const RR_SHARED_PTR<detail::websocket_stream<detail::TlsAsyncStreamAdapter_ASIO_adapter&> >& wss_websocket,
     const boost::function<void(const RR_SHARED_PTR<RobotRaconteurException>&)>& callback)
 {
     this->socket = socket;
@@ -4288,86 +3991,6 @@ void TcpTransportConnection::AsyncAttachWSSWebSocket(
         ASIOStreamBaseTransport::AsyncAttachStream(server, target_nodeid, target_nodename, callback);
     }
 }
-#endif
-
-#ifdef ROBOTRACONTEUR_USE_OPENSSL
-void TcpTransportConnection::AsyncAttachWSSWebSocket(
-    const RR_SHARED_PTR<boost::asio::ip::tcp::socket>& socket,
-    const RR_SHARED_PTR<detail::asio_ssl_stream_threadsafe<boost::asio::ip::tcp::socket&> >& wss_websocket_tls,
-    const RR_SHARED_PTR<detail::websocket_stream<detail::asio_ssl_stream_threadsafe<boost::asio::ip::tcp::socket&>&> >&
-        wss_websocket,
-    const RR_SHARED_PTR<boost::asio::ssl::context>& wss_context,
-    const boost::function<void(const RR_SHARED_PTR<RobotRaconteurException>&)>& callback)
-{
-    this->socket = socket;
-
-    this->wss_websocket = wss_websocket;
-    this->wss_websocket_tls = wss_websocket_tls;
-    this->wss_context = wss_context;
-    use_wss_websocket = true;
-
-    try
-    {
-        this->socket->set_option(boost::asio::ip::tcp::socket::linger(true, 5));
-    }
-    catch (std::exception&)
-    {}
-
-    TcpTransport_set_send_timeout(socket, 15000);
-    socket->set_option(boost::asio::ip::tcp::no_delay(true));
-
-    std::string noden;
-    if (!server)
-    {
-        ParseConnectionURLResult url_res = ParseConnectionURL(url);
-
-        target_nodeid = url_res.nodeid;
-
-        target_nodename = url_res.nodename;
-
-        if (!(url_res.nodeid.IsAnyNode() && !url_res.nodename.empty()))
-        {
-            noden = url_res.nodeid.ToString();
-        }
-        else
-        {
-            noden = url_res.nodename;
-        }
-    }
-    if (!server && boost::starts_with(url, "rrs+wss://"))
-    {
-        this->send_paused = true;
-        this->send_pause_request = true;
-
-        heartbeat_timer = RR_SHARED_PTR<boost::asio::deadline_timer>(new boost::asio::deadline_timer(_io_context));
-        {
-            boost::mutex::scoped_lock lock(recv_lock);
-            BeginReceiveMessage1();
-        }
-
-        boost::system::error_code ec;
-        if (!RobotRaconteurNode::TryPostToThreadPool(
-                node, boost::bind(&TcpTransportConnection::do_starttls1,
-                                  RR_STATIC_POINTER_CAST<TcpTransportConnection>(shared_from_this()), RR_MOVE(noden),
-                                  ec, callback)))
-        {
-            detail::PostHandlerWithException(node, callback, RR_MAKE_SHARED<ConnectionException>("Node closed"), true,
-                                             false);
-        }
-        return;
-    }
-
-    if (!server)
-    {
-        ASIOStreamBaseTransport::AsyncAttachStream(server, target_nodeid, target_nodename, callback);
-        return;
-    }
-    else
-    {
-        ASIOStreamBaseTransport::AsyncAttachStream(server, target_nodeid, target_nodename, callback);
-    }
-}
-#endif
 
 void TcpTransportConnection::do_starttls1(
     const std::string& noden, const boost::system::error_code& error,
@@ -4411,27 +4034,14 @@ void TcpTransportConnection::do_starttls1(
         if (!p)
             throw InvalidOperationException("Transport shutdown");
 
-#ifdef ROBOTRACONTEUR_USE_SCHANNEL
-        RR_SHARED_PTR<detail::TlsSchannelAsyncStreamAdapterContext> context =
-            RR_STATIC_POINTER_CAST<detail::TlsSchannelAsyncStreamAdapterContext>(p->GetTlsContext());
+        RR_SHARED_PTR<detail::TlsAsyncStreamAdapterContext> context =
+            RR_STATIC_POINTER_CAST<detail::TlsAsyncStreamAdapterContext>(p->GetTlsContext());
         if (context->IsCertificateLoaded())
         {
             ROBOTRACONTEUR_LOG_TRACE_COMPONENT(node, Transport, m_LocalEndpoint,
                                                "Client requesting mutual certificate authentication");
             mm->AddElement("mutualauth", stringToRRArray("true"));
         }
-#endif
-
-#ifdef ROBOTRACONTEUR_USE_OPENSSL
-        RR_SHARED_PTR<detail::OpenSSLAuthContext> context =
-            RR_STATIC_POINTER_CAST<detail::OpenSSLAuthContext>(p->GetTlsContext());
-        if (context->IsCertificateLoaded())
-        {
-            ROBOTRACONTEUR_LOG_TRACE_COMPONENT(node, Transport, m_LocalEndpoint,
-                                               "Client requesting mutual certificate authentication");
-            mm->AddElement("mutualauth", stringToRRArray("true"));
-        }
-#endif
 
         m->entries.push_back(mm);
 
@@ -4505,48 +4115,68 @@ void TcpTransportConnection::do_starttls2(
 
 namespace detail
 {
-#ifdef ROBOTRACONTEUR_USE_SCHANNEL
+// A websocket_stream only has a reference to its next layer, and its pending operations do not keep it alive. These
+// callbacks hold both for as long as the TLS stream exists.
 static void TcpTransportConnection_websocket_read_adapter(
-    detail::websocket_stream<boost::asio::ip::tcp::socket&>* sock, mutable_buffers& b,
+    const RR_SHARED_PTR<detail::websocket_stream<boost::asio::ip::tcp::socket&> >& sock,
+    const RR_SHARED_PTR<boost::asio::ip::tcp::socket>& next_layer, mutable_buffers& b,
     const boost::function<void(const boost::system::error_code&, size_t)>& handler)
 {
+    RR_UNUSED(next_layer);
     sock->async_read_some(b, handler);
 }
 
 static void TcpTransportConnection_websocket_write_adapter(
-    detail::websocket_stream<boost::asio::ip::tcp::socket&>* sock, const_buffers& b,
+    const RR_SHARED_PTR<detail::websocket_stream<boost::asio::ip::tcp::socket&> >& sock,
+    const RR_SHARED_PTR<boost::asio::ip::tcp::socket>& next_layer, const_buffers& b,
     const boost::function<void(const boost::system::error_code&, size_t)>& handler)
 {
+    RR_UNUSED(next_layer);
     sock->async_write_some(b, handler);
 }
 
 static void TcpTransportConnection_websocket_close_adapter(
-    detail::websocket_stream<boost::asio::ip::tcp::socket&>* sock)
+    const RR_SHARED_PTR<detail::websocket_stream<boost::asio::ip::tcp::socket&> >& sock,
+    const RR_SHARED_PTR<boost::asio::ip::tcp::socket>& next_layer)
 {
+    RR_UNUSED(next_layer);
     sock->close();
 }
 
 static void TcpTransportConnection_wss_websocket_read_adapter(
-    detail::websocket_stream<detail::TlsSchannelAsyncStreamAdapter_ASIO_adapter&>* sock, mutable_buffers& b,
+    const RR_SHARED_PTR<detail::websocket_stream<detail::TlsAsyncStreamAdapter_ASIO_adapter&> >& sock,
+    const RR_SHARED_PTR<detail::TlsAsyncStreamAdapter>& next_layer, mutable_buffers& b,
     const boost::function<void(const boost::system::error_code&, size_t)>& handler)
 {
+    RR_UNUSED(next_layer);
     sock->async_read_some(b, handler);
 }
 
 static void TcpTransportConnection_wss_websocket_write_adapter(
-    detail::websocket_stream<detail::TlsSchannelAsyncStreamAdapter_ASIO_adapter&>* sock, const_buffers& b,
+    const RR_SHARED_PTR<detail::websocket_stream<detail::TlsAsyncStreamAdapter_ASIO_adapter&> >& sock,
+    const RR_SHARED_PTR<detail::TlsAsyncStreamAdapter>& next_layer, const_buffers& b,
     const boost::function<void(const boost::system::error_code&, size_t)>& handler)
 {
+    RR_UNUSED(next_layer);
     sock->async_write_some(b, handler);
 }
 
 static void TcpTransportConnection_wss_websocket_close_adapter(
-    detail::websocket_stream<detail::TlsSchannelAsyncStreamAdapter_ASIO_adapter&>* sock)
+    const RR_SHARED_PTR<detail::websocket_stream<detail::TlsAsyncStreamAdapter_ASIO_adapter&> >& sock,
+    const RR_SHARED_PTR<detail::TlsAsyncStreamAdapter>& next_layer)
 {
+    RR_UNUSED(next_layer);
     sock->close();
 }
-#endif
 } // namespace detail
+
+void TcpTransportConnection::SetTlsStream(RR_SHARED_PTR<detail::TlsAsyncStreamAdapter>& stream,
+                                          const RR_SHARED_PTR<detail::TlsAsyncStreamAdapter>& new_stream)
+{
+    // Close() may run in another thread
+    boost::mutex::scoped_lock lock(socket_lock);
+    stream = new_stream;
+}
 
 void TcpTransportConnection::do_starttls4(const std::string& servername, const boost::system::error_code& error)
 {
@@ -4590,20 +4220,21 @@ void TcpTransportConnection::do_starttls4(const std::string& servername, const b
         if (!p)
             throw InvalidOperationException("Transport shutdown");
 
-#ifdef ROBOTRACONTEUR_USE_SCHANNEL
         if (!use_websocket && !use_wss_websocket)
         {
             RR_WEAK_PTR<boost::asio::ip::tcp::socket> socket1 = socket;
-            RR_SHARED_PTR<detail::TlsSchannelAsyncStreamAdapterContext> context =
-                RR_STATIC_POINTER_CAST<detail::TlsSchannelAsyncStreamAdapterContext>(p->GetTlsContext());
-            tls_socket = RR_MAKE_SHARED<RobotRaconteur::detail::TlsSchannelAsyncStreamAdapter>(
-                boost::ref(GetNode()->GetThreadPool()->get_io_context()), context,
-                RobotRaconteur::detail::TlsSchannelAsyncStreamAdapter::client, servername,
-                boost::bind(detail::TcpTransportConnection_socket_read_adapter, node, socket1,
-                            RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2)),
-                boost::bind(detail::TcpTransportConnection_socket_write_adapter, node, socket1,
-                            RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2)),
-                boost::bind(detail::TcpTransportConnection_socket_close_adapter, socket1));
+            RR_SHARED_PTR<detail::TlsAsyncStreamAdapterContext> context =
+                RR_STATIC_POINTER_CAST<detail::TlsAsyncStreamAdapterContext>(p->GetTlsContext());
+            RR_SHARED_PTR<RobotRaconteur::detail::TlsAsyncStreamAdapter> tls_stream =
+                RR_MAKE_SHARED<RobotRaconteur::detail::TlsAsyncStreamAdapter>(
+                    boost::ref(GetNode()->GetThreadPool()->get_io_context()), context,
+                    RobotRaconteur::detail::TlsAsyncStreamAdapter::client, servername,
+                    boost::bind(detail::TcpTransportConnection_socket_read_adapter, socket1, RR_BOOST_PLACEHOLDERS(_1),
+                                RR_BOOST_PLACEHOLDERS(_2)),
+                    boost::bind(detail::TcpTransportConnection_socket_write_adapter, socket1, RR_BOOST_PLACEHOLDERS(_1),
+                                RR_BOOST_PLACEHOLDERS(_2)),
+                    boost::bind(detail::TcpTransportConnection_socket_close_adapter, socket1));
+            SetTlsStream(tls_socket, tls_stream);
             RobotRaconteurNode::asio_async_handshake(
                 node, tls_socket,
                 boost::bind(&TcpTransportConnection::do_starttls5,
@@ -4612,16 +4243,18 @@ void TcpTransportConnection::do_starttls4(const std::string& servername, const b
         }
         else if (use_websocket)
         {
-            RR_SHARED_PTR<detail::TlsSchannelAsyncStreamAdapterContext> context =
-                RR_STATIC_POINTER_CAST<detail::TlsSchannelAsyncStreamAdapterContext>(p->GetTlsContext());
-            tls_websocket = RR_MAKE_SHARED<RobotRaconteur::detail::TlsSchannelAsyncStreamAdapter>(
-                boost::ref(GetNode()->GetThreadPool()->get_io_context()), context,
-                RobotRaconteur::detail::TlsSchannelAsyncStreamAdapter::client, servername,
-                boost::bind(detail::TcpTransportConnection_websocket_read_adapter, websocket.get(),
-                            RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2)),
-                boost::bind(detail::TcpTransportConnection_websocket_write_adapter, websocket.get(),
-                            RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2)),
-                boost::bind(detail::TcpTransportConnection_websocket_close_adapter, websocket.get()));
+            RR_SHARED_PTR<detail::TlsAsyncStreamAdapterContext> context =
+                RR_STATIC_POINTER_CAST<detail::TlsAsyncStreamAdapterContext>(p->GetTlsContext());
+            RR_SHARED_PTR<RobotRaconteur::detail::TlsAsyncStreamAdapter> tls_stream =
+                RR_MAKE_SHARED<RobotRaconteur::detail::TlsAsyncStreamAdapter>(
+                    boost::ref(GetNode()->GetThreadPool()->get_io_context()), context,
+                    RobotRaconteur::detail::TlsAsyncStreamAdapter::client, servername,
+                    boost::bind(detail::TcpTransportConnection_websocket_read_adapter, websocket, socket,
+                                RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2)),
+                    boost::bind(detail::TcpTransportConnection_websocket_write_adapter, websocket, socket,
+                                RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2)),
+                    boost::bind(detail::TcpTransportConnection_websocket_close_adapter, websocket, socket));
+            SetTlsStream(tls_websocket, tls_stream);
             RobotRaconteurNode::asio_async_handshake(
                 node, tls_websocket,
                 boost::bind(&TcpTransportConnection::do_starttls5,
@@ -4630,63 +4263,25 @@ void TcpTransportConnection::do_starttls4(const std::string& servername, const b
         }
         else
         {
-            RR_SHARED_PTR<detail::TlsSchannelAsyncStreamAdapterContext> context =
-                RR_STATIC_POINTER_CAST<detail::TlsSchannelAsyncStreamAdapterContext>(p->GetTlsContext());
-            tls_wss_websocket = RR_MAKE_SHARED<RobotRaconteur::detail::TlsSchannelAsyncStreamAdapter>(
-                boost::ref(GetNode()->GetThreadPool()->get_io_context()), context,
-                RobotRaconteur::detail::TlsSchannelAsyncStreamAdapter::client, servername,
-                boost::bind(detail::TcpTransportConnection_wss_websocket_read_adapter, wss_websocket.get(),
-                            RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2)),
-                boost::bind(detail::TcpTransportConnection_wss_websocket_write_adapter, wss_websocket.get(),
-                            RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2)),
-                boost::bind(detail::TcpTransportConnection_wss_websocket_close_adapter, wss_websocket.get()));
+            RR_SHARED_PTR<detail::TlsAsyncStreamAdapterContext> context =
+                RR_STATIC_POINTER_CAST<detail::TlsAsyncStreamAdapterContext>(p->GetTlsContext());
+            RR_SHARED_PTR<RobotRaconteur::detail::TlsAsyncStreamAdapter> tls_stream =
+                RR_MAKE_SHARED<RobotRaconteur::detail::TlsAsyncStreamAdapter>(
+                    boost::ref(GetNode()->GetThreadPool()->get_io_context()), context,
+                    RobotRaconteur::detail::TlsAsyncStreamAdapter::client, servername,
+                    boost::bind(detail::TcpTransportConnection_wss_websocket_read_adapter, wss_websocket,
+                                wss_websocket_tls, RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2)),
+                    boost::bind(detail::TcpTransportConnection_wss_websocket_write_adapter, wss_websocket,
+                                wss_websocket_tls, RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2)),
+                    boost::bind(detail::TcpTransportConnection_wss_websocket_close_adapter, wss_websocket,
+                                wss_websocket_tls));
+            SetTlsStream(tls_wss_websocket, tls_stream);
             RobotRaconteurNode::asio_async_handshake(
                 node, tls_wss_websocket,
                 boost::bind(&TcpTransportConnection::do_starttls5,
                             RR_STATIC_POINTER_CAST<TcpTransportConnection>(shared_from_this()),
                             RR_BOOST_PLACEHOLDERS(_1)));
         }
-#endif
-
-#ifdef ROBOTRACONTEUR_USE_OPENSSL
-        if (!use_websocket && !use_wss_websocket)
-        {
-            tls_context = RR_STATIC_POINTER_CAST<detail::OpenSSLAuthContext>(p->GetTlsContext());
-            tls_socket = RR_MAKE_SHARED<detail::asio_ssl_stream_threadsafe<boost::asio::ip::tcp::socket&> >(
-                boost::ref(*socket), boost::ref(*(tls_context->GetClientCredentials())));
-            RobotRaconteurNode::asio_async_handshake(
-                node, tls_socket, boost::asio::ssl::stream_base::client,
-                boost::bind(&TcpTransportConnection::do_starttls5,
-                            RR_STATIC_POINTER_CAST<TcpTransportConnection>(shared_from_this()),
-                            RR_BOOST_PLACEHOLDERS(_1)));
-        }
-        else if (use_websocket)
-        {
-            tls_context = RR_STATIC_POINTER_CAST<detail::OpenSSLAuthContext>(p->GetTlsContext());
-            tls_websocket = RR_MAKE_SHARED<
-                detail::asio_ssl_stream_threadsafe<detail::websocket_stream<boost::asio::ip::tcp::socket&>&> >(
-                boost::ref(*websocket), boost::ref(*(tls_context->GetClientCredentials())));
-            RobotRaconteurNode::asio_async_handshake(
-                node, tls_websocket, boost::asio::ssl::stream_base::client,
-                boost::bind(&TcpTransportConnection::do_starttls5,
-                            RR_STATIC_POINTER_CAST<TcpTransportConnection>(shared_from_this()),
-                            RR_BOOST_PLACEHOLDERS(_1)));
-        }
-        else
-        {
-
-            tls_context = RR_STATIC_POINTER_CAST<detail::OpenSSLAuthContext>(p->GetTlsContext());
-            tls_wss_websocket = RR_MAKE_SHARED<detail::asio_ssl_stream_threadsafe<
-                detail::websocket_stream<detail::asio_ssl_stream_threadsafe<boost::asio::ip::tcp::socket&>&>&> >(
-                boost::ref(*wss_websocket), boost::ref(*(tls_context->GetClientCredentials())));
-            RobotRaconteurNode::asio_async_handshake(
-                node, tls_wss_websocket, boost::asio::ssl::stream_base::client,
-                boost::bind(&TcpTransportConnection::do_starttls5,
-                            RR_STATIC_POINTER_CAST<TcpTransportConnection>(shared_from_this()),
-                            RR_BOOST_PLACEHOLDERS(_1)));
-        }
-
-#endif
     }
     catch (std::exception& exp)
     {
@@ -4734,7 +4329,6 @@ void TcpTransportConnection::do_starttls5(const boost::system::error_code& error
         boost::shared_lock<boost::shared_mutex> lock(RemoteNodeID_lock);
         RemoteNodeID1 = RemoteNodeID;
     }
-#ifdef ROBOTRACONTEUR_USE_SCHANNEL
     if (!use_websocket && !use_wss_websocket)
     {
         if (!tls_socket->VerifyRemoteNodeCertificate(RemoteNodeID1))
@@ -4771,48 +4365,6 @@ void TcpTransportConnection::do_starttls5(const boost::system::error_code& error
             return;
         }
     }
-#endif
-
-#ifdef ROBOTRACONTEUR_USE_OPENSSL
-
-    if (!use_websocket && !use_wss_websocket)
-    {
-        if (!tls_context->VerifyRemoteNodeCertificate(tls_socket->native_handle(), RemoteNodeID1))
-        {
-            ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(node, Transport, m_LocalEndpoint,
-                                               "Client could not verify server TLS certificate");
-            detail::InvokeHandlerWithException(
-                node, starttls_handler1,
-                RR_MAKE_SHARED<AuthenticationException>("Could not verify server TLS certificate"));
-            return;
-        }
-    }
-    else if (use_websocket)
-    {
-        if (!tls_context->VerifyRemoteNodeCertificate(tls_websocket->native_handle(), RemoteNodeID1))
-        {
-            ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(node, Transport, m_LocalEndpoint,
-                                               "Client could not verify server TLS certificate");
-            detail::InvokeHandlerWithException(
-                node, starttls_handler1,
-                RR_MAKE_SHARED<AuthenticationException>("Could not verify server TLS certificate"));
-            return;
-        }
-    }
-    else
-    {
-        if (!tls_context->VerifyRemoteNodeCertificate(tls_wss_websocket->native_handle(), RemoteNodeID1))
-        {
-            ROBOTRACONTEUR_LOG_DEBUG_COMPONENT(node, Transport, m_LocalEndpoint,
-                                               "Client could not verify server TLS certificate");
-            detail::InvokeHandlerWithException(
-                node, starttls_handler1,
-                RR_MAKE_SHARED<AuthenticationException>("Could not verify server TLS certificate"));
-            return;
-        }
-    }
-
-#endif
 
     try
     {
@@ -4994,21 +4546,22 @@ void TcpTransportConnection::do_starttls8(const RR_SHARED_PTR<RobotRaconteurExce
         RR_SHARED_PTR<TcpTransport> p = parent.lock();
         if (!p)
             throw InvalidOperationException("Transport shutdown");
-#ifdef ROBOTRACONTEUR_USE_SCHANNEL
-        RR_SHARED_PTR<detail::TlsSchannelAsyncStreamAdapterContext> context =
-            RR_STATIC_POINTER_CAST<detail::TlsSchannelAsyncStreamAdapterContext>(p->GetTlsContext());
+        RR_SHARED_PTR<detail::TlsAsyncStreamAdapterContext> context =
+            RR_STATIC_POINTER_CAST<detail::TlsAsyncStreamAdapterContext>(p->GetTlsContext());
 
         if (!use_websocket && !use_wss_websocket)
         {
             RR_WEAK_PTR<boost::asio::ip::tcp::socket> socket1 = socket;
-            tls_socket = RR_MAKE_SHARED<RobotRaconteur::detail::TlsSchannelAsyncStreamAdapter>(
-                boost::ref(GetNode()->GetThreadPool()->get_io_context()), context,
-                RobotRaconteur::detail::TlsSchannelAsyncStreamAdapter::server, "",
-                boost::bind(detail::TcpTransportConnection_socket_read_adapter, node, socket1,
-                            RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2)),
-                boost::bind(detail::TcpTransportConnection_socket_write_adapter, node, socket1,
-                            RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2)),
-                boost::bind(detail::TcpTransportConnection_socket_close_adapter, socket1));
+            RR_SHARED_PTR<RobotRaconteur::detail::TlsAsyncStreamAdapter> tls_stream =
+                RR_MAKE_SHARED<RobotRaconteur::detail::TlsAsyncStreamAdapter>(
+                    boost::ref(GetNode()->GetThreadPool()->get_io_context()), context,
+                    RobotRaconteur::detail::TlsAsyncStreamAdapter::server, "",
+                    boost::bind(detail::TcpTransportConnection_socket_read_adapter, socket1, RR_BOOST_PLACEHOLDERS(_1),
+                                RR_BOOST_PLACEHOLDERS(_2)),
+                    boost::bind(detail::TcpTransportConnection_socket_write_adapter, socket1, RR_BOOST_PLACEHOLDERS(_1),
+                                RR_BOOST_PLACEHOLDERS(_2)),
+                    boost::bind(detail::TcpTransportConnection_socket_close_adapter, socket1));
+            SetTlsStream(tls_socket, tls_stream);
             tls_socket->set_mutual_auth(tls_mutual_auth);
             RobotRaconteurNode::asio_async_handshake(
                 node, tls_socket,
@@ -5018,14 +4571,16 @@ void TcpTransportConnection::do_starttls8(const RR_SHARED_PTR<RobotRaconteurExce
         }
         else if (use_websocket)
         {
-            tls_websocket = RR_MAKE_SHARED<RobotRaconteur::detail::TlsSchannelAsyncStreamAdapter>(
-                boost::ref(GetNode()->GetThreadPool()->get_io_context()), context,
-                RobotRaconteur::detail::TlsSchannelAsyncStreamAdapter::server, "",
-                boost::bind(detail::TcpTransportConnection_websocket_read_adapter, websocket.get(),
-                            RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2)),
-                boost::bind(detail::TcpTransportConnection_websocket_write_adapter, websocket.get(),
-                            RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2)),
-                boost::bind(detail::TcpTransportConnection_websocket_close_adapter, websocket.get()));
+            RR_SHARED_PTR<RobotRaconteur::detail::TlsAsyncStreamAdapter> tls_stream =
+                RR_MAKE_SHARED<RobotRaconteur::detail::TlsAsyncStreamAdapter>(
+                    boost::ref(GetNode()->GetThreadPool()->get_io_context()), context,
+                    RobotRaconteur::detail::TlsAsyncStreamAdapter::server, "",
+                    boost::bind(detail::TcpTransportConnection_websocket_read_adapter, websocket, socket,
+                                RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2)),
+                    boost::bind(detail::TcpTransportConnection_websocket_write_adapter, websocket, socket,
+                                RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2)),
+                    boost::bind(detail::TcpTransportConnection_websocket_close_adapter, websocket, socket));
+            SetTlsStream(tls_websocket, tls_stream);
             tls_websocket->set_mutual_auth(tls_mutual_auth);
             RobotRaconteurNode::asio_async_handshake(
                 node, tls_websocket,
@@ -5035,14 +4590,17 @@ void TcpTransportConnection::do_starttls8(const RR_SHARED_PTR<RobotRaconteurExce
         }
         else
         {
-            tls_wss_websocket = RR_MAKE_SHARED<RobotRaconteur::detail::TlsSchannelAsyncStreamAdapter>(
-                boost::ref(GetNode()->GetThreadPool()->get_io_context()), context,
-                RobotRaconteur::detail::TlsSchannelAsyncStreamAdapter::server, "",
-                boost::bind(detail::TcpTransportConnection_wss_websocket_read_adapter, wss_websocket.get(),
-                            RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2)),
-                boost::bind(detail::TcpTransportConnection_wss_websocket_write_adapter, wss_websocket.get(),
-                            RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2)),
-                boost::bind(detail::TcpTransportConnection_wss_websocket_close_adapter, wss_websocket.get()));
+            RR_SHARED_PTR<RobotRaconteur::detail::TlsAsyncStreamAdapter> tls_stream =
+                RR_MAKE_SHARED<RobotRaconteur::detail::TlsAsyncStreamAdapter>(
+                    boost::ref(GetNode()->GetThreadPool()->get_io_context()), context,
+                    RobotRaconteur::detail::TlsAsyncStreamAdapter::server, "",
+                    boost::bind(detail::TcpTransportConnection_wss_websocket_read_adapter, wss_websocket,
+                                wss_websocket_tls, RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2)),
+                    boost::bind(detail::TcpTransportConnection_wss_websocket_write_adapter, wss_websocket,
+                                wss_websocket_tls, RR_BOOST_PLACEHOLDERS(_1), RR_BOOST_PLACEHOLDERS(_2)),
+                    boost::bind(detail::TcpTransportConnection_wss_websocket_close_adapter, wss_websocket,
+                                wss_websocket_tls));
+            SetTlsStream(tls_wss_websocket, tls_stream);
             tls_wss_websocket->set_mutual_auth(tls_mutual_auth);
             RobotRaconteurNode::asio_async_handshake(
                 node, tls_wss_websocket,
@@ -5050,84 +4608,6 @@ void TcpTransportConnection::do_starttls8(const RR_SHARED_PTR<RobotRaconteurExce
                             RR_STATIC_POINTER_CAST<TcpTransportConnection>(shared_from_this()),
                             RR_BOOST_PLACEHOLDERS(_1)));
         }
-#endif
-
-#ifdef ROBOTRACONTEUR_USE_OPENSSL
-        if (!use_websocket && !use_wss_websocket)
-        {
-            tls_context = RR_STATIC_POINTER_CAST<detail::OpenSSLAuthContext>(p->GetTlsContext());
-            tls_socket = RR_MAKE_SHARED<detail::asio_ssl_stream_threadsafe<boost::asio::ip::tcp::socket&> >(
-                boost::ref(*socket), boost::ref(*(tls_context->GetServerCredentials())));
-
-            // Always request an optional client certificate. The plaintext "mutualauth"
-            // STARTTLS flag can be stripped in transit, so it must not control the request.
-            {
-                ::SSL_set_verify(tls_socket->native_handle(), SSL_VERIFY_PEER,
-                                 ::SSL_CTX_get_verify_callback(tls_context->GetServerCredentials()->native_handle()));
-                // With peer verification on, OpenSSL refuses to resume a session (as .NET clients do) unless a
-                // session id context is set
-                // NOLINTNEXTLINE(cppcoreguidelines-avoid-c-arrays)
-                static const unsigned char rr_tls_sid_ctx[] = "RobotRaconteurTcpTransport";
-                ::SSL_set_session_id_context(tls_socket->native_handle(), rr_tls_sid_ctx, sizeof(rr_tls_sid_ctx) - 1);
-            }
-            RobotRaconteurNode::asio_async_handshake(
-                node, tls_socket, boost::asio::ssl::stream_base::server,
-                boost::bind(&TcpTransportConnection::do_starttls9,
-                            RR_STATIC_POINTER_CAST<TcpTransportConnection>(shared_from_this()),
-                            RR_BOOST_PLACEHOLDERS(_1)));
-        }
-        else if (use_websocket)
-        {
-            tls_context = RR_STATIC_POINTER_CAST<detail::OpenSSLAuthContext>(p->GetTlsContext());
-            tls_websocket = RR_MAKE_SHARED<
-                detail::asio_ssl_stream_threadsafe<detail::websocket_stream<boost::asio::ip::tcp::socket&>&> >(
-                boost::ref(*websocket), boost::ref(*(tls_context->GetServerCredentials())));
-
-            // Always request an optional client certificate. The plaintext "mutualauth"
-            // STARTTLS flag can be stripped in transit, so it must not control the request.
-            {
-                ::SSL_set_verify(tls_websocket->native_handle(), SSL_VERIFY_PEER,
-                                 ::SSL_CTX_get_verify_callback(tls_context->GetServerCredentials()->native_handle()));
-                // With peer verification on, OpenSSL refuses to resume a session (as .NET clients do) unless a
-                // session id context is set
-                // NOLINTNEXTLINE(cppcoreguidelines-avoid-c-arrays)
-                static const unsigned char rr_tls_sid_ctx[] = "RobotRaconteurTcpTransport";
-                ::SSL_set_session_id_context(tls_websocket->native_handle(), rr_tls_sid_ctx,
-                                             sizeof(rr_tls_sid_ctx) - 1);
-            }
-            RobotRaconteurNode::asio_async_handshake(
-                node, tls_websocket, boost::asio::ssl::stream_base::server,
-                boost::bind(&TcpTransportConnection::do_starttls9,
-                            RR_STATIC_POINTER_CAST<TcpTransportConnection>(shared_from_this()),
-                            RR_BOOST_PLACEHOLDERS(_1)));
-        }
-        else
-        {
-            tls_context = RR_STATIC_POINTER_CAST<detail::OpenSSLAuthContext>(p->GetTlsContext());
-            tls_wss_websocket = RR_MAKE_SHARED<detail::asio_ssl_stream_threadsafe<
-                detail::websocket_stream<detail::asio_ssl_stream_threadsafe<boost::asio::ip::tcp::socket&>&>&> >(
-                boost::ref(*wss_websocket), boost::ref(*(tls_context->GetServerCredentials())));
-
-            // Always request an optional client certificate. The plaintext "mutualauth"
-            // STARTTLS flag can be stripped in transit, so it must not control the request.
-            {
-                ::SSL_set_verify(tls_wss_websocket->native_handle(), SSL_VERIFY_PEER,
-                                 ::SSL_CTX_get_verify_callback(tls_context->GetServerCredentials()->native_handle()));
-                // With peer verification on, OpenSSL refuses to resume a session (as .NET clients do) unless a
-                // session id context is set
-                // NOLINTNEXTLINE(cppcoreguidelines-avoid-c-arrays)
-                static const unsigned char rr_tls_sid_ctx[] = "RobotRaconteurTcpTransport";
-                ::SSL_set_session_id_context(tls_wss_websocket->native_handle(), rr_tls_sid_ctx,
-                                             sizeof(rr_tls_sid_ctx) - 1);
-            }
-            RobotRaconteurNode::asio_async_handshake(
-                node, tls_wss_websocket, boost::asio::ssl::stream_base::server,
-                boost::bind(&TcpTransportConnection::do_starttls9,
-                            RR_STATIC_POINTER_CAST<TcpTransportConnection>(shared_from_this()),
-                            RR_BOOST_PLACEHOLDERS(_1)));
-        }
-
-#endif
     }
     catch (std::exception& exp)
     {
@@ -5840,9 +5320,9 @@ void TcpTransportConnection::Close()
             try
             {
                 // NOLINTBEGIN(bugprone-branch-clone)
-                if (is_tls && !use_websocket && !use_wss_websocket)
+                if (tls_socket)
                 {
-                    socket->close();
+                    tls_socket->close();
                 }
                 else if (use_websocket)
                 {
@@ -5931,7 +5411,23 @@ void TcpTransportConnection::ForceClose()
 
     try
     {
-        socket->close();
+        // Close through the TLS stream, which may be using the socket in another thread
+        if (tls_socket)
+        {
+            tls_socket->close();
+        }
+        else if (wss_websocket)
+        {
+            wss_websocket->close();
+        }
+        else if (websocket)
+        {
+            websocket->close();
+        }
+        else
+        {
+            socket->close();
+        }
     }
     catch (std::exception&)
     {}
@@ -5986,133 +5482,27 @@ bool TcpTransportConnection::IsSecurePeerIdentityVerified()
         return false;
     if (!tls_socket && !tls_websocket && !tls_wss_websocket)
         return false;
-#ifdef ROBOTRACONTEUR_USE_SCHANNEL
     if (!use_websocket && !use_wss_websocket)
     {
-        RR_SHARED_PTR<detail::TlsSchannelAsyncStreamAdapter> s = tls_socket;
+        RR_SHARED_PTR<detail::TlsAsyncStreamAdapter> s = tls_socket;
         lock.unlock();
         boost::shared_lock<boost::shared_mutex> lock2(RemoteNodeID_lock);
         return s->VerifyRemoteNodeCertificate(RemoteNodeID);
     }
     else if (use_websocket)
     {
-        RR_SHARED_PTR<detail::TlsSchannelAsyncStreamAdapter> s = tls_websocket;
+        RR_SHARED_PTR<detail::TlsAsyncStreamAdapter> s = tls_websocket;
         lock.unlock();
         boost::shared_lock<boost::shared_mutex> lock2(RemoteNodeID_lock);
         return s->VerifyRemoteNodeCertificate(RemoteNodeID);
     }
     else
     {
-        RR_SHARED_PTR<detail::TlsSchannelAsyncStreamAdapter> s = tls_wss_websocket;
+        RR_SHARED_PTR<detail::TlsAsyncStreamAdapter> s = tls_wss_websocket;
         lock.unlock();
         boost::shared_lock<boost::shared_mutex> lock2(RemoteNodeID_lock);
         return s->VerifyRemoteNodeCertificate(RemoteNodeID);
     }
-
-#endif
-
-#ifdef ROBOTRACONTEUR_USE_OPENSSL
-    if (!use_websocket && !use_wss_websocket)
-    {
-        long res = SSL_get_verify_result(tls_socket->native_handle());
-        if (res != X509_V_OK && res != X509_V_ERR_UNHANDLED_CRITICAL_EXTENSION)
-            return false;
-        X509* cert = SSL_get_peer_certificate(tls_socket->native_handle());
-        if (!cert)
-            return false;
-        RR_SHARED_PTR<X509> cert_cleanup(cert, &::X509_free);
-
-        boost::array<char, 256> buf = {};
-        memset(buf.data(), 0, 256);
-
-        X509_NAME_oneline(X509_get_subject_name(cert), buf.data(), 256);
-
-        lock.unlock();
-        std::string buf2(buf.data());
-
-        boost::shared_lock<boost::shared_mutex> lock2(RemoteNodeID_lock);
-        if (buf2 != "/CN=Robot Raconteur Node " + RemoteNodeID.ToString())
-        {
-            return false;
-        }
-
-        RR_SHARED_PTR<TcpTransport> p = parent.lock();
-        if (!p)
-            throw InvalidOperationException("Transport shutdown");
-
-        RR_SHARED_PTR<detail::OpenSSLAuthContext> c =
-            RR_STATIC_POINTER_CAST<detail::OpenSSLAuthContext>(p->GetTlsContext());
-
-        return c->VerifyRemoteNodeCertificate(tls_socket->native_handle(), RemoteNodeID);
-    }
-    else if (use_websocket)
-    {
-        long res = SSL_get_verify_result(tls_websocket->native_handle());
-        if (res != X509_V_OK && res != X509_V_ERR_UNHANDLED_CRITICAL_EXTENSION)
-            return false;
-        X509* cert = SSL_get_peer_certificate(tls_websocket->native_handle());
-        if (!cert)
-            return false;
-        RR_SHARED_PTR<X509> cert_cleanup(cert, &::X509_free);
-
-        boost::array<char, 256> buf = {};
-        memset(buf.data(), 0, 256);
-
-        X509_NAME_oneline(X509_get_subject_name(cert), buf.data(), 256);
-
-        lock.unlock();
-        std::string buf2(buf.data());
-
-        boost::shared_lock<boost::shared_mutex> lock2(RemoteNodeID_lock);
-        if (buf2 != "/CN=Robot Raconteur Node " + RemoteNodeID.ToString())
-        {
-            return false;
-        }
-
-        RR_SHARED_PTR<TcpTransport> p = parent.lock();
-        if (!p)
-            throw InvalidOperationException("Transport shutdown");
-
-        RR_SHARED_PTR<detail::OpenSSLAuthContext> c =
-            RR_STATIC_POINTER_CAST<detail::OpenSSLAuthContext>(p->GetTlsContext());
-
-        return c->VerifyRemoteNodeCertificate(tls_websocket->native_handle(), RemoteNodeID);
-    }
-    else
-    {
-        long res = SSL_get_verify_result(tls_wss_websocket->native_handle());
-        if (res != X509_V_OK && res != X509_V_ERR_UNHANDLED_CRITICAL_EXTENSION)
-            return false;
-        X509* cert = SSL_get_peer_certificate(tls_wss_websocket->native_handle());
-        if (!cert)
-            return false;
-        RR_SHARED_PTR<X509> cert_cleanup(cert, &::X509_free);
-
-        boost::array<char, 256> buf = {};
-        memset(buf.data(), 0, 256);
-
-        X509_NAME_oneline(X509_get_subject_name(cert), buf.data(), 256);
-
-        lock.unlock();
-        std::string buf2(buf.data());
-
-        boost::shared_lock<boost::shared_mutex> lock2(RemoteNodeID_lock);
-        if (buf2 != "/CN=Robot Raconteur Node " + RemoteNodeID.ToString())
-        {
-            return false;
-        }
-
-        RR_SHARED_PTR<TcpTransport> p = parent.lock();
-        if (!p)
-            throw InvalidOperationException("Transport shutdown");
-
-        RR_SHARED_PTR<detail::OpenSSLAuthContext> c =
-            RR_STATIC_POINTER_CAST<detail::OpenSSLAuthContext>(p->GetTlsContext());
-
-        return c->VerifyRemoteNodeCertificate(tls_wss_websocket->native_handle(), RemoteNodeID);
-    }
-
-#endif
 }
 
 std::string TcpTransportConnection::GetSecurePeerIdentity()
