@@ -1201,19 +1201,30 @@ void TcpAcceptor::AcceptSocket(
 
 // class TcpWebSocketConnected
 
+static void TcpWebSocketConnector_close_websocket(
+    const RR_WEAK_PTR<boost::asio::ip::tcp::socket>& socket,
+    const RR_WEAK_PTR<websocket_stream<boost::asio::ip::tcp::socket&> >& websocket)
+{
+    // websocket_stream only has a reference to the socket. Keep both alive during the close, because the handshake may
+    // complete and release them in another thread.
+    RR_SHARED_PTR<boost::asio::ip::tcp::socket> socket1 = socket.lock();
+    RR_SHARED_PTR<websocket_stream<boost::asio::ip::tcp::socket&> > websocket1 = websocket.lock();
+    if (!socket1 || !websocket1)
+        return;
+    websocket1->close();
+}
+
 static void TcpWebSocketConnector_handshake_timeout(
     const RR_SHARED_PTR<TcpWebSocketConnector>& connector, const boost::system::error_code& ec,
+    const RR_WEAK_PTR<boost::asio::ip::tcp::socket>& socket,
     const RR_WEAK_PTR<websocket_stream<boost::asio::ip::tcp::socket&> >& websocket)
 {
     // The bound connector keeps handshake_timer_lock alive for the node shutdown listener
     RR_UNUSED(connector);
     if (ec)
         return;
-    RR_SHARED_PTR<websocket_stream<boost::asio::ip::tcp::socket&> > websocket1 = websocket.lock();
-    if (!websocket1)
-        return;
     // The pending handshake completes with an error and reports the failed connect
-    websocket1->close();
+    TcpWebSocketConnector_close_websocket(socket, websocket);
 }
 
 void TcpWebSocketConnector::CancelHandshakeTimer()
@@ -1325,8 +1336,10 @@ void TcpWebSocketConnector::Connect2(
             RR_MAKE_SHARED<websocket_stream<boost::asio::ip::tcp::socket&> >(boost::ref(*socket));
 
         RR_SHARED_PTR<boost::signals2::scoped_connection> websocket_closer =
-            RR_MAKE_SHARED<boost::signals2::scoped_connection>(
-                parent->AddCloseListener(websocket, &websocket_stream<boost::asio::ip::tcp::socket&>::close));
+            RR_MAKE_SHARED<boost::signals2::scoped_connection>(parent->AddCloseListener(
+                websocket,
+                boost::bind(&TcpWebSocketConnector_close_websocket, RR_WEAK_PTR<boost::asio::ip::tcp::socket>(socket),
+                            RR_WEAK_PTR<websocket_stream<boost::asio::ip::tcp::socket&> >(websocket))));
 
         ROBOTRACONTEUR_LOG_TRACE_COMPONENT(node, Transport, endpoint,
                                            "Websocket tcp socket connected, begin handshake");
@@ -1340,7 +1353,7 @@ void TcpWebSocketConnector::Connect2(
             RobotRaconteurNode::asio_async_wait(
                 node, handshake_timer, handshake_timer_lock,
                 boost::bind(&TcpWebSocketConnector_handshake_timeout, shared_from_this(),
-                            boost::asio::placeholders::error,
+                            boost::asio::placeholders::error, RR_WEAK_PTR<boost::asio::ip::tcp::socket>(socket),
                             RR_WEAK_PTR<websocket_stream<boost::asio::ip::tcp::socket&> >(websocket)));
         }
         websocket->async_client_handshake(ws_url, "robotraconteur.robotraconteur.com",
