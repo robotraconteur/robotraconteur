@@ -4936,6 +4936,11 @@ void TcpTransportConnection::MessageReceived(const RR_INTRUSIVE_PTR<Message>& m)
         {
             // Close() may be closing the socket on another thread
             boost::mutex::scoped_lock lock1(socket_lock);
+            if (!socket->is_open())
+            {
+                // Already closed, drop the message
+                return;
+            }
             socket_local_ep = socket->local_endpoint();
         }
         boost::asio::ip::address addr = socket_local_ep.address();
