@@ -57,6 +57,10 @@ class TlsOpenSSLAsyncStreamAdapter_ASIO_adapter
     void async_write_some(const ConstBufferSequence& buffers,
                           const boost::function<void(const boost::system::error_code&, size_t)>& handler);
 
+    // boost::asio::buffer() returns a const_buffer that is not a container in newer Boost versions
+    void async_write_some(const boost::asio::const_buffer& buffer,
+                          const boost::function<void(const boost::system::error_code&, size_t)>& handler);
+
     void close();
 
     TlsOpenSSLAsyncStreamAdapter& lowest_layer() { return next_layer_; }
@@ -234,6 +238,15 @@ void TlsOpenSSLAsyncStreamAdapter_ASIO_adapter::async_write_some(
     const ConstBufferSequence& buffers, const boost::function<void(const boost::system::error_code&, size_t)>& handler)
 {
     const_buffers b(buffers.begin(), buffers.end());
+    next_layer_.async_write_some(b, handler);
+}
+
+inline void TlsOpenSSLAsyncStreamAdapter_ASIO_adapter::async_write_some(
+    const boost::asio::const_buffer& buffer,
+    const boost::function<void(const boost::system::error_code&, size_t)>& handler)
+{
+    const_buffers b;
+    b.push_back(buffer);
     next_layer_.async_write_some(b, handler);
 }
 } // namespace detail
