@@ -1019,14 +1019,8 @@ public class RobotRaconteurTest_testroot : com.robotraconteur.testing.TestServic
 
     public void o6_op(int op)
     {
-        try
-        {
-
-            ServerContext.CurrentServerContext.ReleaseServicePath(ServerContext.CurrentServicePath + ".o6");
-        }
-        catch (ServiceException)
-        {}
-
+        // Replace the object before releasing the path, as the C++ test service does: a request that resolves o6
+        // between the release and the replacement would register the old object again
         switch (op)
         {
         case 0:
@@ -1042,6 +1036,13 @@ public class RobotRaconteurTest_testroot : com.robotraconteur.testing.TestServic
         default:
             throw new InvalidOperationException();
         }
+
+        try
+        {
+            ServerContext.CurrentServerContext.ReleaseServicePath(ServerContext.CurrentServicePath + ".o6");
+        }
+        catch (ServiceException)
+        {}
     }
 
     Pipe<double[]> m_p1;

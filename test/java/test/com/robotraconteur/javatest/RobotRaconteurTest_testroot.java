@@ -926,14 +926,8 @@ public class RobotRaconteurTest_testroot implements testroot
 
     public final void o6_op(int op)
     {
-        try
-        {
-
-            ServerContext.getCurrentServerContext().releaseServicePath(ServerContext.getCurrentServicePath() + ".o6");
-        }
-        catch (Exception e)
-        {}
-
+        // Replace the object before releasing the path, as the C++ test service does: a request that resolves o6
+        // between the release and the replacement would register the old object again
         switch (op)
         {
         case 0:
@@ -949,6 +943,13 @@ public class RobotRaconteurTest_testroot implements testroot
         default:
             throw new UnsupportedOperationException();
         }
+
+        try
+        {
+            ServerContext.getCurrentServerContext().releaseServicePath(ServerContext.getCurrentServicePath() + ".o6");
+        }
+        catch (Exception e)
+        {}
     }
 
     private Pipe<double[]> m_p1;
