@@ -703,6 +703,15 @@ void TcpConnector::connect_timer_callback(const boost::system::error_code& e)
             if (!connecting)
                 return;
             connecting = false;
+            // Otherwise the operating system keeps trying to connect
+            BOOST_FOREACH (RR_WEAK_PTR<boost::asio::ip::tcp::socket>& e1, pending_sockets)
+            {
+                RR_SHARED_PTR<boost::asio::ip::tcp::socket> s = e1.lock();
+                boost::system::error_code ec;
+                if (s)
+                    s->close(ec);
+            }
+            pending_sockets.clear();
         }
         try
         {

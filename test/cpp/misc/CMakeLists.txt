@@ -189,6 +189,12 @@ endif()
 rr_test_add_executable(robotraconteur_tcp_accept_timeout_test SRC tcp_accept_timeout_test.cpp DEPS RobotRaconteurCore
                        GTest::Main)
 
+# Fills a listen queue so that connects get no reply, and reads the socket states from /proc/net/tcp
+if("${CMAKE_SYSTEM}" MATCHES "Linux" AND NOT ANDROID)
+    rr_test_add_executable(robotraconteur_tcp_connect_timeout_test SRC tcp_connect_timeout_test.cpp DEPS
+                           RobotRaconteurCore GTest::Main)
+endif()
+
 rr_test_add_executable(robotraconteur_wall_timer_clock_offset_test SRC wall_timer_clock_offset_test.cpp DEPS
                        RobotRaconteurCore GTest::Main)
 rr_test_add_executable(robotraconteur_rrarray_empty_test SRC rrarray_empty_test.cpp DEPS RobotRaconteurCore GTest::Main)
