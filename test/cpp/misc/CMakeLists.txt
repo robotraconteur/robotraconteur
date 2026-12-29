@@ -150,6 +150,21 @@ if(NOT WIN32)
     target_compile_definitions(robotraconteur_tls_openssl_stream_adapter_test PRIVATE ROBOTRACONTEUR_USE_OPENSSL)
 endif()
 
+if(NOT WIN32)
+    find_package(OpenSSL REQUIRED)
+    rr_test_add_executable(
+        robotraconteur_websocket_late_write_completion_test
+        SRC
+        websocket_late_write_completion_test.cpp
+        DEPS
+        RobotRaconteurCore
+        OpenSSL::Crypto
+        GTest::Main)
+    target_include_directories(robotraconteur_websocket_late_write_completion_test
+                               PRIVATE ${CMAKE_SOURCE_DIR}/RobotRaconteurCore/src)
+    target_compile_definitions(robotraconteur_websocket_late_write_completion_test PRIVATE ROBOTRACONTEUR_USE_OPENSSL)
+endif()
+
 rr_test_add_executable(robotraconteur_tcp_accept_timeout_test SRC tcp_accept_timeout_test.cpp DEPS RobotRaconteurCore
                        GTest::Main)
 
