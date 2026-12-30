@@ -867,7 +867,7 @@ public class RobotRaconteurTest_testroot : com.robotraconteur.testing.TestServic
             }
             catch (Exception)
             {}
-        }, false);
+        }, true);
         t.Start();
     }
 
@@ -877,7 +877,7 @@ public class RobotRaconteurTest_testroot : com.robotraconteur.testing.TestServic
             teststruct2 s = new teststruct2();
             s.mydat = new double[] { d2 };
             ev2(d1, s);
-        }, false);
+        }, true);
         t.Start();
     }
 
