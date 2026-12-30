@@ -98,8 +98,8 @@ class connection : public boost::enable_shared_from_this<connection>
     boost::atomic<bool> failed;
 
     connection(RR_BOOST_ASIO_IO_CONTEXT& ioc)
-        : socket(new tcp::socket(ioc)), received(0), failed(false), ioc(ioc), closed(false),
-          read_buf(4096), write_buf(3000), write_pos(0)
+        : socket(new tcp::socket(ioc)), received(0), failed(false), ioc(ioc), closed(false), read_buf(4096),
+          write_buf(3000), write_pos(0)
     {}
 
     void handshake(const boost::shared_ptr<boost::asio::ssl::context>& ctx, tls_stream::direction_type direction)

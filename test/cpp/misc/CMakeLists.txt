@@ -189,11 +189,9 @@ endif()
 rr_test_add_executable(robotraconteur_tcp_accept_timeout_test SRC tcp_accept_timeout_test.cpp DEPS RobotRaconteurCore
                        GTest::Main)
 
-# Fills a listen queue so that connects get no reply, and reads the socket states from /proc/net/tcp
-# Uses TcpConnector, which is not exported from the shared core library
-if("${CMAKE_SYSTEM}" MATCHES "Linux"
-   AND NOT ANDROID
-   AND NOT BUILD_SHARED_LIBS)
+# Fills a listen queue so that connects get no reply, and reads the socket states from /proc/net/tcp. It uses
+# TcpConnector, which is not exported from the shared core library
+if("${CMAKE_SYSTEM}" MATCHES "Linux" AND NOT ANDROID AND NOT BUILD_SHARED_LIBS)
     find_package(OpenSSL REQUIRED)
     rr_test_add_executable(
         robotraconteur_tcp_connect_timeout_test
@@ -204,7 +202,8 @@ if("${CMAKE_SYSTEM}" MATCHES "Linux"
         OpenSSL::SSL
         OpenSSL::Crypto
         GTest::Main)
-    target_include_directories(robotraconteur_tcp_connect_timeout_test PRIVATE ${CMAKE_SOURCE_DIR}/RobotRaconteurCore/src)
+    target_include_directories(robotraconteur_tcp_connect_timeout_test
+                               PRIVATE ${CMAKE_SOURCE_DIR}/RobotRaconteurCore/src)
     target_compile_definitions(robotraconteur_tcp_connect_timeout_test PRIVATE ROBOTRACONTEUR_USE_OPENSSL)
 endif()
 

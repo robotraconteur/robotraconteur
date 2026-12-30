@@ -18,8 +18,7 @@ namespace
 class test_connection : public detail::ASIOStreamBaseTransport
 {
   public:
-    explicit test_connection(const RR_SHARED_PTR<RobotRaconteurNode>& node)
-        : ASIOStreamBaseTransport(node)
+    explicit test_connection(const RR_SHARED_PTR<RobotRaconteurNode>& node) : ASIOStreamBaseTransport(node)
     {
         connected.store(true);
     }
@@ -49,7 +48,6 @@ class test_connection : public detail::ASIOStreamBaseTransport
 
   protected:
     void try_send(const RR_INTRUSIVE_PTR<Message>& m, bool* failed);
-
 
     // Writes never complete, so later messages are queued
     RR_OVIRTUAL void async_write_some(
