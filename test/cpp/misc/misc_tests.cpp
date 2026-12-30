@@ -706,6 +706,88 @@ TEST(RobotRaconteurMisc, LocalTransportDiscoveryInotifyFdLeak)
 }
 #endif
 
+#if defined(ROBOTRACONTEUR_WINDOWS) || defined(ROBOTRACONTEUR_OSX) ||                                                  \
+    (defined(ROBOTRACONTEUR_LINUX) && !defined(ROBOTRACONTEUR_ANDROID))
+// Registers a slow exit function on the LocalTransport discovery thread, which is the only thread that reads the
+// invalid info files written by the test
+class DiscoveryThreadExitLogHandler : public LogRecordHandler
+{
+  public:
+    struct State
+    {
+        boost::atomic<bool> started;
+        boost::atomic<bool> exited;
+        State() : started(false), exited(false) {}
+    };
+    RR_SHARED_PTR<State> state;
+
+    DiscoveryThreadExitLogHandler() : state(RR_MAKE_SHARED<State>()) {}
+
+    static void ThreadExit(const RR_SHARED_PTR<State>& state)
+    {
+        boost::this_thread::sleep(boost::posix_time::milliseconds(500));
+        state->exited = true;
+    }
+
+    RR_OVIRTUAL void HandleLogRecord(const RRLogRecord& record) RR_OVERRIDE
+    {
+        if (boost::ends_with(record.Message, "invalid ServiceStateNonce") && !state->started)
+        {
+            boost::this_thread::at_thread_exit(boost::bind(&DiscoveryThreadExitLogHandler::ThreadExit, state));
+            state->started = true;
+        }
+    }
+};
+
+// The discovery thread must be finished when discovery is disabled. Otherwise it can still run while the process exits
+TEST(RobotRaconteurMisc, LocalTransportDiscoveryThreadJoined)
+{
+    boost::filesystem::path base = boost::filesystem::temp_directory_path() / boost::filesystem::unique_path();
+
+    NodeDirectories d;
+    d.system_data_dir = base / "sys_data";
+    d.system_config_dir = base / "sys_config";
+    d.system_state_dir = base / "sys_state";
+    d.system_cache_dir = base / "sys_cache";
+    d.system_run_dir = base / "sys_run";
+    d.user_data_dir = base / "user_data";
+    d.user_config_dir = base / "user_config";
+    d.user_state_dir = base / "user_state";
+    d.user_cache_dir = base / "user_cache";
+    d.user_run_dir = base / "user_run";
+    boost::filesystem::path bynodeid = base / "user_run" / "transport" / "local" / "by-nodeid";
+    boost::filesystem::create_directories(bynodeid);
+    boost::filesystem::create_directories(bynodeid.parent_path() / "by-nodename");
+
+    RR_SHARED_PTR<RobotRaconteurNode> node = RR_MAKE_SHARED<RobotRaconteurNode>();
+    node->Init();
+    node->SetNodeDirectories(d);
+    RR_SHARED_PTR<DiscoveryThreadExitLogHandler> handler = RR_MAKE_SHARED<DiscoveryThreadExitLogHandler>();
+    node->SetLogLevel(RobotRaconteur_LogLevel_Debug);
+    node->SetLogRecordHandler(handler);
+    RR_SHARED_PTR<LocalTransport> t = RR_MAKE_SHARED<LocalTransport>(node);
+    node->RegisterTransport(t);
+    t->EnableNodeDiscoveryListening();
+    // Write a new file every time, the first ones may be written before the thread watches the directory
+    for (int i = 0; i < 40 && !handler->state->started; i++)
+    {
+        std::string id = NodeID::NewUniqueID().ToString("D");
+        std::ofstream f((bynodeid / (id + ".info")).string().c_str());
+        f << "nodeid: " << id << "\nusername: test\nServiceStateNonce: " << std::string(33, 'a') << "\n";
+        f.close();
+        boost::this_thread::sleep(boost::posix_time::milliseconds(500));
+    }
+    EXPECT_TRUE(handler->state->started);
+
+    t->DisableNodeDiscoveryListening();
+    EXPECT_TRUE(handler->state->exited);
+
+    node->Shutdown();
+    boost::system::error_code ec;
+    boost::filesystem::remove_all(base, ec);
+}
+#endif
+
 // Client transport that fails every connection attempt by invoking the handler synchronously, like
 // LocalTransport does when attaching the stream fails
 class SyncFailClientTransport : public Transport
