@@ -39,7 +39,8 @@ static void TlsOpenSSLAsyncStreamAdapter_call_handler(
 // The same error that boost::asio::ssl::stream reports if the connection closes without a TLS close_notify message
 static boost::system::error_code TlsOpenSSLAsyncStreamAdapter_truncated()
 {
-#if BOOST_ASIO_VERSION >= 101200
+    // Older versions of Boost do not have stream_truncated, and OpenSSL 1.1 does not have SSL_R_SHORT_READ
+#if BOOST_ASIO_VERSION >= 101200 || !defined(SSL_R_SHORT_READ)
     return boost::asio::ssl::error::stream_truncated;
 #else
     return boost::system::error_code(ERR_PACK(ERR_LIB_SSL, 0, SSL_R_SHORT_READ),
