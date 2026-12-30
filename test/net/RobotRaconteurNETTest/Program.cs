@@ -51,6 +51,27 @@ class TestCustomAuthenticator : IUserAuthenticator
     }
 }
 
+static class TestServiceListenerContext
+{
+    public static int events = 0;
+    public static int null_contexts = 0;
+
+    public static void RegisterService()
+    {
+        ServerContext context =
+            RobotRaconteurNode.s.RegisterService("RobotRaconteurTestService", "com.robotraconteur.testing.TestService1",
+                                                 new RobotRaconteurTest_testroot(null));
+        context.AddServerServiceListener(Listener);
+    }
+
+    static void Listener(ServerContext context, ServerServiceListenerEventType ev, object parameter)
+    {
+        events++;
+        if (context == null)
+            null_contexts++;
+    }
+}
+
 class Program
 {
     static void Main(string[] args)
@@ -596,6 +617,30 @@ class Program
                 RRAssert.IsTrue(
                     RobotRaconteurNode.s.IsServiceTypeRegistered("com.robotraconteur.testing.TestService3"));
             }
+            Console.WriteLine("Test completed");
+            return;
+        }
+
+        if (command == "service_listener_context")
+        {
+            // The listener must receive the context even if the caller does not keep it
+            RobotRaconteurNode.s.RegisterServiceType(
+                new com.robotraconteur.testing.TestService1.com__robotraconteur__testing__TestService1Factory());
+            RobotRaconteurNode.s.RegisterServiceType(
+                new com.robotraconteur.testing.TestService2.com__robotraconteur__testing__TestService2Factory());
+            // Use another thread so no reference to the context stays on this stack
+            var register_thread = new System.Threading.Thread(TestServiceListenerContext.RegisterService);
+            register_thread.Start();
+            register_thread.Join();
+            for (int i = 0; i < 10; i++)
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            }
+            RobotRaconteurNode.s.CloseService("RobotRaconteurTestService");
+            RobotRaconteurNode.s.Shutdown();
+            RRAssert.AreEqual(TestServiceListenerContext.events, 1);
+            RRAssert.AreEqual(TestServiceListenerContext.null_contexts, 0);
             Console.WriteLine("Test completed");
             return;
         }

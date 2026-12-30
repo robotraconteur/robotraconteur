@@ -2809,19 +2809,30 @@ public class ServerServiceListenerDirectorNET : ServerServiceListenerDirector
     public int listenerid;
 
     ServerContext.ServerServiceListenerDelegate listener;
-    WeakReference context = new WeakReference(null);
+    ServerContext context;
 
     public ServerServiceListenerDirectorNET(ServerContext context, ServerContext.ServerServiceListenerDelegate listener)
     {
         this.listener = listener;
-        this.context.Target = context;
+        this.context = context;
     }
 
     public override void Callback(int code, uint endpoint)
     {
+        ServerContext.ServerServiceListenerDelegate listener = this.listener;
+        ServerContext context = this.context;
+        if (listener == null)
+            return;
+        if (code == (int)ServerServiceListenerEventType.ServiceClosed)
+        {
+            // The context owns this director. Break the cycle, or neither is released
+            this.listener = null;
+            this.context = null;
+        }
+
         try
         {
-            listener((ServerContext)context.Target, (ServerServiceListenerEventType)code, endpoint);
+            listener(context, (ServerServiceListenerEventType)code, endpoint);
         }
         catch
         {}
