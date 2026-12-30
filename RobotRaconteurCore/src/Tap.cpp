@@ -491,8 +491,10 @@ class LocalMessageTapImpl : public RR_ENABLE_SHARED_FROM_THIS<LocalMessageTapImp
             {}
         }
 
-        boost::filesystem::remove(all_tap_fname1);
-        boost::filesystem::remove(log_tap_fname1);
+        // An exception here would leave the thread and abort the process
+        boost::system::error_code remove_ec;
+        boost::filesystem::remove(all_tap_fname1, remove_ec);
+        boost::filesystem::remove(log_tap_fname1, remove_ec);
     }
 
     void Close()
