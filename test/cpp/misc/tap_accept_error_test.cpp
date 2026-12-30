@@ -104,3 +104,32 @@ TEST(LocalMessageTap, AcceptContinuesAfterAcceptError)
     boost::system::error_code rm_ec;
     boost::filesystem::remove_all(run_base, rm_ec);
 }
+
+// Regression test: the tap thread removed its socket files on close with the throwing boost::filesystem::remove(). An
+// error, for example because the file was already gone, left the thread as an exception and aborted the process.
+TEST(LocalMessageTap, CloseIgnoresSocketFileRemoveError)
+{
+    boost::filesystem::path run_base =
+        boost::filesystem::path("/tmp") / boost::filesystem::unique_path("rr-tap-%%%%%%%%");
+    boost::filesystem::create_directories(run_base);
+    boost::filesystem::permissions(run_base, boost::filesystem::owner_all);
+    ASSERT_EQ(setenv("ROBOTRACONTEUR_USER_RUN_DIR", run_base.string().c_str(), 1), 0);
+
+    std::string tap_name = "rr_tap_close_error_test_" + NodeID::NewUniqueID().ToString("N");
+    RR_SHARED_PTR<LocalMessageTap> tap = RR_MAKE_SHARED<LocalMessageTap>(tap_name);
+    tap->Open();
+
+    // Replace a socket file with a directory that is not empty, so removing it always fails
+    boost::filesystem::path sock_path =
+        NodeDirectoriesUtil::GetDefaultNodeDirectories().user_run_dir / "tap" / "all" / (tap_name + ".sock");
+    ASSERT_TRUE(boost::filesystem::remove(sock_path));
+    boost::filesystem::create_directories(sock_path / "not_empty");
+
+    tap->Close();
+    // Close() does not wait for the thread that removes the files
+    boost::this_thread::sleep(boost::posix_time::milliseconds(500));
+
+    unsetenv("ROBOTRACONTEUR_USER_RUN_DIR");
+    boost::system::error_code rm_ec;
+    boost::filesystem::remove_all(run_base, rm_ec);
+}

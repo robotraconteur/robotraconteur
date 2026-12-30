@@ -50,6 +50,9 @@
 //%rename("%(regex:/^(RobotRaconteur_LogLevel)_(.*)/\\2/)s", %$isenumitem) "";
 //%rename("%(regex:/^(RobotRaconteur_LogComponent)_(.*)/\\2/)s", %$isenumitem) "";
 
+// Defined in Service.cs. SWIG drops ServiceClosed because MessageEntryType has a value with the same short name
+%ignore ServerServiceListenerEventType;
+
 %include "RobotRaconteurConstants.i"
 
 %include "NETTypemaps.i"

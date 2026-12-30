@@ -228,6 +228,7 @@ mmret
 rrexp
 bluez
 trixie
+finalizers
 fwasm
 PYMAJOR
 PYMINOR
