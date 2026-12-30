@@ -78,6 +78,49 @@ public class RobotRaconteurJavaTest
                 return;
             }
 
+            if (command.equals("exit_without_shutdown"))
+            {
+                // Exits while clients and services are active, without RobotRaconteurNode.s().shutdown(). The thread
+                // pool is still releasing directors when the C runtime destroys static objects; this must not crash.
+                RobotRaconteurNode.s().setLogLevelFromEnvVariable();
+
+                TcpTransport c = new TcpTransport();
+                c.startServer(0);
+                final int port = c.getListenPort();
+                RobotRaconteurNode.s().registerServiceType(new com__robotraconteur__testing__TestService1Factory());
+                RobotRaconteurNode.s().registerServiceType(new com__robotraconteur__testing__TestService2Factory());
+                RobotRaconteurNode.s().registerTransport(c);
+
+                RobotRaconteurTestServiceSupport s = new RobotRaconteurTestServiceSupport();
+                s.RegisterServices(c);
+
+                Thread client = new Thread() {
+                    @Override public void run()
+                    {
+                        while (true)
+                        {
+                            try
+                            {
+                                new ServiceTestClient().RunFullTest("rr+tcp://localhost:" + String.valueOf(port) +
+                                                                        "/?service=RobotRaconteurTestService",
+                                                                    "rr+tcp://localhost:" + String.valueOf(port) +
+                                                                        "/?service=RobotRaconteurTestService_auth");
+                            }
+                            catch (Exception e)
+                            {
+                                // Only the exit is tested here; the loopback test checks the results
+                            }
+                        }
+                    }
+                };
+                client.setDaemon(true);
+                client.start();
+
+                Thread.sleep(4000);
+                System.out.println("Exiting without shutdown");
+                System.exit(0);
+            }
+
             if (command.equals("managed"))
             {
                 // ManagedTransport wrapper test. With no further arguments, checks argument validation
