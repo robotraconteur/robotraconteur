@@ -4,6 +4,7 @@ import threading
 import time
 
 from RobotRaconteur import RobotRaconteurPython as RRN
+from RobotRaconteur import RobotRaconteurPythonUtil
 from RobotRaconteur.RobotRaconteurPythonUtil import AsyncTimerEventReturnDirectorImpl
 
 # Directors handed to the native side are kept alive by the Python object heap (PythonObjectHeap), as RRObjectHeap
@@ -95,6 +96,12 @@ def test_director_object_heap_released():
         wire_sub = sub.SubscribeWire("testwire")
         pipe_sub = sub.SubscribePipe("testpipe")
         sub.GetDefaultClientWait(5)
+        # The subscriptions connect in the background. Wait until the server has both endpoints of each member
+        for _ in range(500):
+            if len(obj.pipe_eps) == 2 and len(obj.wire_conns) == 2:
+                break
+            time.sleep(0.01)
+        assert len(obj.pipe_eps) == 2 and len(obj.wire_conns) == 2
 
         ep.Close()
         conn.Close()
@@ -104,8 +111,74 @@ def test_director_object_heap_released():
         client_node.DisconnectService(c)
         del ep, conn, timer, sub, wire_sub, pipe_sub, c
 
+        # Wait before the nodes are shut down, which drops callbacks that are still queued. The directors of the
+        # service object, its pipe and its wire remain until the service is closed
+        assert _wait_heap_count(heap_count + 3)
+
     # Every director the nodes held has been released, and the heap holds nothing for them
     assert _wait_heap_count(heap_count)
+
+
+def _run_director_set_after_close(monkeypatch, director_name, async_connect):
+    # Hold the server connect callback just before it sets the director, until the client has disconnected
+    heap_count = RRN.PythonObjectHeap.GetObjectCount()
+
+    in_callback = threading.Event()
+    disconnected = threading.Event()
+    director_type = getattr(RobotRaconteurPythonUtil, director_name)
+    director_init = director_type.__init__
+
+    def init_director(*args, **kwargs):
+        in_callback.set()
+        disconnected.wait(10)
+        # The closed callbacks of the server run on the thread pool. Give the other one time to run
+        time.sleep(0.5)
+        director_init(*args, **kwargs)
+
+    obj = _testobj_impl()
+    server_node = RR.RobotRaconteurNode()
+    server_node.Init()
+    server_node.RegisterServiceType(_object_heap_test_service_def)
+    server_node.RegisterService(
+        "test_service", "experimental.director_object_heap_test.testobj", obj)
+    server_setup = RR.RobotRaconteurNodeSetup(
+        "director_set_after_close_server", 0, flags=_server_flags, node=server_node)
+
+    client_node = RR.RobotRaconteurNode()
+    client_node.Init()
+    client_setup = RR.RobotRaconteurNodeSetup(
+        "", 0, flags=_client_flags, node=client_node)
+
+    with client_setup, server_setup:
+        c = client_node.ConnectService(
+            "rr+intra:///?nodename=director_set_after_close_server&service=test_service")
+        # The server closes this endpoint when the client disconnects
+        ep = c.testpipe.Connect(-1)
+        obj.pipe_eps.pop().PipeEndpointClosedCallback = lambda ep: disconnected.set()
+        monkeypatch.setattr(director_type, "__init__", init_director)
+        async_connect(c)
+        assert in_callback.wait(5)
+        client_node.DisconnectService(c)
+        assert disconnected.wait(5)
+        # The connect callback of the service runs after the director has been set
+        for _ in range(500):
+            if obj.pipe_eps or obj.wire_conns:
+                break
+            time.sleep(0.01)
+        assert obj.pipe_eps or obj.wire_conns
+        del ep, c
+
+    assert _wait_heap_count(heap_count)
+
+
+def test_pipe_endpoint_director_set_after_close(monkeypatch):
+    _run_director_set_after_close(
+        monkeypatch, "PipeEndpointDirector", lambda c: c.testpipe.AsyncConnect(-1, lambda ep, err: None))
+
+
+def test_wire_connection_director_set_after_close(monkeypatch):
+    _run_director_set_after_close(
+        monkeypatch, "WireConnectionDirector", lambda c: c.testwire.AsyncConnect(lambda conn, err: None))
 
 
 def test_director_object_heap_reference_count():

@@ -610,6 +610,7 @@ class WrappedPipeEndpoint : public PipeEndpointBase
 
     boost::shared_ptr<WrappedPipeEndpointDirector> RR_Director;
     boost::shared_mutex RR_Director_lock;
+    bool director_closed;
 
     static void send_handler(
         uint32_t packetnumber, const RR_SHARED_PTR<RobotRaconteurException>& err,
@@ -785,6 +786,7 @@ class WrappedWireConnection : public virtual WireConnectionBase
   protected:
     boost::shared_ptr<WrappedWireConnectionDirector> RR_Director;
     boost::shared_mutex RR_Director_lock;
+    bool director_closed;
 
   public:
     void SetRRDirector(WrappedWireConnectionDirector* director, int32_t id);

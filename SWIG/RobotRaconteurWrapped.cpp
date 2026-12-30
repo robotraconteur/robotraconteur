@@ -1045,19 +1045,21 @@ WrappedTryReceivePacketWaitResult WrappedPipeEndpoint::TryReceivePacketWait(int3
 
 // Releases a director when it goes out of scope. Used after the closed callback, the last callback of a
 // pipe endpoint or wire connection, so the director (which usually references the wrapping object) does not
-// keep the endpoint alive when it was closed by the peer instead of by Close()
+// keep the endpoint alive when it was closed by the peer instead of by Close(). Sets closed, so that SetRRDirector()
+// does not keep a director that is set after this
 template <typename T>
 class WrappedReleaseDirectorOnExit
 {
   public:
-    WrappedReleaseDirectorOnExit(boost::shared_mutex& lock, boost::shared_ptr<T>& director)
-        : lock(lock), director(director)
+    WrappedReleaseDirectorOnExit(boost::shared_mutex& lock, boost::shared_ptr<T>& director, bool& closed)
+        : lock(lock), director(director), closed(closed)
     {}
     ~WrappedReleaseDirectorOnExit()
     {
         boost::shared_ptr<T> director1;
         {
             boost::unique_lock<boost::shared_mutex> lock1(lock);
+            closed = true;
             director1.swap(director);
         }
     }
@@ -1065,6 +1067,7 @@ class WrappedReleaseDirectorOnExit
   private:
     boost::shared_mutex& lock;
     boost::shared_ptr<T>& director;
+    bool& closed;
 };
 
 WrappedPipeEndpoint::WrappedPipeEndpoint(const RR_SHARED_PTR<PipeBase>& parent, int32_t index, uint32_t endpoint,
@@ -1073,6 +1076,7 @@ WrappedPipeEndpoint::WrappedPipeEndpoint(const RR_SHARED_PTR<PipeBase>& parent, 
     : PipeEndpointBase(parent, index, endpoint, unreliable, direction)
 {
     this->Type = type;
+    director_closed = false;
 }
 
 void WrappedPipeEndpoint::fire_PipeEndpointClosedCallback()
@@ -1094,7 +1098,8 @@ void WrappedPipeEndpoint::fire_PipeEndpointClosedCallback()
     catch (std::exception&)
     {}
 
-    WrappedReleaseDirectorOnExit<WrappedPipeEndpointDirector> release_director(RR_Director_lock, RR_Director);
+    WrappedReleaseDirectorOnExit<WrappedPipeEndpointDirector> release_director(RR_Director_lock, RR_Director,
+                                                                               director_closed);
     DIRECTOR_CALL3(WrappedPipeEndpointDirector, RR_Director2->PipeEndpointClosedCallback());
 }
 
@@ -1129,9 +1134,15 @@ void WrappedPipeEndpoint::fire_PacketAckReceivedEvent(uint32_t packetnum)
 
 void WrappedPipeEndpoint::SetRRDirector(WrappedPipeEndpointDirector* director, int32_t id)
 {
+    boost::shared_ptr<WrappedPipeEndpointDirector> director2(
+        director, boost::bind(&ReleaseDirector<WrappedPipeEndpointDirector>, RR_BOOST_PLACEHOLDERS(_1), id));
+
     boost::unique_lock<boost::shared_mutex> lock(RR_Director_lock);
-    this->RR_Director.reset(director,
-                            boost::bind(&ReleaseDirector<WrappedPipeEndpointDirector>, RR_BOOST_PLACEHOLDERS(_1), id));
+    // The closed callback can run before the director is set. It was the last callback, so nothing would release the
+    // director later. Release it after the lock
+    if (director_closed)
+        return;
+    this->RR_Director.swap(director2);
 }
 
 RR_SHARED_PTR<WrappedServiceStub> WrappedPipeEndpoint::GetStub()
@@ -1415,6 +1426,7 @@ WrappedWireConnection::WrappedWireConnection(const RR_SHARED_PTR<WireBase>& pare
     : WireConnectionBase(parent, endpoint, direction)
 {
     this->Type = Type;
+    director_closed = false;
 }
 
 void WrappedWireConnection::fire_WireValueChanged(const RR_INTRUSIVE_PTR<RRValue>& value, TimeSpec time)
@@ -1466,15 +1478,22 @@ void WrappedWireConnection::fire_WireClosedCallback()
     catch (std::exception&)
     {}
 
-    WrappedReleaseDirectorOnExit<WrappedWireConnectionDirector> release_director(RR_Director_lock, RR_Director);
+    WrappedReleaseDirectorOnExit<WrappedWireConnectionDirector> release_director(RR_Director_lock, RR_Director,
+                                                                                 director_closed);
     DIRECTOR_CALL3(WrappedWireConnectionDirector, RR_Director2->WireConnectionClosedCallback());
 }
 
 void WrappedWireConnection::SetRRDirector(WrappedWireConnectionDirector* director, int32_t id)
 {
-    boost::unique_lock<boost::shared_mutex> lock(RR_Director_lock);
-    this->RR_Director.reset(
+    boost::shared_ptr<WrappedWireConnectionDirector> director2(
         director, boost::bind(&ReleaseDirector<WrappedWireConnectionDirector>, RR_BOOST_PLACEHOLDERS(_1), id));
+
+    boost::unique_lock<boost::shared_mutex> lock(RR_Director_lock);
+    // The closed callback can run before the director is set. It was the last callback, so nothing would release the
+    // director later. Release it after the lock
+    if (director_closed)
+        return;
+    this->RR_Director.swap(director2);
 }
 
 RR_SHARED_PTR<WrappedServiceStub> WrappedWireConnection::GetStub()
