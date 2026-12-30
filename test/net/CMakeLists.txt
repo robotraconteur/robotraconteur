@@ -128,6 +128,9 @@ rrconfiguretest(test_net_varvalue_bool_complex "${RR_NET_TEST_CMD}" "test_prog" 
 
 rrconfiguretest(test_net_version_equals "${RR_NET_TEST_CMD}" "test_prog" ARGS "${RR_NET_TEST_CMD_ARGS} version_equals")
 
+rrconfiguretest(test_net_service_listener_event_type "${RR_NET_TEST_CMD}" "test_prog" ARGS
+                "${RR_NET_TEST_CMD_ARGS} service_listener_event_type")
+
 rrconfiguretest(test_net_json "${RR_NET_TEST_CMD}" "test_prog" ARGS "${RR_NET_TEST_CMD_ARGS} json")
 
 rrconfiguretest(test_net_custom_authenticator "${RR_NET_TEST_CMD}" "test_prog" ARGS

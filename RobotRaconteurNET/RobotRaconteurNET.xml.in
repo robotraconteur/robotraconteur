@@ -702,7 +702,7 @@
       <summary>client has received notification that service path was released</summary>
     </member>
 
-    <member name="T:RobotRaconteur.ServiceServiceListenerEventType">
+    <member name="T:RobotRaconteur.ServerServiceListenerEventType">
       <summary>
         Enum of service listener events
       </summary>

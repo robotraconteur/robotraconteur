@@ -514,6 +514,15 @@ class Program
             return;
         }
 
+        if (command == "service_listener_event_type")
+        {
+            RRAssert.AreEqual(Enum.GetName(typeof(ServerServiceListenerEventType), 1), "ServiceClosed");
+            RRAssert.AreEqual(Enum.GetName(typeof(ServerServiceListenerEventType), 2), "ClientConnected");
+            RRAssert.AreEqual(Enum.GetName(typeof(ServerServiceListenerEventType), 3), "ClientDisconnected");
+            Console.WriteLine("Test completed");
+            return;
+        }
+
         if (command == "version_equals")
         {
             var v1 = new RobotRaconteurVersion(1, 2, 3, 4);

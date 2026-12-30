@@ -2796,6 +2796,13 @@ public class ClientServiceListenerDirectorNET : ClientServiceListenerDirector
     }
 }
 
+public enum ServerServiceListenerEventType
+{
+    ServiceClosed = 1,
+    ClientConnected,
+    ClientDisconnected
+}
+
 public class ServerServiceListenerDirectorNET : ServerServiceListenerDirector
 {
 
