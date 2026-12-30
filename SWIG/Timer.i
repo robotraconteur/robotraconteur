@@ -60,6 +60,8 @@ public:
 
 	virtual bool IsRunning()=0;
 
+	virtual void Clear()=0;
+
 	virtual ~Timer() {}
 
 };
@@ -80,6 +82,8 @@ public:
 	virtual void SetPeriod(const boost::posix_time::time_duration& period);
 
 	virtual bool IsRunning();
+
+	virtual void Clear();
 
 	virtual ~WallTimer() {}
 
