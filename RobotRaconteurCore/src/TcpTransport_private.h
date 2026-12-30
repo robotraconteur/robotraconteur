@@ -24,8 +24,8 @@
 
 #ifdef ROBOTRACONTEUR_USE_OPENSSL
 #include <boost/asio/ssl.hpp>
-#include "asio_ssl_stream_threadsafe.h"
 #include "OpenSSLAuthContext.h"
+#include "TlsOpenSSLStreamAdapter.h"
 #endif
 
 #pragma once
@@ -38,6 +38,22 @@
 
 namespace RobotRaconteur
 {
+namespace detail
+{
+// The TLS stream types of Schannel and OpenSSL have the same interface
+#ifdef ROBOTRACONTEUR_USE_SCHANNEL
+typedef TlsSchannelAsyncStreamAdapterContext TlsAsyncStreamAdapterContext;
+typedef TlsSchannelAsyncStreamAdapter TlsAsyncStreamAdapter;
+typedef TlsSchannelAsyncStreamAdapter_ASIO_adapter TlsAsyncStreamAdapter_ASIO_adapter;
+#endif
+
+#ifdef ROBOTRACONTEUR_USE_OPENSSL
+typedef OpenSSLAuthContext TlsAsyncStreamAdapterContext;
+typedef TlsOpenSSLAsyncStreamAdapter TlsAsyncStreamAdapter;
+typedef TlsOpenSSLAsyncStreamAdapter_ASIO_adapter TlsAsyncStreamAdapter_ASIO_adapter;
+#endif
+} // namespace detail
+
 class TcpTransportConnection : public detail::ASIOStreamBaseTransport
 {
   public:
@@ -52,27 +68,17 @@ class TcpTransportConnection : public detail::ASIOStreamBaseTransport
     void AsyncAttachWebSocket(const RR_SHARED_PTR<boost::asio::ip::tcp::socket>& socket,
                               const RR_SHARED_PTR<detail::websocket_stream<boost::asio::ip::tcp::socket&> >& websocket,
                               const boost::function<void(const RR_SHARED_PTR<RobotRaconteurException>&)>& callback);
-#ifdef ROBOTRACONTEUR_USE_SCHANNEL
     void AsyncAttachWSSWebSocket(
         const RR_SHARED_PTR<boost::asio::ip::tcp::socket>& socket,
-        const RR_SHARED_PTR<detail::TlsSchannelAsyncStreamAdapter>& wss_websocket_tls,
-        const RR_SHARED_PTR<detail::websocket_stream<detail::TlsSchannelAsyncStreamAdapter_ASIO_adapter&> >&
-            wss_websocket,
+        const RR_SHARED_PTR<detail::TlsAsyncStreamAdapter>& wss_websocket_tls,
+        const RR_SHARED_PTR<detail::websocket_stream<detail::TlsAsyncStreamAdapter_ASIO_adapter&> >& wss_websocket,
         const boost::function<void(const RR_SHARED_PTR<RobotRaconteurException>&)>& callback);
-#endif
-
-#ifdef ROBOTRACONTEUR_USE_OPENSSL
-    void AsyncAttachWSSWebSocket(
-        const RR_SHARED_PTR<boost::asio::ip::tcp::socket>& socket,
-        const RR_SHARED_PTR<detail::asio_ssl_stream_threadsafe<boost::asio::ip::tcp::socket&> >& wss_websocket_tls,
-        const RR_SHARED_PTR<
-            detail::websocket_stream<detail::asio_ssl_stream_threadsafe<boost::asio::ip::tcp::socket&>&> >&
-            wss_websocket,
-        const RR_SHARED_PTR<boost::asio::ssl::context>& wss_context,
-        const boost::function<void(const RR_SHARED_PTR<RobotRaconteurException>&)>& callback);
-#endif
 
   protected:
+    // Set one of the TLS stream members
+    void SetTlsStream(RR_SHARED_PTR<detail::TlsAsyncStreamAdapter>& stream,
+                      const RR_SHARED_PTR<detail::TlsAsyncStreamAdapter>& new_stream);
+
     void do_starttls1(const std::string& noden, const boost::system::error_code& error,
                       const boost::function<void(const RR_SHARED_PTR<RobotRaconteurException>&)>& callback);
 
@@ -167,29 +173,11 @@ class TcpTransportConnection : public detail::ASIOStreamBaseTransport
     bool tls_handshaking;
     bool tls_handshake_complete;
 
-#ifdef ROBOTRACONTEUR_USE_SCHANNEL
-    RR_SHARED_PTR<RobotRaconteur::detail::TlsSchannelAsyncStreamAdapter> tls_socket;
-    RR_SHARED_PTR<RobotRaconteur::detail::TlsSchannelAsyncStreamAdapter> tls_websocket;
-    RR_SHARED_PTR<detail::websocket_stream<RobotRaconteur::detail::TlsSchannelAsyncStreamAdapter_ASIO_adapter&> >
-        wss_websocket;
-    RR_SHARED_PTR<RobotRaconteur::detail::TlsSchannelAsyncStreamAdapter> wss_websocket_tls;
-    RR_SHARED_PTR<RobotRaconteur::detail::TlsSchannelAsyncStreamAdapter> tls_wss_websocket;
-
-#endif
-
-#ifdef ROBOTRACONTEUR_USE_OPENSSL
-    RR_SHARED_PTR<detail::asio_ssl_stream_threadsafe<boost::asio::ip::tcp::socket&> > tls_socket;
-    RR_SHARED_PTR<detail::OpenSSLAuthContext> tls_context;
-    RR_SHARED_PTR<detail::asio_ssl_stream_threadsafe<detail::websocket_stream<boost::asio::ip::tcp::socket&>&> >
-        tls_websocket;
-    RR_SHARED_PTR<detail::websocket_stream<detail::asio_ssl_stream_threadsafe<boost::asio::ip::tcp::socket&>&> >
-        wss_websocket;
-    RR_SHARED_PTR<detail::asio_ssl_stream_threadsafe<boost::asio::ip::tcp::socket&> > wss_websocket_tls;
-    RR_SHARED_PTR<detail::asio_ssl_stream_threadsafe<
-        detail::websocket_stream<detail::asio_ssl_stream_threadsafe<boost::asio::ip::tcp::socket&>&>&> >
-        tls_wss_websocket;
-    RR_SHARED_PTR<boost::asio::ssl::context> wss_context;
-#endif
+    RR_SHARED_PTR<RobotRaconteur::detail::TlsAsyncStreamAdapter> tls_socket;
+    RR_SHARED_PTR<RobotRaconteur::detail::TlsAsyncStreamAdapter> tls_websocket;
+    RR_SHARED_PTR<detail::websocket_stream<RobotRaconteur::detail::TlsAsyncStreamAdapter_ASIO_adapter&> > wss_websocket;
+    RR_SHARED_PTR<RobotRaconteur::detail::TlsAsyncStreamAdapter> wss_websocket_tls;
+    RR_SHARED_PTR<RobotRaconteur::detail::TlsAsyncStreamAdapter> tls_wss_websocket;
 
     RR_SHARED_PTR<detail::websocket_stream<boost::asio::ip::tcp::socket&> > websocket;
     bool use_websocket;
@@ -262,7 +250,7 @@ class TcpConnector : public RR_ENABLE_SHARED_FROM_THIS<TcpConnector>
 
     RR_SHARED_PTR<boost::asio::ip::tcp::resolver> _resolver;
 
-    // Candidate sockets with a connect in progress. TransportClosed() closes them under this_lock; a socket is
+    // Candidate sockets with a connect in progress. close_pending_sockets() closes them under this_lock; a socket is
     // removed when it is handed to a TcpTransportConnection, which then closes it.
     std::list<RR_WEAK_PTR<boost::asio::ip::tcp::socket> > pending_sockets;
     bool transport_closed;
@@ -270,6 +258,9 @@ class TcpConnector : public RR_ENABLE_SHARED_FROM_THIS<TcpConnector>
     // Close listener: cancels the resolver and connect timer and closes the pending candidate sockets under
     // this_lock, so it is serialized with the connector's own operations on them
     void TransportClosed();
+
+    // Call with this_lock held once the connect has finished, or the operating system keeps trying to connect
+    void close_pending_sockets();
 
     uint32_t endpoint;
 
@@ -414,7 +405,6 @@ class TcpWebSocketConnector : public RR_ENABLE_SHARED_FROM_THIS<TcpWebSocketConn
             handler);
 };
 
-#ifdef ROBOTRACONTEUR_USE_SCHANNEL
 class TcpWSSWebSocketConnector : public RR_ENABLE_SHARED_FROM_THIS<TcpWSSWebSocketConnector>
 {
   protected:
@@ -431,89 +421,31 @@ class TcpWSSWebSocketConnector : public RR_ENABLE_SHARED_FROM_THIS<TcpWSSWebSock
 
     void CancelHandshakeTimer();
 
-  protected:
     void Connect4(const RR_SHARED_PTR<RobotRaconteurException>& err,
                   const RR_SHARED_PTR<ITransportConnection>& connection,
                   const RR_SHARED_PTR<boost::asio::ip::tcp::socket>& socket,
-                  const RR_SHARED_PTR<TlsSchannelAsyncStreamAdapter>& tls_stream,
-                  RR_SHARED_PTR<websocket_stream<TlsSchannelAsyncStreamAdapter_ASIO_adapter&> > websocket,
+                  const RR_SHARED_PTR<TlsAsyncStreamAdapter>& tls_stream,
+                  const RR_SHARED_PTR<websocket_stream<TlsAsyncStreamAdapter_ASIO_adapter&> >& websocket,
                   const boost::function<void(const RR_SHARED_PTR<ITransportConnection>&,
                                              const RR_SHARED_PTR<RobotRaconteurException>&)>& handler);
 
     void Connect3(const boost::system::error_code& ec, const RR_SHARED_PTR<boost::asio::ip::tcp::socket>& socket,
                   const RR_SHARED_PTR<boost::signals2::scoped_connection>& socket_closer,
-                  const RR_SHARED_PTR<TlsSchannelAsyncStreamAdapter>& tls_stream,
-                  RR_SHARED_PTR<websocket_stream<TlsSchannelAsyncStreamAdapter_ASIO_adapter&> > websocket,
+                  const RR_SHARED_PTR<TlsAsyncStreamAdapter>& tls_stream,
+                  const RR_SHARED_PTR<websocket_stream<TlsAsyncStreamAdapter_ASIO_adapter&> >& websocket,
                   const boost::function<void(const RR_SHARED_PTR<ITransportConnection>&,
                                              const RR_SHARED_PTR<RobotRaconteurException>&)>& handler);
 
     void Connect2_1(const boost::system::error_code& ec, const RR_SHARED_PTR<boost::asio::ip::tcp::socket>& socket,
                     const RR_SHARED_PTR<boost::signals2::scoped_connection>& socket_closer,
-                    const RR_SHARED_PTR<TlsSchannelAsyncStreamAdapter>& tls_stream,
-                    const boost::function<void(const RR_SHARED_PTR<ITransportConnection>&,
-                                               const RR_SHARED_PTR<RobotRaconteurException>&)>& handler);
-
-    void Connect2(const boost::system::error_code& ec, const RR_SHARED_PTR<boost::asio::ip::tcp::socket>& socket,
-                  const RR_SHARED_PTR<websocket_tcp_connector>& socket_connector,
-                  const boost::function<void(const RR_SHARED_PTR<ITransportConnection>&,
-                                             const RR_SHARED_PTR<RobotRaconteurException>&)>& handler);
-
-  public:
-    TcpWSSWebSocketConnector(const RR_SHARED_PTR<TcpTransport>& parent);
-
-    void Connect(
-        boost::string_ref url, uint32_t endpoint,
-        boost::function<void(const RR_SHARED_PTR<ITransportConnection>&, const RR_SHARED_PTR<RobotRaconteurException>&)>
-            handler);
-};
-#endif
-
-#ifdef ROBOTRACONTEUR_USE_OPENSSL
-class TcpWSSWebSocketConnector : public RR_ENABLE_SHARED_FROM_THIS<TcpWSSWebSocketConnector>
-{
-  protected:
-    RR_SHARED_PTR<TcpTransport> parent;
-    uint32_t endpoint;
-    std::string url;
-    std::string ws_url;
-    std::string servername;
-    RR_SHARED_PTR<boost::asio::ssl::context> context;
-
-    RR_WEAK_PTR<RobotRaconteurNode> node;
-    // Limits the TLS handshake and HTTP upgrade after the TCP connect (the TCP connector's timer stops at connect)
-    RR_SHARED_PTR<boost::asio::deadline_timer> handshake_timer;
-    // The handshake completion handlers and the node shutdown listener use handshake_timer on different threads
-    boost::mutex handshake_timer_lock;
-
-    void CancelHandshakeTimer();
-
-    void Connect4(
-        const RR_SHARED_PTR<RobotRaconteurException>& err, const RR_SHARED_PTR<ITransportConnection>& connection,
-        const RR_SHARED_PTR<boost::asio::ip::tcp::socket>& socket,
-        const RR_SHARED_PTR<detail::asio_ssl_stream_threadsafe<boost::asio::ip::tcp::socket&> >& tls_stream,
-        const RR_SHARED_PTR<websocket_stream<detail::asio_ssl_stream_threadsafe<boost::asio::ip::tcp::socket&>&> >&
-            websocket,
-        const boost::function<void(const RR_SHARED_PTR<ITransportConnection>&,
-                                   const RR_SHARED_PTR<RobotRaconteurException>&)>& handler);
-
-    void Connect3(
-        const boost::system::error_code& ec, const RR_SHARED_PTR<boost::asio::ip::tcp::socket>& socket,
-        const RR_SHARED_PTR<boost::signals2::scoped_connection>& socket_closer,
-        const RR_SHARED_PTR<detail::asio_ssl_stream_threadsafe<boost::asio::ip::tcp::socket&> >& tls_stream,
-        const RR_SHARED_PTR<websocket_stream<detail::asio_ssl_stream_threadsafe<boost::asio::ip::tcp::socket&>&> >&
-            websocket,
-        const boost::function<void(const RR_SHARED_PTR<ITransportConnection>&,
-                                   const RR_SHARED_PTR<RobotRaconteurException>&)>& handler);
-
-    void Connect2_1(const boost::system::error_code& ec, const RR_SHARED_PTR<boost::asio::ip::tcp::socket>& socket,
-                    const RR_SHARED_PTR<boost::signals2::scoped_connection>& socket_closer,
-                    const RR_SHARED_PTR<detail::asio_ssl_stream_threadsafe<boost::asio::ip::tcp::socket&> >& tls_stream,
+                    const RR_SHARED_PTR<TlsAsyncStreamAdapter>& tls_stream,
                     const boost::function<void(const RR_SHARED_PTR<ITransportConnection>&,
                                                const RR_SHARED_PTR<RobotRaconteurException>&)>& handler);
 
 #ifdef ROBOTRACONTEUR_APPLE
     static bool verify_callback(bool preverified, boost::asio::ssl::verify_context& ctx, boost::string_ref servername);
 #endif
+
     void Connect2(const boost::system::error_code& ec, const RR_SHARED_PTR<boost::asio::ip::tcp::socket>& socket,
                   const RR_SHARED_PTR<websocket_tcp_connector>& socket_connector,
                   const boost::function<void(const RR_SHARED_PTR<ITransportConnection>&,
@@ -527,7 +459,6 @@ class TcpWSSWebSocketConnector : public RR_ENABLE_SHARED_FROM_THIS<TcpWSSWebSock
         boost::function<void(const RR_SHARED_PTR<ITransportConnection>&, const RR_SHARED_PTR<RobotRaconteurException>&)>
             handler);
 };
-#endif
 
 } // namespace detail
 

@@ -731,6 +731,8 @@ void RobotRaconteurNode::AsyncSendMessage(
     ROBOTRACONTEUR_LOG_MESSAGE(ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH, weak_this, Node, "Sending message", m)
 }
 
+static void RobotRaconteurNode_empty_send_handler(const RR_SHARED_PTR<RobotRaconteurException>& err) { RR_UNUSED(err); }
+
 void RobotRaconteurNode::MessageReceived(const RR_INTRUSIVE_PTR<Message>& m)
 {
     {
@@ -784,7 +786,17 @@ void RobotRaconteurNode::MessageReceived(const RR_INTRUSIVE_PTR<Message>& m)
                     GenerateErrorReturnMessage(m, MessageErrorType_InvalidEndpoint, "RobotRaconteur.InvalidEndpoint",
                                                "Invalid destination endpoint");
                 if (!eret->entries.empty())
-                    SendMessage(eret);
+                {
+                    try
+                    {
+                        AsyncSendMessage(eret, &RobotRaconteurNode_empty_send_handler);
+                    }
+                    catch (InvalidEndpointException&)
+                    {
+                        ROBOTRACONTEUR_LOG_TRACE_COMPONENT(weak_this, Node, m->header->ReceiverEndpoint,
+                                                           "Error reply not sent, endpoint has been deleted");
+                    }
+                }
             }
         }
     }

@@ -452,7 +452,7 @@ void PipeEndpointBase::Shutdown()
     recv_packets_wait.notify_all();
 
     RobotRaconteurNode::TryPostToThreadPool(
-        node, boost::bind(&PipeEndpointBase::fire_PipeEndpointClosedCallback, shared_from_this()));
+        node, boost::bind(&PipeEndpointBase::fire_PipeEndpointClosedCallback, shared_from_this()), true);
 
     std::list<RR_WEAK_PTR<PipeEndpointBaseListener> > listeners1;
     {
@@ -466,7 +466,7 @@ void PipeEndpointBase::Shutdown()
         if (l1)
         {
             RobotRaconteurNode::TryPostToThreadPool(
-                node, boost::bind(&PipeEndpointBaseListener::PipeEndpointClosed, l1, shared_from_this()));
+                node, boost::bind(&PipeEndpointBaseListener::PipeEndpointClosed, l1, shared_from_this()), true);
         }
     }
 

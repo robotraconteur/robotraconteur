@@ -1110,8 +1110,6 @@ class websocket_stream : private boost::noncopyable
 
     boost::shared_array<uint8_t> send_mask;
 
-    const_buffers async_write_buffers;
-
     void async_write_message(uint8_t command, const const_buffers& buffer,
                              boost::function<void(const boost::system::error_code&, std::size_t)> handler)
     {
@@ -1198,38 +1196,34 @@ class websocket_stream : private boost::noncopyable
         }
 
         boost::mutex::scoped_lock lock(next_layer_lock);
-        async_write_buffers = send_buffer;
         next_layer_async_write_some(send_buffer, boost::bind(&websocket_stream::async_write_message3, this,
                                                              boost::asio::placeholders::bytes_transferred,
-                                                             boost::asio::placeholders::error, count, header, buffer2,
-                                                             boost::protect(RR_MOVE(handler))));
+                                                             boost::asio::placeholders::error, count, send_buffer,
+                                                             header, buffer2, boost::protect(RR_MOVE(handler))));
     }
 
     void async_write_message3(size_t n, const boost::system::error_code ec, size_t data_count,
-                              const boost::shared_array<uint8_t>& header_buf,
+                              const_buffers send_buffer, const boost::shared_array<uint8_t>& header_buf,
                               const boost::shared_array<uint8_t>& buffer2,
                               boost::function<void(const boost::system::error_code&, std::size_t)> handler)
     {
         if (ec || n == 0)
         {
-            async_write_buffers.clear();
             handler(ec, 0);
             return;
         }
 
-        if (n < boost::asio::buffer_size(async_write_buffers))
+        if (n < boost::asio::buffer_size(send_buffer))
         {
-            buffers_consume(async_write_buffers, n);
+            buffers_consume(send_buffer, n);
 
             boost::mutex::scoped_lock lock(next_layer_lock);
-            next_layer_async_write_some(async_write_buffers, boost::bind(&websocket_stream::async_write_message3, this,
-                                                                         boost::asio::placeholders::bytes_transferred,
-                                                                         boost::asio::placeholders::error, data_count,
-                                                                         header_buf, buffer2, handler));
+            next_layer_async_write_some(send_buffer, boost::bind(&websocket_stream::async_write_message3, this,
+                                                                 boost::asio::placeholders::bytes_transferred,
+                                                                 boost::asio::placeholders::error, data_count,
+                                                                 send_buffer, header_buf, buffer2, handler));
             return;
         }
-
-        async_write_buffers.clear();
 
         boost::system::error_code ec1;
         handler(ec1, data_count);
@@ -1696,8 +1690,11 @@ class websocket_stream : private boost::noncopyable
 
         void do_complete(const boost::system::error_code& ec, const std::size_t& bytes_transferred)
         {
+            // binder2 moves from the handler it is given. Give it a copy: another thread may still be inside the call
+            // that started this operation, and handler_ keeps the owner of this stream alive until that call returns
+            HandlerValueType handler1(handler_);
             boost::asio::detail::binder2<HandlerValueType, boost::system::error_code, std::size_t> handler(
-                handler_, ec, bytes_transferred);
+                handler1, ec, bytes_transferred);
 #if BOOST_ASIO_VERSION >= 101200
             boost::asio::post(boost::asio::get_associated_executor(handler, executor_), handler);
 #else

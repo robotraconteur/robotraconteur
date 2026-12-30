@@ -972,6 +972,23 @@ void TlsSchannelAsyncStreamAdapter::do_handshake3(const boost::system::error_cod
         // Call InitializeSecurityContext.
         scRet = InitializeSecurityContextA(hCreds.get(), hContext.get(), NULL, dwSSPIFlags, 0, SECURITY_NATIVE_DREP,
                                            pInBuffer, 0, hContext.get(), &OutBuffer, &dwSSPIOutFlags, &tsExpiry);
+
+        if (scRet == SEC_I_INCOMPLETE_CREDENTIALS && doread)
+        {
+            // The server requested a client certificate, and this node does not have one. The certificate is
+            // optional. Process the same input again, telling Schannel to continue without a certificate
+            InBuffers[0].pvBuffer = recv_buffer.get();
+            InBuffers[0].cbBuffer = recv_buffer_end_pos;
+            InBuffers[0].BufferType = SECBUFFER_TOKEN;
+
+            InBuffers[1].pvBuffer = NULL;
+            InBuffers[1].cbBuffer = 0;
+            InBuffers[1].BufferType = SECBUFFER_EMPTY;
+
+            scRet = InitializeSecurityContextA(hCreds.get(), hContext.get(), NULL,
+                                               dwSSPIFlags | ISC_REQ_USE_SUPPLIED_CREDS, 0, SECURITY_NATIVE_DREP,
+                                               pInBuffer, 0, hContext.get(), &OutBuffer, &dwSSPIOutFlags, &tsExpiry);
+        }
     }
     else
     {
@@ -1061,7 +1078,8 @@ void TlsSchannelAsyncStreamAdapter::do_handshake3(const boost::system::error_cod
         return;
     }
 
-    if (FAILED(scRet))
+    // Any other status, including the informational codes that are not failures, would wait forever for the peer
+    if (scRet != SEC_E_OK && scRet != SEC_I_CONTINUE_NEEDED)
     {
         handshaking = false;
         boost::system::error_code ec(boost::system::errc::permission_denied, boost::system::generic_category());

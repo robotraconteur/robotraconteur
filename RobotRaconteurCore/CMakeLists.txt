@@ -231,7 +231,8 @@ if(WIN32 AND NOT (ROBOTRACONTEUR_USE_OPENSSL))
         ${RobotRaconteurCore_src} src/TlsSchannelStreamAdapter.cpp src/TlsSchannelStreamAdapter.h
         src/HardwareTransport_win.cpp src/HardwareTransport_win_private.h)
 elseif(NOT EMSCRIPTEN)
-    set(RobotRaconteurCore_src ${RobotRaconteurCore_src} src/OpenSSLAuthContext.cpp src/OpenSSLAuthContext.h)
+    set(RobotRaconteurCore_src ${RobotRaconteurCore_src} src/OpenSSLAuthContext.cpp src/OpenSSLAuthContext.h
+                               src/TlsOpenSSLStreamAdapter.cpp src/TlsOpenSSLStreamAdapter.h)
 endif()
 
 if(ANDROID)

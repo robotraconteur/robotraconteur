@@ -8,6 +8,12 @@ rr_test_add_executable(
     robotraconteur_test_cpp_common
     GTest::Main)
 
+# Derives from ASIOStreamBaseTransport, which is not exported from the shared core library
+if(NOT BUILD_SHARED_LIBS)
+    rr_test_add_executable(robotraconteur_stream_send_after_close_test SRC stream_send_after_close_test.cpp DEPS
+                           RobotRaconteurCore GTest::Main)
+endif()
+
 # Parses USB descriptors with the private USB transport parser, only compiled into the static core library on these
 # platforms
 if(NOT BUILD_SHARED_LIBS AND (WIN32 OR ("${CMAKE_SYSTEM}" MATCHES "Linux" AND NOT ANDROID)))
@@ -92,6 +98,21 @@ endif()
 if(NOT WIN32)
     find_package(OpenSSL REQUIRED)
     rr_test_add_executable(
+        robotraconteur_websocket_handler_lifetime_test
+        SRC
+        websocket_handler_lifetime_test.cpp
+        DEPS
+        RobotRaconteurCore
+        OpenSSL::Crypto
+        GTest::Main)
+    target_include_directories(robotraconteur_websocket_handler_lifetime_test
+                               PRIVATE ${CMAKE_SOURCE_DIR}/RobotRaconteurCore/src)
+    target_compile_definitions(robotraconteur_websocket_handler_lifetime_test PRIVATE ROBOTRACONTEUR_USE_OPENSSL)
+endif()
+
+if(NOT WIN32)
+    find_package(OpenSSL REQUIRED)
+    rr_test_add_executable(
         robotraconteur_websocket_client_short_write_test
         SRC
         websocket_client_short_write_test.cpp
@@ -134,8 +155,57 @@ if(NOT WIN32)
     target_compile_definitions(robotraconteur_websocket_header_end_test PRIVATE ROBOTRACONTEUR_USE_OPENSSL)
 endif()
 
+if(NOT WIN32)
+    find_package(OpenSSL REQUIRED)
+    rr_test_add_executable(
+        robotraconteur_tls_openssl_stream_adapter_test
+        SRC
+        tls_openssl_stream_adapter_test.cpp
+        DEPS
+        RobotRaconteurCore
+        OpenSSL::SSL
+        OpenSSL::Crypto
+        GTest::Main)
+    target_include_directories(robotraconteur_tls_openssl_stream_adapter_test
+                               PRIVATE ${CMAKE_SOURCE_DIR}/RobotRaconteurCore/src)
+    target_compile_definitions(robotraconteur_tls_openssl_stream_adapter_test PRIVATE ROBOTRACONTEUR_USE_OPENSSL)
+endif()
+
+if(NOT WIN32)
+    find_package(OpenSSL REQUIRED)
+    rr_test_add_executable(
+        robotraconteur_websocket_late_write_completion_test
+        SRC
+        websocket_late_write_completion_test.cpp
+        DEPS
+        RobotRaconteurCore
+        OpenSSL::Crypto
+        GTest::Main)
+    target_include_directories(robotraconteur_websocket_late_write_completion_test
+                               PRIVATE ${CMAKE_SOURCE_DIR}/RobotRaconteurCore/src)
+    target_compile_definitions(robotraconteur_websocket_late_write_completion_test PRIVATE ROBOTRACONTEUR_USE_OPENSSL)
+endif()
+
 rr_test_add_executable(robotraconteur_tcp_accept_timeout_test SRC tcp_accept_timeout_test.cpp DEPS RobotRaconteurCore
                        GTest::Main)
+
+# Fills a listen queue so that connects get no reply, and reads the socket states from /proc/net/tcp. It uses
+# TcpConnector, which is not exported from the shared core library
+if("${CMAKE_SYSTEM}" MATCHES "Linux" AND NOT ANDROID AND NOT BUILD_SHARED_LIBS)
+    find_package(OpenSSL REQUIRED)
+    rr_test_add_executable(
+        robotraconteur_tcp_connect_timeout_test
+        SRC
+        tcp_connect_timeout_test.cpp
+        DEPS
+        RobotRaconteurCore
+        OpenSSL::SSL
+        OpenSSL::Crypto
+        GTest::Main)
+    target_include_directories(robotraconteur_tcp_connect_timeout_test
+                               PRIVATE ${CMAKE_SOURCE_DIR}/RobotRaconteurCore/src)
+    target_compile_definitions(robotraconteur_tcp_connect_timeout_test PRIVATE ROBOTRACONTEUR_USE_OPENSSL)
+endif()
 
 rr_test_add_executable(robotraconteur_wall_timer_clock_offset_test SRC wall_timer_clock_offset_test.cpp DEPS
                        RobotRaconteurCore GTest::Main)

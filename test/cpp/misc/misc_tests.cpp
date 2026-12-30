@@ -2572,3 +2572,28 @@ TEST(RobotRaconteurMisc, MessageEntryToExceptionMalformedErrorReply)
     RR_SHARED_PTR<RobotRaconteurException> e = RobotRaconteurExceptionUtil::MessageEntryToException(no_name);
     EXPECT_EQ(e->Message, "only a string");
 }
+
+static void CountNodeException(boost::atomic<int>* count, const std::exception*) { (*count)++; }
+
+// A message can still arrive after its endpoint has been deleted. The error reply for it uses the deleted endpoint as
+// the sender, so it cannot be sent. This must not be reported to the exception handler of the node.
+TEST(RobotRaconteurMisc, MessageForDeletedEndpointNotReportedAsException)
+{
+    RR_SHARED_PTR<RobotRaconteurNode> node = RR_MAKE_SHARED<RobotRaconteurNode>();
+    node->Init();
+    boost::atomic<int> exceptions(0);
+    node->SetExceptionHandler(boost::bind(&CountNodeException, &exceptions, RR_BOOST_PLACEHOLDERS(_1)));
+
+    RR_INTRUSIVE_PTR<Message> m = CreateMessage();
+    m->header = CreateMessageHeader();
+    m->header->ReceiverNodeID = node->NodeID();
+    m->header->SenderNodeID = NodeID::NewUniqueID();
+    m->header->SenderEndpoint = 1234;
+    m->header->ReceiverEndpoint = 5678;
+    m->AddEntry(MessageEntryType_EventReq, "e");
+
+    EXPECT_NO_THROW(node->MessageReceived(m));
+    EXPECT_EQ(exceptions.load(), 0);
+
+    node->Shutdown();
+}
