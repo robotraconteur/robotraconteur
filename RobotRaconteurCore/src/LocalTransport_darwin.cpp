@@ -62,15 +62,27 @@ void DarwinLocalTransportDiscovery::Init()
     this->private_path = private_path;
     this->public_path = public_path;
 
-    boost::thread(boost::bind(&DarwinLocalTransportDiscovery::run, shared_from_this()));
+    run_thread = boost::thread(boost::bind(&DarwinLocalTransportDiscovery::run, shared_from_this()));
 }
 void DarwinLocalTransportDiscovery::Shutdown()
 {
-    boost::mutex::scoped_lock lock(runloop_lock);
-    running = false;
-    if (runloop)
     {
-        CFRunLoopStop((CFRunLoopRef)runloop);
+        boost::mutex::scoped_lock lock(runloop_lock);
+        running = false;
+        if (runloop)
+        {
+            // CFRunLoopStop() is lost if run() has not reached CFRunLoopRun() yet, a queued block is not
+            CFRunLoopPerformBlock((CFRunLoopRef)runloop, kCFRunLoopDefaultMode, ^{
+              CFRunLoopStop(CFRunLoopGetCurrent());
+            });
+            CFRunLoopWakeUp((CFRunLoopRef)runloop);
+        }
+    }
+
+    // The thread must not outlive the transport, the process may be about to exit. It is not running if Init() failed
+    if (run_thread.joinable())
+    {
+        run_thread.join();
     }
 }
 DarwinLocalTransportDiscovery::~DarwinLocalTransportDiscovery() {}
