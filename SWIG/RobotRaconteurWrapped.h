@@ -935,6 +935,8 @@ class IWrappedWirePeekPokeCallbacks
     virtual RR_INTRUSIVE_PTR<RRValue> do_PeekInValue(const uint32_t& ep) = 0;
     virtual RR_INTRUSIVE_PTR<RRValue> do_PeekOutValue(const uint32_t& ep) = 0;
     virtual void do_PokeOutValue(const RR_INTRUSIVE_PTR<RRValue>& value, const TimeSpec& ts, const uint32_t& ep) = 0;
+    // Called when the wire server is shut down
+    virtual void ReleaseCallbacks() {}
 
     virtual ~IWrappedWirePeekPokeCallbacks() {}
 };
@@ -972,6 +974,7 @@ class WrappedWireBroadcaster : public WireBroadcasterBase, public IWrappedWirePe
     RR_OVIRTUAL RR_INTRUSIVE_PTR<RRValue> do_PeekOutValue(const uint32_t& ep) RR_OVERRIDE;
     RR_OVIRTUAL void do_PokeOutValue(const RR_INTRUSIVE_PTR<RRValue>& value, const TimeSpec& ts,
                                      const uint32_t& ep) RR_OVERRIDE;
+    RR_OVIRTUAL void ReleaseCallbacks() RR_OVERRIDE;
 
   protected:
     RR_SHARED_PTR<WrappedWireServerPeekValueDirector> peek_invalue_director;
