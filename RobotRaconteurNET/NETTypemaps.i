@@ -212,6 +212,63 @@
 %enddef
 
 
+// By default a director method returns the native pointer of the returned C# object. Nothing keeps the object reachable
+// then, and it could be finalized before the C++ director copies the value. Return a new native copy instead, and let the
+// directorout typemap delete it. The HandleRef from getCPtr() keeps the object alive while the copy is made.
+// METHOD is optional, and limits the typemaps to one director method.
+%define RR_NET_DIRECTOR_RETURN_COPY(NATIVETYPE, CTYPE, METHOD, CSCLASS)
+%{
+extern "C" SWIGEXPORT void* SWIGSTDCALL RobotRaconteur_DirectorReturnCopy_##CSCLASS(void* obj)
+{
+    return obj ? new NATIVETYPE(*static_cast<NATIVETYPE*>(obj)) : NULL;
+}
+%}
+%pragma(csharp) imclasscode=%{
+  [global::System.Runtime.InteropServices.DllImport("$dllimport")]
+  public static extern global::System.IntPtr RobotRaconteur_DirectorReturnCopy_##CSCLASS(global::System.Runtime.InteropServices.HandleRef obj);
+%}
+%typemap(csdirectorout) CTYPE METHOD "RobotRaconteurNETPINVOKE.RobotRaconteur_DirectorReturnCopy_"#CSCLASS"(CSCLASS.getCPtr($cscall))"
+%enddef
+
+%define RR_NET_DIRECTOR_RETURN_INTRUSIVE_PTR(TYPE, CSCLASS)
+RR_NET_DIRECTOR_RETURN_COPY(boost::shared_ptr< TYPE >, boost::intrusive_ptr< TYPE >, , CSCLASS)
+%typemap(directorout) boost::intrusive_ptr< TYPE > (boost::shared_ptr< TYPE >* smartarg)
+%{
+  smartarg = static_cast<boost::shared_ptr< TYPE >*>($input);
+  if (smartarg) {
+    $result = boost::intrusive_ptr< TYPE >(smartarg->get(), true);
+    delete smartarg;
+  }
+%}
+%enddef
+
+%define RR_NET_DIRECTOR_RETURN_SHARED_PTR(TYPE, METHOD, CSCLASS)
+RR_NET_DIRECTOR_RETURN_COPY(boost::shared_ptr< TYPE >, boost::shared_ptr< TYPE >, METHOD, CSCLASS)
+%typemap(directorout) boost::shared_ptr< TYPE > METHOD (boost::shared_ptr< TYPE >* smartarg)
+%{
+  smartarg = static_cast<boost::shared_ptr< TYPE >*>($input);
+  if (smartarg) {
+    $result = *smartarg;
+    delete smartarg;
+  }
+%}
+%enddef
+
+RR_NET_DIRECTOR_RETURN_COPY(std::vector<uint64_t>, std::vector<uint64_t>, , vector_uint64_t)
+%typemap(directorout) std::vector<uint64_t> (std::vector<uint64_t>* argp)
+%{
+  argp = static_cast<std::vector<uint64_t>*>($input);
+  if (!argp) {
+    SWIG_CSharpSetPendingExceptionArgument(SWIG_CSharpArgumentNullException, "Unexpected null return for type $1_type", 0);
+    return $null;
+  }
+  $result = *argp;
+  delete argp;
+%}
+
+RR_NET_DIRECTOR_RETURN_SHARED_PTR(RobotRaconteur::WrappedRRObject, RobotRaconteur::WrappedServiceSkelDirector::GetSubObj, WrappedRRObject)
+RR_NET_DIRECTOR_RETURN_SHARED_PTR(RobotRaconteur::AuthenticatedUser, RobotRaconteur::WrappedUserAuthenticatorDirector::AuthenticateUser, AuthenticatedUser)
+
 namespace RobotRaconteur
 {
 	%naturalvar MessageStringPtr;

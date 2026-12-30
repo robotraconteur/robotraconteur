@@ -141,3 +141,6 @@ rrconfiguretest(test_net_nodesetup_preregistered "${RR_NET_TEST_CMD}" "test_prog
 
 rrconfiguretest(test_net_service_listener_context "${RR_NET_TEST_CMD}" "test_prog" ARGS
                 "${RR_NET_TEST_CMD_ARGS} service_listener_context")
+
+rrconfiguretest(test_net_director_return_copy "${RR_NET_TEST_CMD}" "test_prog" ARGS
+                "${RR_NET_TEST_CMD_ARGS} director_return_copy")

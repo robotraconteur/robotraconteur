@@ -99,6 +99,10 @@ static void memcpy(void* destination, void* source, int64_t num)
 
 %include "TypedPacket.i"
 
+// After the types are declared, and before the directors that return them
+RR_NET_DIRECTOR_RETURN_INTRUSIVE_PTR(RobotRaconteur::MessageElement, MessageElement)
+RR_NET_DIRECTOR_RETURN_INTRUSIVE_PTR(RobotRaconteur::MessageElementNestedElementList, MessageElementNestedElementList)
+
 %include "PipeMember.i"
 %include "WireMember.i"
 %include "MemoryMember.i"

@@ -23,6 +23,7 @@
     <Compile Include="$(RRThunkDir)\com__robotraconteur__testing__TestService3_stubskel.cs" Link="com__robotraconteur__testing__TestService3_stubskel.cs" />
     <Compile Include="$(RRThunkDir)\com__robotraconteur__testing__TestService5.cs" Link="com__robotraconteur__testing__TestService5.cs" />
     <Compile Include="$(RRThunkDir)\com__robotraconteur__testing__TestService5_stubskel.cs" Link="com__robotraconteur__testing__TestService5_stubskel.cs" />
+    <Compile Include="$(RRSourceDir)\DirectorReturnTest.cs" Link="DirectorReturnTest.cs" />
     <Compile Include="$(RRSourceDir)\MultiDimArrayTest.cs" Link="MultiDimArrayTest.cs" />
     <Compile Include="$(RRSourceDir)\Program.cs" Link="Program.cs" />
     <Compile Include="$(RRSourceDir)\ServiceTest.cs" Link="ServiceTest.cs" />

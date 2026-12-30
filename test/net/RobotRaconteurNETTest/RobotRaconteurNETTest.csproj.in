@@ -114,6 +114,9 @@
 	<RRSourceDir>@CMAKE_CURRENT_SOURCE_DIR@\RobotRaconteurNETTest\</RRSourceDir>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="$(RRSourceDir)\DirectorReturnTest.cs">
+		<Link>DirectorReturnTest.cs</Link>
+	</Compile>
     <Compile Include="$(RRSourceDir)\MultiDimArrayTest.cs" >
 		<Link>MultiDimArrayTest.cs</Link>
 	</Compile>
