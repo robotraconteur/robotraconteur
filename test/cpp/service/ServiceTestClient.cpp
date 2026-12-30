@@ -1077,6 +1077,7 @@ void ServiceTestClient::TestWires()
     ShouldNotBeErr_Timeout(
         {
             w3->SetOutValue(a2);
+            boost::this_thread::sleep(boost::posix_time::milliseconds(5));
             RR_INTRUSIVE_PTR<RRMultiDimArray<int32_t> > in3 = w3->GetInValue();
             ca(in3->Dims, i2);
             ca(in3->Array, i4);
