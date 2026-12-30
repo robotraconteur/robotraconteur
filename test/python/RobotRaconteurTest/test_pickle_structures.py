@@ -6,6 +6,7 @@ import os
 import pickle
 import subprocess
 import sys
+import time
 import weakref
 
 import numpy as np
@@ -141,7 +142,12 @@ def test_structure_type_cache_does_not_leak():
             assert s2.a == float(i)
             refs.append(weakref.ref(type(s)))
             del s, s2
-        gc.collect()
+        # gc.collect() does nothing if another thread is already collecting, so try again for a few seconds
+        for _ in range(100):
+            gc.collect()
+            if all(r() is None for r in refs):
+                break
+            time.sleep(0.05)
         assert all(r() is None for r in refs)
         with _dt._structure_type_cache_lock:
             names = [k[0] for k in list(_dt._structure_type_cache.keys())] + \
