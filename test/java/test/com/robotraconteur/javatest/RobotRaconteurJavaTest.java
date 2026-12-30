@@ -693,6 +693,14 @@ public class RobotRaconteurJavaTest
                 return;
             }
 
+            if (command.equals("director_return_type"))
+            {
+                DirectorReturnTypeTest.run();
+                System.out.println("Test completed");
+                RobotRaconteurNode.s().shutdown();
+                return;
+            }
+
             if (command.equals("json"))
             {
                 RobotRaconteurNode.s().registerServiceType(new com__robotraconteur__testing__TestService1Factory());

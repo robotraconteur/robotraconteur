@@ -97,6 +97,90 @@
 
 %enddef
 
+// By default a director upcall returns the native pointer of the returned Java object. Nothing keeps the object reachable
+// then, and it could be finalized before the C++ director copies the value. Return the Java object instead, so the JNI
+// local reference keeps it alive until the copy is done.
+%{
+// Native pointer of a Java proxy object, from its static getCPtr() method
+template <typename T>
+static T* DirectorReturnCPtr(JNIEnv* jenv, jobject obj, const char* sig)
+{
+    if (!obj)
+        return NULL;
+    jclass cls = jenv->GetObjectClass(obj);
+    jmethodID mid = jenv->GetStaticMethodID(cls, "getCPtr", sig);
+    jlong ptr = mid ? jenv->CallStaticLongMethod(cls, mid, obj) : 0;
+    jenv->DeleteLocalRef(cls);
+    return *(T**)&ptr;
+}
+
+template <typename T>
+static void DirectorReturnCopy(JNIEnv* jenv, jobject obj, const char* sig, boost::intrusive_ptr<T>& result)
+{
+    boost::shared_ptr<T>* ptr = DirectorReturnCPtr<boost::shared_ptr<T> >(jenv, obj, sig);
+    if (ptr)
+        result = boost::intrusive_ptr<T>(ptr->get(), true);
+}
+
+template <typename T>
+static void DirectorReturnCopy(JNIEnv* jenv, jobject obj, const char* sig, boost::shared_ptr<T>& result)
+{
+    boost::shared_ptr<T>* ptr = DirectorReturnCPtr<boost::shared_ptr<T> >(jenv, obj, sig);
+    if (ptr)
+        result = *ptr;
+}
+
+template <typename T>
+static void DirectorReturnCopy(JNIEnv* jenv, jobject obj, const char* sig, std::vector<T>& result)
+{
+    std::vector<T>* ptr = DirectorReturnCPtr<std::vector<T> >(jenv, obj, sig);
+    if (ptr)
+        result = *ptr;
+    else if (!jenv->ExceptionCheck())
+        SWIG_JavaThrowException(jenv, SWIG_JavaNullPointerException, "Unexpected null return from director method");
+}
+%}
+
+// cSpell: ignore Lcom
+
+// The native wrapper of the C++ method shares the jni and jtype typemaps. It would only call back into Java, so it
+// throws instead of returning a value.
+%define RR_JAVA_DIRECTOR_RETURN_OBJECT(CTYPE, METHOD, JCLASS)
+%typemap(jni) CTYPE METHOD "jobject"
+%typemap(jtype) CTYPE METHOD #JCLASS
+%typemap(directorin,descriptor="Lcom/robotraconteur/" #JCLASS ";") CTYPE METHOD ""
+%typemap(javadirectorout) CTYPE METHOD "$javacall"
+%typemap(directorout) CTYPE METHOD
+%{
+  DirectorReturnCopy(jenv, $input, "(Lcom/robotraconteur/" #JCLASS ";)J", $result);
+  if ($input) jenv->DeleteLocalRef($input);
+%}
+%typemap(out) CTYPE METHOD
+%{
+  SWIG_JavaThrowException(jenv, SWIG_JavaDirectorPureVirtual, "Attempted to invoke pure virtual method " #METHOD);
+%}
+%typemap(javaout) CTYPE METHOD { return $jnicall; }
+%enddef
+
+RR_JAVA_DIRECTOR_RETURN_OBJECT(boost::intrusive_ptr< RobotRaconteur::MessageElement >, RobotRaconteur::WrappedServiceStubDirector::CallbackCall, MessageElement)
+RR_JAVA_DIRECTOR_RETURN_OBJECT(boost::intrusive_ptr< RobotRaconteur::MessageElement >, RobotRaconteur::WrappedGeneratorServerDirector::Next, MessageElement)
+RR_JAVA_DIRECTOR_RETURN_OBJECT(boost::intrusive_ptr< RobotRaconteur::MessageElement >, RobotRaconteur::WrappedServiceSkelDirector::CallGetProperty, MessageElement)
+RR_JAVA_DIRECTOR_RETURN_OBJECT(boost::intrusive_ptr< RobotRaconteur::MessageElement >, RobotRaconteur::WrappedServiceSkelDirector::CallFunction, MessageElement)
+RR_JAVA_DIRECTOR_RETURN_OBJECT(boost::intrusive_ptr< RobotRaconteur::MessageElement >, RobotRaconteur::WrappedWireServerPeekValueDirector::PeekValue, MessageElement)
+RR_JAVA_DIRECTOR_RETURN_OBJECT(boost::intrusive_ptr< RobotRaconteur::MessageElementNestedElementList >, RobotRaconteur::WrappedPodArrayMemoryClientBuffer::PackWriteRequest, MessageElementNestedElementList)
+RR_JAVA_DIRECTOR_RETURN_OBJECT(boost::intrusive_ptr< RobotRaconteur::MessageElementNestedElementList >, RobotRaconteur::WrappedPodMultiDimArrayMemoryClientBuffer::PackWriteRequest, MessageElementNestedElementList)
+RR_JAVA_DIRECTOR_RETURN_OBJECT(boost::intrusive_ptr< RobotRaconteur::MessageElementNestedElementList >, RobotRaconteur::WrappedNamedArrayMemoryClientBuffer::PackWriteRequest, MessageElementNestedElementList)
+RR_JAVA_DIRECTOR_RETURN_OBJECT(boost::intrusive_ptr< RobotRaconteur::MessageElementNestedElementList >, RobotRaconteur::WrappedNamedMultiDimArrayMemoryClientBuffer::PackWriteRequest, MessageElementNestedElementList)
+RR_JAVA_DIRECTOR_RETURN_OBJECT(boost::intrusive_ptr< RobotRaconteur::MessageElementNestedElementList >, RobotRaconteur::WrappedPodArrayMemoryDirector::Read, MessageElementNestedElementList)
+RR_JAVA_DIRECTOR_RETURN_OBJECT(boost::intrusive_ptr< RobotRaconteur::MessageElementNestedElementList >, RobotRaconteur::WrappedPodMultiDimArrayMemoryDirector::Read, MessageElementNestedElementList)
+RR_JAVA_DIRECTOR_RETURN_OBJECT(boost::intrusive_ptr< RobotRaconteur::MessageElementNestedElementList >, RobotRaconteur::WrappedNamedArrayMemoryDirector::Read, MessageElementNestedElementList)
+RR_JAVA_DIRECTOR_RETURN_OBJECT(boost::intrusive_ptr< RobotRaconteur::MessageElementNestedElementList >, RobotRaconteur::WrappedNamedMultiDimArrayMemoryDirector::Read, MessageElementNestedElementList)
+RR_JAVA_DIRECTOR_RETURN_OBJECT(boost::shared_ptr< RobotRaconteur::WrappedRRObject >, RobotRaconteur::WrappedServiceSkelDirector::GetSubObj, WrappedRRObject)
+RR_JAVA_DIRECTOR_RETURN_OBJECT(boost::shared_ptr< RobotRaconteur::AuthenticatedUser >, RobotRaconteur::WrappedUserAuthenticatorDirector::AuthenticateUser, AuthenticatedUser)
+RR_JAVA_DIRECTOR_RETURN_OBJECT(std::vector<uint64_t>, RobotRaconteur::WrappedMultiDimArrayMemoryDirector::Dimensions, vector_uint64_t)
+RR_JAVA_DIRECTOR_RETURN_OBJECT(std::vector<uint64_t>, RobotRaconteur::WrappedPodMultiDimArrayMemoryDirector::Dimensions, vector_uint64_t)
+RR_JAVA_DIRECTOR_RETURN_OBJECT(std::vector<uint64_t>, RobotRaconteur::WrappedNamedMultiDimArrayMemoryDirector::Dimensions, vector_uint64_t)
+
 namespace RobotRaconteur
 {
 	%naturalvar MessageStringPtr;
