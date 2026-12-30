@@ -285,8 +285,10 @@ bool WallTimer::IsRunning()
 
 void WallTimer::Clear()
 {
+    // Release the handler without the lock, it may use this timer when it is deleted
+    boost::function<void(const TimerEvent&)> h;
     boost::mutex::scoped_lock lock(running_lock);
-    handler.clear();
+    handler.swap(h);
 }
 
 // NOLINTBEGIN(cppcoreguidelines-pro-type-member-init)

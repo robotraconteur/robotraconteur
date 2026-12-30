@@ -1486,7 +1486,24 @@ void PipeBroadcasterBase::InitBase(const RR_SHARED_PTR<PipeBase>& pipe, int32_t 
 
     AttachPipeServerEvents(pipe1);
 
+    pipe1->GetSkel()->GetContext()->ServerServiceListener.connect(
+        boost::signals2::signal<void(
+            const RR_SHARED_PTR<ServerContext>&, ServerServiceListenerEventType,
+            const RR_SHARED_PTR<void>&)>::slot_type(boost::bind(&PipeBroadcasterBase::ServiceEvent, this,
+                                                                RR_BOOST_PLACEHOLDERS(_2)))
+            .track(shared_from_this()));
+
     ROBOTRACONTEUR_LOG_TRACE_COMPONENT_PATH(node, Member, -1, service_path, member_name, "PipeBroadcaster initialized");
+}
+
+void PipeBroadcasterBase::ServiceEvent(ServerServiceListenerEventType evt)
+{
+    if (evt != ServerServiceListenerEventType_ServiceClosed)
+        return;
+    // Release the predicate, which may own this broadcaster, without the lock
+    boost::function<bool(const RR_SHARED_PTR<PipeBroadcasterBase>&, uint32_t, int32_t)> predicate1;
+    boost::mutex::scoped_lock lock(endpoints_lock);
+    predicate.swap(predicate1);
 }
 
 void PipeBroadcasterBase::EndpointConnectedBase(const RR_SHARED_PTR<PipeEndpointBase>& ep)

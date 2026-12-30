@@ -1810,11 +1810,19 @@ void WrappedWireServer::SetWireWrappedPeekPokeCallbacks(
 void WrappedWireServer::Shutdown()
 {
     WireServerBase::Shutdown();
-    boost::mutex::scoped_lock lock(callback_lock);
-    callback.clear();
-    peek_invalue_director.reset();
-    peek_outvalue_director.reset();
-    poke_outvalue_director.reset();
+    RR_SHARED_PTR<IWrappedWirePeekPokeCallbacks> cb;
+    {
+        boost::mutex::scoped_lock lock(callback_lock);
+        cb = wrapped_peek_poke_callbacks.lock();
+        callback.clear();
+        peek_invalue_director.reset();
+        peek_outvalue_director.reset();
+        poke_outvalue_director.reset();
+    }
+    if (cb)
+    {
+        cb->ReleaseCallbacks();
+    }
 }
 
 void WrappedWireServer::SetPeekInValueCallback(WrappedWireServerPeekValueDirector* director, int32_t id)
@@ -1979,6 +1987,8 @@ void WrappedWireBroadcaster::SetPeekInValueCallback(WrappedWireServerPeekValueDi
     boost::mutex::scoped_lock lock(connected_wires_lock);
     peek_invalue_director.swap(spdirector);
 }
+
+void WrappedWireBroadcaster::ReleaseCallbacks() { SetPeekInValueCallback(NULL, 0); }
 
 RR_INTRUSIVE_PTR<RRValue> WrappedWireBroadcaster::do_PeekInValue(const uint32_t& ep)
 {

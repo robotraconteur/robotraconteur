@@ -2594,6 +2594,13 @@ public class%}
    * @return {@code true} if the timer is running
    */
   public%}
+%javamethodmodifiers RobotRaconteur::Timer::Clear %{/**
+   * Release the handler function.
+   *
+   * <p>A repeating timer otherwise keeps its handler until the timer is deleted. {@code stop()},
+   * {@code tryStop()} and node shutdown do not release it. The timer can't be started again.</p>
+   */
+  public%}
 %typemap(javaclassmodifiers) RobotRaconteur::Rate %{/**
  * Rate to stabilize a loop.
  *

@@ -1168,6 +1168,8 @@ class ROBOTRACONTEUR_CORE_API PipeBroadcasterBase : public RR_ENABLE_SHARED_FROM
 
     RR_SHARED_PTR<PipeBase> GetPipeBase();
 
+    void ServiceEvent(ServerServiceListenerEventType evt);
+
     std::list<RR_SHARED_PTR<detail::PipeBroadcasterBase_connected_endpoint> > endpoints;
     boost::mutex endpoints_lock;
 

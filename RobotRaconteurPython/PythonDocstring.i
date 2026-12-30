@@ -1152,6 +1152,14 @@ Get if the timer is running
 :rtype: bool
 """
 
+%feature("docstring") RobotRaconteur::Timer::Clear() """
+Release the handler function
+
+A repeating timer otherwise keeps its handler until the timer is deleted. Stop(), TryStop() and node
+shutdown do not release it. If the handler refers to an object that owns the timer, call Clear() when the
+timer is no longer needed, or the object is never released. The timer can't be started again.
+"""
+
 %feature("docstring") RobotRaconteur::Rate """
 Rate to stabilize a loop
 
