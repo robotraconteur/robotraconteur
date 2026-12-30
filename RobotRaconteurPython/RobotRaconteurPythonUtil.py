@@ -3215,7 +3215,16 @@ class WrappedServerServiceListenerDirector(RobotRaconteurPython.ServerServiceLis
 
     def Callback(self, code, endpoint):
 
-        self.callback(self.context, code, endpoint)
+        callback = self.callback
+        context = self.context
+        if callback is None:
+            return
+        if code == RobotRaconteurPython.ServerServiceListenerEventType_ServiceClosed:
+            # The context owns this director. Break the cycle, or neither is released
+            self.callback = None
+            self.context = None
+
+        callback(context, code, endpoint)
 
 
 class RRConstants(object):
