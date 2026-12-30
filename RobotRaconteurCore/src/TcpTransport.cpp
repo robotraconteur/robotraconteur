@@ -1507,10 +1507,13 @@ void TcpWSSWebSocketConnector::CancelHandshakeTimer()
 void TcpWSSWebSocketConnector::Connect4(
     const RR_SHARED_PTR<RobotRaconteurException>& err, const RR_SHARED_PTR<ITransportConnection>& connection,
     const RR_SHARED_PTR<boost::asio::ip::tcp::socket>& socket, const RR_SHARED_PTR<TlsAsyncStreamAdapter>& tls_stream,
-    RR_SHARED_PTR<websocket_stream<TlsAsyncStreamAdapter_ASIO_adapter&> > websocket,
+    const RR_SHARED_PTR<websocket_stream<TlsAsyncStreamAdapter_ASIO_adapter&> >& websocket,
     const boost::function<void(const RR_SHARED_PTR<ITransportConnection>&,
                                const RR_SHARED_PTR<RobotRaconteurException>&)>& handler)
 {
+    // Bound to keep them alive while the transport attaches
+    RR_UNUSED(tls_stream);
+    RR_UNUSED(websocket);
     if (err)
     {
         try
@@ -1542,10 +1545,11 @@ void TcpWSSWebSocketConnector::Connect3(
     const boost::system::error_code& ec, const RR_SHARED_PTR<boost::asio::ip::tcp::socket>& socket,
     const RR_SHARED_PTR<boost::signals2::scoped_connection>& socket_closer,
     const RR_SHARED_PTR<TlsAsyncStreamAdapter>& tls_stream,
-    RR_SHARED_PTR<websocket_stream<TlsAsyncStreamAdapter_ASIO_adapter&> > websocket,
+    const RR_SHARED_PTR<websocket_stream<TlsAsyncStreamAdapter_ASIO_adapter&> >& websocket,
     const boost::function<void(const RR_SHARED_PTR<ITransportConnection>&,
                                const RR_SHARED_PTR<RobotRaconteurException>&)>& handler)
 {
+    RR_UNUSED(socket_closer);
     CancelHandshakeTimer();
     if (ec)
     {
@@ -1739,6 +1743,7 @@ void TcpWSSWebSocketConnector::Connect2(
     const boost::function<void(const RR_SHARED_PTR<ITransportConnection>&,
                                const RR_SHARED_PTR<RobotRaconteurException>&)>& handler)
 {
+    RR_UNUSED(socket_connector);
     if (ec)
     {
         ROBOTRACONTEUR_LOG_INFO_COMPONENT(node, Transport, endpoint,
@@ -1863,7 +1868,7 @@ void TcpWSSWebSocketConnector::Connect(
         {
             ws_url = boost::replace_first_copy(this->url, "rrs+wss", "wss");
         }
-        if (url_res.host == "")
+        if (url_res.host.empty())
             throw ConnectionException("Invalid host for websocket transport");
 
         RR_SHARED_PTR<detail::websocket_tcp_connector> socket_connector =
@@ -3970,7 +3975,7 @@ void TcpTransportConnection::AsyncAttachWSSWebSocket(
 
         target_nodename = url_res.nodename;
 
-        if (!(url_res.nodeid.IsAnyNode() && url_res.nodename != ""))
+        if (!(url_res.nodeid.IsAnyNode() && !url_res.nodename.empty()))
         {
             noden = url_res.nodeid.ToString();
         }
@@ -3986,7 +3991,7 @@ void TcpTransportConnection::AsyncAttachWSSWebSocket(
 
         string_table4 = RR_MAKE_SHARED<detail::StringTable>(server);
 
-        heartbeat_timer.reset(new boost::asio::deadline_timer(_io_context));
+        heartbeat_timer = RR_SHARED_PTR<boost::asio::deadline_timer>(new boost::asio::deadline_timer(_io_context));
         {
             boost::mutex::scoped_lock lock(recv_lock);
             BeginReceiveMessage1();

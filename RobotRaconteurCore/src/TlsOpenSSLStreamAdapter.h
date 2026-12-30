@@ -153,6 +153,8 @@ class TlsOpenSSLAsyncStreamAdapter : public boost::enable_shared_from_this<TlsOp
         boost::function<void(const boost::system::error_code&, size_t)> handler;
         boost::system::error_code ec;
         size_t bytes_transferred;
+
+        flush_handler() : send_pos(0), bytes_transferred(0) {}
     };
 
     void init(boost::string_ref servername);

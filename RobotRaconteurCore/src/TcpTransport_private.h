@@ -421,19 +421,18 @@ class TcpWSSWebSocketConnector : public RR_ENABLE_SHARED_FROM_THIS<TcpWSSWebSock
 
     void CancelHandshakeTimer();
 
-  protected:
     void Connect4(const RR_SHARED_PTR<RobotRaconteurException>& err,
                   const RR_SHARED_PTR<ITransportConnection>& connection,
                   const RR_SHARED_PTR<boost::asio::ip::tcp::socket>& socket,
                   const RR_SHARED_PTR<TlsAsyncStreamAdapter>& tls_stream,
-                  RR_SHARED_PTR<websocket_stream<TlsAsyncStreamAdapter_ASIO_adapter&> > websocket,
+                  const RR_SHARED_PTR<websocket_stream<TlsAsyncStreamAdapter_ASIO_adapter&> >& websocket,
                   const boost::function<void(const RR_SHARED_PTR<ITransportConnection>&,
                                              const RR_SHARED_PTR<RobotRaconteurException>&)>& handler);
 
     void Connect3(const boost::system::error_code& ec, const RR_SHARED_PTR<boost::asio::ip::tcp::socket>& socket,
                   const RR_SHARED_PTR<boost::signals2::scoped_connection>& socket_closer,
                   const RR_SHARED_PTR<TlsAsyncStreamAdapter>& tls_stream,
-                  RR_SHARED_PTR<websocket_stream<TlsAsyncStreamAdapter_ASIO_adapter&> > websocket,
+                  const RR_SHARED_PTR<websocket_stream<TlsAsyncStreamAdapter_ASIO_adapter&> >& websocket,
                   const boost::function<void(const RR_SHARED_PTR<ITransportConnection>&,
                                              const RR_SHARED_PTR<RobotRaconteurException>&)>& handler);
 

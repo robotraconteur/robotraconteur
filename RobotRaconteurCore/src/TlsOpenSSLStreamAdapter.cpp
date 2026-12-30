@@ -50,6 +50,8 @@ static boost::system::error_code TlsOpenSSLAsyncStreamAdapter_truncated()
 
 void TlsOpenSSLAsyncStreamAdapter_ASIO_adapter::close() { next_layer_.close(); }
 
+// init() initializes the other members
+// NOLINTBEGIN(cppcoreguidelines-pro-type-member-init)
 TlsOpenSSLAsyncStreamAdapter::TlsOpenSSLAsyncStreamAdapter(RR_BOOST_ASIO_IO_CONTEXT& _io_context,
                                                            const boost::shared_ptr<OpenSSLAuthContext>& context,
                                                            direction_type direction, boost::string_ref servername,
@@ -77,6 +79,7 @@ TlsOpenSSLAsyncStreamAdapter::TlsOpenSSLAsyncStreamAdapter(RR_BOOST_ASIO_IO_CONT
 {
     init(servername);
 }
+// NOLINTEND(cppcoreguidelines-pro-type-member-init)
 
 void TlsOpenSSLAsyncStreamAdapter::init(boost::string_ref servername)
 {
