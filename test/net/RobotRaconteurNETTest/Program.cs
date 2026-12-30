@@ -621,6 +621,14 @@ class Program
             return;
         }
 
+        if (command == "director_return_copy")
+        {
+            DirectorReturnTest.Run();
+            RobotRaconteurNode.s.Shutdown();
+            Console.WriteLine("Test completed");
+            return;
+        }
+
         if (command == "service_listener_context")
         {
             // The listener must receive the context even if the caller does not keep it

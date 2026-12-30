@@ -136,6 +136,8 @@ if(NOT ANDROID)
     rrconfiguretest(test_java_loopback2 "${RR_JAVA_TEST_CMD}" "test_prog" ARGS "${RR_JAVA_TEST_CMD_ARG} loopback2")
     rrconfiguretest(test_java_managed "${RR_JAVA_TEST_CMD}" "test_prog" ARGS "${RR_JAVA_TEST_CMD_ARG} managed")
     rrconfiguretest(test_java_json "${RR_JAVA_TEST_CMD}" "test_prog" ARGS "${RR_JAVA_TEST_CMD_ARG} json")
+    rrconfiguretest(test_java_director_return_type "${RR_JAVA_TEST_CMD}" "test_prog" ARGS
+                    "${RR_JAVA_TEST_CMD_ARG} director_return_type")
     rrconfiguretest(test_java_exit_without_shutdown "${RR_JAVA_TEST_CMD}" "test_prog" ARGS
                     "${RR_JAVA_TEST_CMD_ARG} exit_without_shutdown")
 

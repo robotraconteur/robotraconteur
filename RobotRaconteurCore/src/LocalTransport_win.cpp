@@ -439,10 +439,16 @@ void WinLocalTransportDiscovery::Init()
     if (shutdown_evt.get() == NULL)
         throw SystemResourceException("Internal error");
 
-    boost::thread(boost::bind(&WinLocalTransportDiscovery::run, shared_from_this()));
+    poll_thread = boost::thread(boost::bind(&WinLocalTransportDiscovery::run, shared_from_this()));
 }
 
-void WinLocalTransportDiscovery::Shutdown() { SetEvent(shutdown_evt.get()); }
+void WinLocalTransportDiscovery::Shutdown()
+{
+    SetEvent(shutdown_evt.get());
+
+    // The thread must not outlive the transport, the process may be about to exit
+    poll_thread.join();
+}
 
 WinLocalTransportDiscovery::~WinLocalTransportDiscovery() {}
 

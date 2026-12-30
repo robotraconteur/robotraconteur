@@ -41,6 +41,7 @@ class DarwinLocalTransportDiscovery : public LocalTransportDiscovery,
     void* runloop;
     boost::mutex runloop_lock;
     bool running;
+    boost::thread run_thread;
     NodeDirectories node_dirs;
 #endif
 };

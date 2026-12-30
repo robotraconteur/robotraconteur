@@ -284,7 +284,7 @@ CredHandle TlsSchannelAsyncStreamAdapterContext::GetServerCredentials()
         {
             if (phCreds.dwLower != 0 || phCreds.dwUpper != 0)
             {
-                FreeCredentialsHandle(&server_credentials);
+                FreeCredentialsHandle(&phCreds);
             }
             throw SystemResourceException("Could not initialize server credentials");
         }
@@ -325,9 +325,9 @@ CredHandle TlsSchannelAsyncStreamAdapterContext::GetClientCredentials()
         {
             if (phCreds.dwLower != 0 || phCreds.dwUpper != 0)
             {
-                FreeCredentialsHandle(&server_credentials);
+                FreeCredentialsHandle(&phCreds);
             }
-            throw SystemResourceException("Could not initialize server credentials");
+            throw SystemResourceException("Could not initialize client credentials");
         }
         client_credentials = phCreds;
     }
